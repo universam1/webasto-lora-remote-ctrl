@@ -5,14 +5,15 @@
   var BASE = '-4b1d-4c5e-9a3f-2f6d0c1b8a10';
   var UUID = {
     service: '7e5a0001' + BASE, info: '7e5a0002' + BASE, status: '7e5a0003' + BASE,
-    command: '7e5a0004' + BASE, result: '7e5a0005' + BASE
+    command: '7e5a0004' + BASE, result: '7e5a0005' + BASE, history: '7e5a0006' + BASE
   };
   var BACKOFF_S = [1, 2, 4, 8, 15];
   var CMD_TIMEOUT_MS = 25000;
+  var HIST_IDLE_MS = 6000; // after the result: the end marker must arrive within this time
 
   function supported() { return !!(root.navigator && root.navigator.bluetooth); }
 
-  // Callbacks: onSearch('searching'|'timeout'|'idle'), onState(text, kind), onInfo(info), onStatus(status), onError(msg), onBusy(bool), onResult(res, text)
+  // Callbacks: onSearch('searching'|'timeout'|'idle'), onState(text, kind), onInfo(info), onStatus(status), onError(msg), onBusy(bool), onResult(res, text), onHistory(download)
   function Ble(cb) {
     this.cb = cb || {};
     this.device = null; this.chr = null; this.info = null;
@@ -22,6 +23,8 @@
     var self = this;
     this._onStatus = function (ev) { self._handleStatus(ev.target.value); };
     this._onResult = function (ev) { self._handleResult(ev.target.value); };
+    this._onHist = function (ev) { self._handleHistory(ev.target.value); };
+    this._hist = null;
     this._onDisc = function () { self._handleDisconnect(); };
   }
 
@@ -38,14 +41,14 @@
     var p = this.pending;
     if (!p || r.cmdId !== p.id) return;
     var text = r.stageText + (r.stage >= 3 ? ': ' + r.resultText : '');
-    if (this.cb.onResult) this.cb.onResult(r, text);
+    if (this.cb.onResult && !p.quiet) this.cb.onResult(r, text);
     if (r.final) this._finish(r.stage === P.STAGE.DONE, text, r);
   };
 
   Ble.prototype._finish = function (ok, text, r) {
     var p = this.pending; if (!p) return;
     clearTimeout(p.timer); this.pending = null;
-    if (this.cb.onBusy) this.cb.onBusy(false);
+    if (this.cb.onBusy && !p.quiet) this.cb.onBusy(false);
     p.resolve({ ok: ok, text: text, result: r || null });
   };
 
@@ -166,6 +169,7 @@
         info: await svc.getCharacteristic(UUID.info), status: await svc.getCharacteristic(UUID.status),
         command: await svc.getCharacteristic(UUID.command), result: await svc.getCharacteristic(UUID.result)
       };
+      try { c.history = await svc.getCharacteristic(UUID.history); } catch (x) { c.history = null; } // sender / old firmware: none
       var info = P.parseInfo(await c.info.readValue());
       this.chr = c; this.info = info;
       save('bleDeviceId', this.device.id || ''); save('bleDeviceName', this.device.name || ''); save('bleDeviceRole', ROLE_NAME[info.role] || '');
@@ -174,6 +178,11 @@
       c.result.removeEventListener('characteristicvaluechanged', this._onResult);
       c.status.addEventListener('characteristicvaluechanged', this._onStatus);
       c.result.addEventListener('characteristicvaluechanged', this._onResult);
+      if (c.history) {
+        c.history.removeEventListener('characteristicvaluechanged', this._onHist);
+        c.history.addEventListener('characteristicvaluechanged', this._onHist);
+        await c.history.startNotifications();
+      }
       await c.status.startNotifications();
       await c.result.startNotifications();
       this._handleStatus(await c.status.readValue());
@@ -234,8 +243,50 @@
   };
   Ble.prototype.isBusy = function () { return !!this.pending; };
 
-  // Resolves with {ok, text, result}. Only one command at a time.
-  Ble.prototype.send = function (op, args) {
+  Ble.prototype._handleHistory = function (dv) {
+    var h = this._hist;
+    if (!h) return;
+    var r = h.reader.feed(dv, Date.now());
+    if (r.state === 'more') { clearTimeout(h.timer); h.timer = setTimeout(function () { h.finish({ ok: false, text: 'Verlauf: Zeitüberschreitung' }); }, HIST_IDLE_MS); return; }
+    if (r.state === 'done') h.finish({ ok: true, download: h.reader.result() });
+    else h.finish({ ok: false, text: r.text });
+  };
+
+  Ble.prototype._historyOnce = function (maxAgeMin) {
+    var self = this;
+    return new Promise(function (resolve) {
+      var done = false;
+      var h = { reader: P.createHistoryReader(), timer: null };
+      h.finish = function (res) {
+        if (done) return; done = true; clearTimeout(h.timer);
+        if (self._hist === h) self._hist = null;
+        resolve(res);
+      };
+      self._hist = h;
+      h.timer = setTimeout(function () { h.finish({ ok: false, text: 'Verlauf: Zeitüberschreitung' }); }, CMD_TIMEOUT_MS);
+      self.send(P.OP.HISTORY_GET, { maxAgeMin: maxAgeMin }, { quiet: true }).then(function (r) {
+        if (!r.ok) h.finish({ ok: false, text: r.text, final: !!r.result }); // an answer of the device (Unsupported, Busy, low memory) is final
+        else { clearTimeout(h.timer); h.timer = setTimeout(function () { h.finish({ ok: false, text: 'Verlauf: Zeitüberschreitung' }); }, HIST_IDLE_MS); }
+      });
+    });
+  };
+
+  // Fetches the history of the receiver (only call for role receiver, after the first status). Never rejects.
+  // Resolves {ok, download, text, unsupported}; a failed download is retried once, "not supported" or "refused" is not.
+  Ble.prototype.fetchHistory = async function (maxAgeMin) {
+    if (!this.isConnected() || !this.chr || !this.chr.history) return { ok: false, unsupported: true, text: 'Kein Verlauf auf diesem Gerät' };
+    var res = null;
+    for (var attempt = 0; attempt < 2; attempt++) {
+      if (!this.isConnected()) break;
+      res = await this._historyOnce(maxAgeMin);
+      if (res.ok || res.final) break;
+    }
+    if (res && res.ok && this.cb.onHistory) this.cb.onHistory(res.download);
+    return res || { ok: false, text: 'Nicht verbunden' };
+  };
+
+  // Resolves with {ok, text, result}. Only one command at a time. opts.quiet: no busy / result callbacks.
+  Ble.prototype.send = function (op, args, opts) {
     var self = this;
     if (!this.isConnected()) return Promise.resolve({ ok: false, text: 'Nicht verbunden' });
     if (this.pending) return Promise.resolve({ ok: false, text: 'Befehl läuft noch' });
@@ -243,10 +294,10 @@
     var id = this.cmdId, data = P.encodeCommand(op, id, args);
     return new Promise(function (resolve) {
       self.pending = {
-        id: id, resolve: resolve,
+        id: id, resolve: resolve, quiet: !!(opts && opts.quiet),
         timer: setTimeout(function () { self._finish(false, 'Zeitüberschreitung', null); }, CMD_TIMEOUT_MS)
       };
-      if (self.cb.onBusy) self.cb.onBusy(true);
+      if (self.cb.onBusy && !(opts && opts.quiet)) self.cb.onBusy(true);
       self.chr.command.writeValueWithResponse(data).catch(function (e) {
         self._finish(false, 'Senden fehlgeschlagen: ' + (e && e.message ? e.message : e), null);
       });

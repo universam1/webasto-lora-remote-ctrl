@@ -5,3 +5,4 @@ require('./history.test.js');
 require('./charts.test.js');
 require('./util.test.js');
 require('./app.test.js');
+require('./receiver_history.test.js');
