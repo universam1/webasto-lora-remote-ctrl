@@ -54,6 +54,22 @@ sample data and not measurements. From top to bottom:
 - **Tab bar:** Übersicht, Klima (target temperature dial), Verlauf (history charts) and
   Einstellungen (theme, clock, demo mode).
 
+### PWA on the phone (GitHub Pages)
+
+The workflow `.github/workflows/pages.yml` publishes `pwa/` (tests left out) at
+**https://universam1.github.io/webasto-lora-remote-ctrl/** after every push to `main` that touches
+`pwa/`, once the tests pass. Web Bluetooth needs HTTPS, which Pages provides.
+
+- **One-time setup:** GitHub, Settings, Pages, Source = "GitHub Actions" (or
+  `gh api -X POST repos/universam1/webasto-lora-remote-ctrl/pages -f build_type=workflow`).
+- **On the phone:** open the address in Chrome on Android, then menu, "Add to Home screen" /
+  "Install app". After the first load the app shell works offline; Bluetooth pairing still needs
+  the device menu item "BLE koppeln" first.
+- The page is public like the repository. It contains no passkey or other secret: the pairing
+  passkey is entered in the Android Bluetooth dialog.
+- A new version reaches the phone after the next visit; the cache name in `pwa/sw.js` must be
+  bumped when a shell file changes.
+
 ## What’s implemented
 
 - LoRa P2P link using `sandeepmistry/LoRa`
