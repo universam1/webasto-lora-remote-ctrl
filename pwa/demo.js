@@ -80,7 +80,9 @@
       var s = m.session, active = !!s && m.t >= s.s && m.t < s.s + s.dur * MIN;
       var rem = active ? Math.ceil((s.s + s.dur * MIN - m.t) / MIN) : 0;
       return mkStatus({
-        phase: m.errorCode ? 5 : m.phase, climateActive: active, climateStatus: active ? (m.phase === 2 || m.phase === 3 ? 3 : 4) : 0,
+        phase: m.errorCode ? 5 : m.phase, climateActive: active,
+        // as the firmware reports it: running, target reached (Idle) or the wait after a run (Pause)
+        climateStatus: !active ? 0 : (m.phase === 2 || m.phase === 3) ? 3 : m.interior >= s.target ? 1 : 4,
         powerW: m.power, fuelUsedMl: m.fuel, coolant: m.coolant, interior: m.interior, outside: m.outside, voltage: m.voltage,
         targetC: active ? s.target : 21, durationMin: active ? s.dur : 0, remainingMin: rem, errorCode: m.errorCode, txDbm: m.txDbm,
         interiorValid: !m.noSensor, busAwake: !m.stale, stale: m.stale

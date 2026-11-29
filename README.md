@@ -49,7 +49,7 @@ measurements. From top to bottom:
   contact with the vehicle.
 - **Hero:** the interior temperature as the largest element, the target of a running climate
   session next to it and the last 30 minutes as a curve. Below it the heater state in one sentence
-  (for example "Klima wartet, startet unter 21 °C, Klima bis 21:30") and the Heizen and Aus buttons.
+  (for example "Ziel erreicht, startet unter 21 °C, Klima bis 21:30" or "Klima pausiert, wartet nach dem letzten Heizlauf") and the Heizen and Aus buttons.
   While the burner runs the hero glows from below. Without an interior sensor the state leads.
   Notes such as "Daten veraltet" stay visible here.
 - **Vehicle values:** outside temperature, board voltage and heating power with short curves, the

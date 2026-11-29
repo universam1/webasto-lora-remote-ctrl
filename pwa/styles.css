@@ -122,7 +122,14 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
 .field { display: block; margin: 12px 0 0; color: var(--muted); font-size: .9rem; }
 .field b { color: var(--text); }
 select { width: 100%; margin-top: 6px; min-height: 48px; font-size: 1rem; padding: 0 10px; border-radius: 12px; border: 1px solid var(--border); background: var(--card); color: var(--text); }
-input[type=range] { width: 100%; margin-top: 6px; height: 44px; accent-color: var(--accent); }
+input[type=range] { width: 100%; margin-top: 6px; height: 44px; accent-color: var(--accent); -webkit-appearance: none; appearance: none; background: transparent; }
+/* own track and thumb, so no native white track shows up in the dark themes */
+input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: var(--border); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 24px; height: 24px; margin-top: -9px; border-radius: 50%; background: var(--accent); border: 3px solid var(--card); box-shadow: 0 0 0 1px var(--accent); }
+input[type=range]::-moz-range-track { height: 6px; border-radius: 3px; background: var(--border); }
+input[type=range]::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--accent); }
+input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: var(--accent); border: 3px solid var(--card); }
+input[type=range]:disabled { opacity: .45; }
 .switch { display: flex; align-items: center; gap: 12px; min-height: 48px; margin-top: 6px; cursor: pointer; }
 .switch input { position: absolute; opacity: 0; width: 44px; height: 44px; margin: 0; }
 .switch .track { width: 46px; height: 28px; border-radius: 14px; background: var(--border); position: relative; flex: none; transition: background-color .2s; }

@@ -88,8 +88,11 @@
   function roleLabel(role) { return ROLE_LABEL[role] || 'Gerät'; }
   function transportLabel(transport) { return TRANSPORT_LABEL[transport] || ''; }
 
-  // Climate status while the heater itself is off (index = Parser.CLIMATE_TEXT index).
-  var CLIMATE_IDLE = { 1: 'Klima wartet', 2: 'Startet', 3: 'Startet', 4: 'Klima wartet', 5: 'Fühlerfehler', 6: 'Spannung zu niedrig', 7: 'Start fehlgeschlagen' };
+  // Climate status while the heater itself is off (index = firmware ClimateStatus, heater_types.h):
+  // 1 Idle = target reached, 2 Starting, 4 Pause = forced wait after a run, an early external stop
+  // or failed starts, 5 SensorFault, 6 LowVoltage, 7 Failed (latched after repeated failed starts).
+  var CLIMATE_IDLE = { 1: 'Ziel erreicht', 2: 'Startet', 3: 'Startet', 4: 'Klima pausiert', 5: 'Fühlerfehler', 6: 'Spannung zu niedrig', 7: 'Start fehlgeschlagen' };
+  var CLIMATE_HINT = { 4: 'Wartet nach dem letzten Heizlauf', 5: 'Der Innenfühler liefert keinen Wert', 6: 'Startet erst wieder bei mehr Bordspannung', 7: 'Klima-Sitzung neu starten' };
   var KIND = ['unknown', 'off', 'heating', 'runon', 'vent', 'error'];
 
   // One consistent description of the state for the overview and the climate tab.
@@ -111,7 +114,9 @@
     else title = 'Unbekannt';
     if (kind === 'runon') sub.push('Wasserpumpe läuft nach');
     if (climate) {
-      if (kind === 'off' && (s.climateStatus === 1 || s.climateStatus === 4) && target !== null) sub.push('Startet unter ' + target + ' °C');
+      if (kind === 'off' && CLIMATE_HINT[s.climateStatus]) sub.push(CLIMATE_HINT[s.climateStatus]);
+      // Idle: at or above the target, the next run starts once the cabin drops below it (hysteresis 0).
+      if (kind === 'off' && s.climateStatus === 1 && target !== null) sub.push('Startet unter ' + target + ' °C');
       if (s.remainingMin > 0 && opts.now) sub.push('Klima bis ' + clock(opts.now + s.remainingMin * 60000, opts.hour12));
     }
     var flags = [];
