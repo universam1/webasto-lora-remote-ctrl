@@ -63,7 +63,8 @@ struct HeaterSnapshot {
   uint32_t statusAtMs = 0;     // time of the last 0x3E5
   Sig<uint16_t> voltage_mV;    // 0x571
   Sig<uint32_t> odometer_km;   // 0x65D
-  Sig<bool> ignitionOn;        // 0x575
+  Sig<bool> ignitionOn;        // 0x575 d0 bit 1
+  Sig<bool> engineRunning;     // 0x575 d0 bit 1 set, bit 7 clear (not on any wire format)
   Sig<int16_t> engineCoolant_dC;  // 0x35B
   Sig<int16_t> outside_dC;     // 0x527
   Sig<uint8_t> panelByte0;     // last Rx 0x5D3 byte 0 from the roof unit

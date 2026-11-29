@@ -108,16 +108,21 @@ void test_ignition() {
   Frame f;
   f.id = kIdIgnition;
   f.dlc = 8;
-  bool on = false;
-  f.d[0] = 0x87;
-  TEST_ASSERT_TRUE(decodeIgnition(f, on));
-  TEST_ASSERT_TRUE(on);
-  f.d[0] = 0x00;
-  TEST_ASSERT_TRUE(decodeIgnition(f, on));
-  TEST_ASSERT_FALSE(on);
-  on = true;
-  f.d[0] = 0x42;
-  TEST_ASSERT_FALSE(decodeIgnition(f, on));
+  struct C { uint8_t d0; bool on, running; };
+  // measured 2026-11-29: 01 key off (older captures 00), 87 ignition on, 07 engine running,
+  // 05 briefly while the engine is switched off
+  const C cases[] = {{0x00, false, false}, {0x01, false, false}, {0x87, true, false},
+                     {0x07, true, true}, {0x05, false, false}};
+  for (const C& c : cases) {
+    f.d[0] = c.d0;
+    bool on = !c.on, running = !c.running;
+    TEST_ASSERT_TRUE(decodeIgnition(f, on, running));
+    TEST_ASSERT_EQUAL_MESSAGE(c.on, on, "on");
+    TEST_ASSERT_EQUAL_MESSAGE(c.running, running, "running");
+  }
+  f.id = kIdEngine;
+  bool on = true, running = true;
+  TEST_ASSERT_FALSE(decodeIgnition(f, on, running));
   TEST_ASSERT_TRUE(on);  // unchanged
 }
 
@@ -125,13 +130,18 @@ void test_engine_coolant() {
   Frame f;
   f.id = kIdEngine;
   f.dlc = 8;
-  f.d[3] = 64 + 85;
   int16_t t = 0;
+  f.d[3] = 82;  // cold equilibrium, matches the heater's 0x3E5 d5
   TEST_ASSERT_TRUE(decodeEngineCoolant(f, t));
-  TEST_ASSERT_EQUAL_INT16(850, t);
+  TEST_ASSERT_EQUAL_INT16(135, t);
+  f.d[3] = 143;  // 59.25 degC, truncated like 0x3E5
+  TEST_ASSERT_TRUE(decodeEngineCoolant(f, t));
+  TEST_ASSERT_EQUAL_INT16(592, t);
   f.d[3] = 60;
   TEST_ASSERT_TRUE(decodeEngineCoolant(f, t));
-  TEST_ASSERT_EQUAL_INT16(-40, t);
+  TEST_ASSERT_EQUAL_INT16(-30, t);
+  f.dlc = 3;
+  TEST_ASSERT_FALSE(decodeEngineCoolant(f, t));
 }
 
 void test_outside() {
