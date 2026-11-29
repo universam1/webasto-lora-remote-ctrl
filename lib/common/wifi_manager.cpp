@@ -7,6 +7,8 @@
 #include <esp_attr.h>
 #include <esp_wifi.h>
 
+#include "task_utils.h"
+
 // Survives soft resets (esp_restart, watchdog, panic) and deep sleep, not power-on. Garbage after
 // power-on is rejected by wsel::apCacheValid (magic, version, CRC, SSID hash).
 RTC_NOINIT_ATTR static wsel::ApCache g_rtcApCache;
@@ -196,6 +198,7 @@ void WiFiManager::startScan() {
     WiFi.mode(WIFI_STA);
     WiFi.setAutoReconnect(false);  // the state machine reconnects itself
     modeSet_ = true;
+    rt::logHeap("WiFi started (STA)");
   }
   const uint32_t now = millis();
   const uint8_t blocked = retry_.blockedMask(now);
@@ -352,6 +355,7 @@ void WiFiManager::checkConnection() {
     lastConnectedMs_ = now;
     retry_.ok((size_t)current_);
     storeCache();
+    rt::logHeap(nets_[current_].auth == wsel::Auth::Peap ? "WiFi connected (PEAP)" : "WiFi connected (PSK)");
     return;
   }
 

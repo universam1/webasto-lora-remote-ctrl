@@ -1,6 +1,7 @@
 #include "task_utils.h"
 #if defined(ARDUINO) || defined(ESP_PLATFORM)
 #include <Arduino.h>
+#include <esp_heap_caps.h>
 
 namespace rt {
 
@@ -31,6 +32,12 @@ void logStackWatermarks() {
                   (unsigned)uxTaskGetStackHighWaterMark(g_tasks[i].h),
                   (unsigned)g_tasks[i].stack);
   }
+}
+
+void logHeap(const char* stage) {
+  Serial.printf("[heap] %s: free=%u min=%u largest=%u\n", stage, (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
+                (unsigned)esp_get_minimum_free_heap_size(),
+                (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
 }
 
 LoopTimer::LoopTimer(uint32_t periodMs)

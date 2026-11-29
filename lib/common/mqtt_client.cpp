@@ -3,6 +3,8 @@
 #include "project_config.h"
 #include <time.h>
 
+#include "task_utils.h"
+
 #ifdef ENABLE_MQTT_CONTROL
 
 #include "mqtt_discovery.h"
@@ -127,6 +129,7 @@ void MQTTClient::tryConnect() {
 
   if (connected) {
     Serial.println("[MQTT] Connected to broker");
+    rt::logHeap("MQTT connected");
     subscribe();
     discoveryPublished_ = false;  // republish discovery on every (re)connect
     discoveryRetryMs_ = 0;
@@ -250,6 +253,8 @@ bool MQTTClient::publishDiagnostics(int loraRssi, float loraSNR, const char* cmd
 
 bool MQTTClient::emitDiscovery(void* ctx, const char* topic, const char* payload) {
   MQTTClient* self = static_cast<MQTTClient*>(ctx);
+  const size_t need = 5 + 2 + strlen(topic) + strlen(payload);  // PubSubClient: header + topic + payload
+  if (need > self->maxDiscoveryBytes_) self->maxDiscoveryBytes_ = need;
   if (!self->mqtt_.publish(topic, payload, true)) {
     Serial.printf("[MQTT] Discovery publish failed (%u bytes): %s\n", (unsigned)strlen(payload), topic);
     return false;
@@ -265,7 +270,9 @@ bool MQTTClient::publishDiscovery() {
   const bool diag = false;
 #endif
   const bool ok = mqttd::publishAllDiscovery(&MQTTClient::emitDiscovery, this, diag);
-  Serial.println(ok ? "[MQTT] Discovery published" : "[MQTT] Discovery incomplete");
+  Serial.printf("[MQTT] Discovery %s, largest message %u of %u buffer bytes\n", ok ? "published" : "incomplete",
+                (unsigned)maxDiscoveryBytes_, (unsigned)kBufferSize);
+  rt::logHeap("discovery published");
   return ok;
 }
 
