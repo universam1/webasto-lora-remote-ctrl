@@ -17,7 +17,10 @@ namespace rx {
 // same peak still has that much left. Samples before the allocation are not recorded.
 // Below kHeapLowBytes at runtime downloads are refused until the free heap is back over kHeapRecoverBytes.
 // Build with -D HISTORY_DISABLE=1 to switch the history off completely (no allocation, downloads Unsupported).
-constexpr size_t kHeapAllocMarginBytes = 24 * 1024;
+// Interim: 8 KB instead of the 24 KB of the design. The PEAP connect leaves a minimum free heap of about 16 KB,
+// with 24 KB the history was disabled on every boot. 8 KB still covers a repeat of the same peak (the minimum
+// already includes it) plus normal fluctuation; 16 KB - 4.3 KB history leaves about 12 KB.
+constexpr size_t kHeapAllocMarginBytes = 8 * 1024;
 constexpr uint32_t kAllocWaitMs = 60000;
 constexpr uint32_t kAllocSettleMs = 10000;
 constexpr size_t kHeapLowBytes = 24 * 1024;

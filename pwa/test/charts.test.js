@@ -76,3 +76,13 @@ test('bucketize averages per bucket, keeps unknown buckets null and gap flags', 
   assert.strictEqual(b[2].v, null);
   assert.strictEqual(b[4].g, 1);
 });
+
+test('segments and bucketize honour the period p of receiver points', () => {
+  const B = 240000, d = [0, 1, 2, 3].map((i) => ({ t: i * B, v: 1, p: B }));
+  assert.strictEqual(C.segments(d, 150000).length, 1, '4-min buckets are one line');
+  assert.strictEqual(C.segments(d.map((x) => ({ t: x.t, v: 1 })), 150000).length, 4, 'without p every point stands alone');
+  d[3].t = 6 * B;
+  assert.strictEqual(C.segments(d, 150000).length, 2, 'a hole of 3 periods still breaks');
+  const b = C.bucketize([{ t: 0, v: 1, p: B }, { t: 10, v: 2 }, { t: 600, v: 3 }], 0, 1000, 2);
+  assert.deepStrictEqual(b.map((x) => x.p), [B, undefined]);
+});

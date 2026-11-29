@@ -9,11 +9,11 @@ const MIN = 60000, T0 = Date.UTC(2026, 0, 1, 12, 0, 0);
 const hex = (s) => P.hexToBytes(s.replace(/\s+/g, ''));
 const mk = (t, o) => Object.assign({ t, phase: 1, powerW: 0, fuelUsedMl: 0, coolant: 20, interior: 18, outside: 5, voltage: 12.6, climateStatus: 0, targetC: null }, o || {});
 const rrec = (o) => Object.assign({ valid: true, phase: 1, aggregate: false, powerW: 0, fuelUsedMl: 0, interior: 18, outside: 5, weight: 1 }, o || {});
-const dl = (recvAt, records, n2) => ({ recvAt, records, n2: n2 || 0, ageT1Ms: 4000, ageT2Ms: 240000, periodT1Ms: 10000, periodT2Ms: 120000 });
+const dl = (recvAt, records, n2) => ({ recvAt, records, n2: n2 || 0, ageT1Ms: 4000, ageT2Ms: 480000, periodT1Ms: 10000, periodT2Ms: 240000 });
 const remoteOf = (t, o) => Object.assign(H.norm(mk(t, o)), { r: 1 });
 
-// header: ver 1, cmd 9, total 3, n2 1, ageT1 4000 ms, ageT2 125000 ms, 10 s, 120 s (2-min buckets), 8 bytes
-const HDR = '00 00 01 09 0300 0100 a00f0000 48e80100 0a 78 08';
+// header: ver 1, cmd 9, total 3, n2 1, ageT1 4000 ms, ageT2 125000 ms, 10 s, 240 s (4-min buckets), 8 bytes
+const HDR = '00 00 01 09 0300 0100 a00f0000 48e80100 0a f0 08';
 // heating aggregate (raw 4, 12 ml, 21.5 C, -1.5 C, weight 6 of 12) | invalid | off, -3.2 C, outside unknown
 const DATA = '01 01 1a 04 0c00 d700 4d 06   00 00 0000 0080 ff 00   09 00 0000 e0ff ff 01';
 const END = '02 02 0200 0300 00';
@@ -32,7 +32,7 @@ test('history reader reassembles header, data and end', () => {
   assert.strictEqual(r.feed(hex(DATA), 1001).state, 'more');
   assert.strictEqual(r.feed(hex(END), 1002).state, 'done');
   const d = r.result();
-  assert.deepStrictEqual([d.total, d.n2, d.ageT1Ms, d.ageT2Ms, d.periodT1Ms, d.periodT2Ms, d.recvAt], [3, 1, 4000, 125000, 10000, 120000, 1000]);
+  assert.deepStrictEqual([d.total, d.n2, d.ageT1Ms, d.ageT2Ms, d.periodT1Ms, d.periodT2Ms, d.recvAt], [3, 1, 4000, 125000, 10000, 240000, 1000]);
   const [a, b, c] = d.records;
   assert.deepStrictEqual([a.valid, a.phase, a.aggregate, a.powerRaw, a.fuelUsedMl, a.interior, a.outside, a.weight], [true, 2, true, 4, 12, 21.5, -1.5, 6]);
   assert.strictEqual(a.powerW, 83);
@@ -72,11 +72,12 @@ test('fromReceiver: times from the age, g at the start and after invalid slots, 
 
 test('fromReceiver: tier 2 buckets are centred, weight becomes n, unknown phase hides power', () => {
   const NOW = T0 + 60 * MIN;
-  const s = H.fromReceiver(dl(NOW, [rrec({ aggregate: true, weight: 12 }), rrec({ aggregate: true, weight: 12, phase: 0, powerW: 50, fuelUsedMl: 9 }), rrec()], 2));
-  assert.strictEqual(s[1].t, NOW - 240000 + 55000);  // bucket began 240 s ago, centre = start + (120 s - 10 s) / 2
-  assert.strictEqual(s[0].t, s[1].t - 120000);
-  assert.strictEqual(s[0].n, 12);
-  const h = H.create();  // 2-min buckets are closer than the 150 s line break: fill keeps them one line
+  const s = H.fromReceiver(dl(NOW, [rrec({ aggregate: true, weight: 24 }), rrec({ aggregate: true, weight: 24, phase: 0, powerW: 50, fuelUsedMl: 9 }), rrec()], 2));
+  assert.strictEqual(s[1].t, NOW - 480000 + 115000);  // bucket began 480 s ago, centre = start + (240 s - 10 s) / 2
+  assert.strictEqual(s[0].t, s[1].t - 240000);
+  assert.strictEqual(s[0].n, 24);
+  assert.deepStrictEqual([s[0].p, s[2].p], [240000, 10000]);  // period of the tier
+  const h = H.create();  // 4-min buckets are further apart than GAP_MS, the tier period keeps them one line
   assert.strictEqual(h.fill(s.slice(0, 2), NOW), 2);
   assert.deepStrictEqual(h.samples().map((x) => x.g), [1, 0]);
   assert.strictEqual(s[1].powerW, null);
@@ -136,4 +137,41 @@ test('receiver samples survive rows(), load() and compact(); r only when every m
   h2.load(h.rows());
   assert.strictEqual(h2.remoteCount(), h.remoteCount());
   assert.strictEqual(H.merge([remoteOf(T0), H.norm(mk(T0 + 1000))]).r, 0);
+});
+
+test('line breaks follow the tier period of receiver samples; own 5 s samples keep GAP_MS', () => {
+  assert.strictEqual(H.gapLimit({ t: 0 }, { t: 1 }), H.GAP_MS);
+  assert.strictEqual(H.gapLimit({ t: 0, p: 240000 }, { t: 1 }), 2.5 * 240000);
+  assert.strictEqual(H.gapLimit({ t: 0, p: 10000 }, { t: 1, p: 10000 }), H.GAP_MS);
+  const NOW = T0 + 24 * 3600000, recs = [];
+  for (let i = 0; i < 20; i++) recs.push(rrec({ aggregate: true, weight: 24 }));
+  for (let i = 0; i < 6; i++) recs.push(rrec());
+  // the newest bucket ends right before the oldest tier-1 slot: its start is ageT1 + 6 * 10 s + 240 s - 10 s old
+  const d = Object.assign(dl(NOW, recs, 20), { ageT2Ms: 4000 + 60000 + 230000 });
+  const h = H.create();
+  assert.strictEqual(h.fill(H.fromReceiver(d), NOW), 26);
+  // one line from the first bucket to the newest tier-1 sample (bucket centre -> first tier-1 slot: 125 s)
+  assert.deepStrictEqual(h.samples().map((x) => x.g), [1].concat(new Array(25).fill(0)));
+  // a real hole in the buckets still breaks the line: 3 periods without a record
+  const holed = H.fromReceiver(Object.assign(dl(NOW, recs.slice(0, 4), 4), { ageT2Ms: 40 * MIN }));
+  holed[2].t += 2 * 240000; holed[3].t += 2 * 240000;
+  const h2 = H.create();
+  h2.fill(holed, NOW);
+  assert.deepStrictEqual(h2.samples().map((x) => x.g), [1, 0, 1, 0]);
+  // own samples (no p): 160 s silence is a gap, as before
+  const h3 = H.create();
+  h3.add(mk(T0, { g: 1 })); h3.add(mk(T0 + 160000));
+  assert.strictEqual(h3.lastGapStart(), T0);
+  // heating bands do not break between 4-min buckets
+  const heat = H.fromReceiver(dl(NOW, [rrec({ phase: 2, aggregate: true, weight: 24 }), rrec({ phase: 2, aggregate: true, weight: 24 }), rrec({ phase: 1, aggregate: true, weight: 24 })], 3));
+  assert.deepStrictEqual(H.bands(heat), [[heat[0].t, heat[2].t]]);
+});
+
+test('the tier period survives rows() / load() and merge; old rows without it still load', () => {
+  const s = H.norm(mk(T0, { r: 1, p: 240000 }));
+  assert.strictEqual(H.unpack(JSON.parse(JSON.stringify(H.pack(s)))).p, 240000);
+  assert.strictEqual(H.unpack(H.pack(H.norm(mk(T0)))).p, undefined);
+  const old = H.pack(H.norm(mk(T0))).slice(0, -1);  // row written by an older PWA version
+  assert.strictEqual(H.unpack(old).p, undefined);
+  assert.strictEqual(H.merge([H.norm(mk(T0, { r: 1, p: 10000 })), H.norm(mk(T0 + 1, { r: 1, p: 240000 }))]).p, 240000);
 });

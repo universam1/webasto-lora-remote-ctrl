@@ -7,7 +7,7 @@
 // Every notification on the history characteristic is [kind u8][seq u8][payload]. seq starts at 0 with the
 // header and counts up by one per notification (wraps at 256). Oldest sample first.
 //   kind 0 header : [ver u8][cmdId u8][total u16][n1min u16][ageT1 u32][ageT2 u32][periodT1 s u8][periodT2 s u8][recBytes u8]
-//                   total = records that follow, the first n1min of them are tier-2 buckets (periodT2, 120 s), the rest are
+//                   total = records that follow, the first n1min of them are tier-2 buckets (periodT2, 240 s), the rest are
 //                   10 s samples (tier 1). ageT1 = ms since the newest tier-1 sample was taken. ageT2 = ms since
 //                   the first slot of the newest bucket began.
 //   kind 1 data   : [Record * k], records as in history_ring.h packRecord (8 bytes), k <= (MTU - 3 - 2) / 8
