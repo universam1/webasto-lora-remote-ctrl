@@ -133,19 +133,14 @@ void WiFiManager::storeCache() {
   }
 }
 
+// After a failed fast attempt: RAM and RTC copies are invalidated, so this boot scans. NVS is
+// kept (no erase/rewrite cycle per glitch); it is overwritten only when the scan path connects to
+// a different AP. A stale NVS entry costs one short failed attempt per power-on.
 void WiFiManager::dropCache() {
   if (!cacheValid_) return;
   cacheValid_ = false;
   g_rtcApCache = wsel::emptyApCache();
-  if (nvsCache_.magic == wsel::kApCacheMagic) {
-    Preferences p;
-    if (p.begin(kNvsNamespace, false)) {
-      p.remove(kNvsKey);
-      p.end();
-    }
-    nvsCache_ = wsel::emptyApCache();
-  }
-  Serial.println("[WiFi] Cached AP dropped, next attempt scans");
+  Serial.println("[WiFi] Cached AP dropped for this boot, next attempt scans");
 }
 
 // ---------------------------------------------------------------------------------------------
