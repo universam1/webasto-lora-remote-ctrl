@@ -9,7 +9,7 @@
   var STATUS_LEN_VEHICLE = 41, STATUS_LEN_BODY = 43;
   var RPM_UNKNOWN = 0xFFFF, SPEED_UNKNOWN = 0xFFFF, FUEL_UNKNOWN = 0xFF, GEAR_UNKNOWN = 0xFF;
   var GEAR = { NONE: 0, HIGHER: 4 }; // derived in the firmware from rpm / speed: 0 none, 1..3, 4 = 4th or 5th
-  var OP = { HEAT: 1, STOP: 2, CLIMATE_SET: 3, CLIMATE_OFF: 4, QUERY: 5, TX_POWER: 6 };
+  var OP = { HEAT: 1, STOP: 2, CLIMATE_SET: 3, CLIMATE_OFF: 4, QUERY: 5, TX_POWER: 6, HISTORY_GET: 7 };
   // LoRa TX power of the connected device in dBm (not stored on the device, 10 dBm after every reboot)
   var TX_DBM_MIN = 2, TX_DBM_MAX = 20, TX_DBM_DEFAULT = 10, TX_DBM_LEGAL = 10;
   var TX_QUICK = [2, 10, 20]; // quick chips: Min, Standard, Power
@@ -23,7 +23,7 @@
     8: 'Befehl nicht übernommen', 9: 'Nicht unterstützt', 10: 'Kein Bus'
   };
   var CLIMATE_TEXT = ['Aus', 'Bereit', 'Startet', 'Heizung läuft', 'Pause', 'Fühlerfehler', 'Spannung zu niedrig', 'Fehlgeschlagen'];
-  var RESULT_TEXT = ['Ausstehend', 'OK', 'OK, unbestätigt', 'Nicht übernommen', 'Nicht unterstützt', 'Belegt', 'Kein Bus', 'Bus-Off', 'Zeitüberschreitung'];
+  var RESULT_TEXT = ['Ausstehend', 'OK', 'OK, unbestätigt', 'Nicht übernommen', 'Nicht unterstützt', 'Belegt', 'Kein Bus', 'Bus-Off', 'Zeitüberschreitung', 'Zu wenig Speicher'];
   var STAGE_TEXT = ['Eingereiht', 'Gesendet', 'Bestätigt', 'Fertig', 'Fehlgeschlagen'];
   var ROLE_TEXT = ['Receiver', 'Sender'];
   var TRANSPORT_TEXT = ['CAN', 'W-BUS', 'kein'];
@@ -130,6 +130,9 @@
       var dbm = args.dbm;
       if (!isTxDbm(dbm)) throw new Error('Ungültige Sendeleistung ' + dbm);
       b = [op, cmdId, dbm];
+    } else if (op === OP.HISTORY_GET) {
+      var m = Math.max(0, Math.min(65535, Math.round(args.maxAgeMin || 0)));
+      b = [op, cmdId, m & 255, m >> 8];
     } else if (op >= OP.HEAT && op <= OP.QUERY) {
       b = [op, cmdId];
     } else throw new Error('Unbekannter Befehl ' + op);
@@ -161,6 +164,63 @@
     };
   }
 
+  // ---- history download (lib/webasto_core/history_ble.h) ----
+  // Notification: [kind u8][seq u8][payload]. kind 0 header, 1 data (8 byte records), 2 end.
+  var HIST_VERSION = 1, HIST_REC = 8;
+
+  function parseHistoryRecord(dv, off) {
+    var flags = dv.getUint8(off), raw = dv.getUint8(off + 1), ti = dv.getInt16(off + 4, true), to = dv.getUint8(off + 6);
+    return {
+      valid: !!(flags & 0x08), phase: flags & 7, aggregate: !!(flags & 0x10), powerRaw: raw,
+      powerW: Math.floor((raw * 207 + 5) / 10), fuelUsedMl: dv.getUint16(off + 2, true),
+      interior: ti === INT16_MIN ? null : ti / 10, outside: to === 0xFF ? null : (to - 80) / 2, weight: dv.getUint8(off + 7)
+    };
+  }
+
+  // Reassembles one download. feed() returns {state: 'more'|'done'|'error', text}. Any gap in the sequence numbers,
+  // a wrong count or a cut-short end marker is an error. result() is valid after 'done'.
+  function createHistoryReader() {
+    var hdr = null, recs = [], seq = 0, chunks = 0, recvAt = 0;
+    function err(t) { return { state: 'error', text: t }; }
+    return {
+      feed: function (input, now) {
+        var dv = asView(input);
+        if (dv.byteLength < 2) return err('Verlauf: Paket zu kurz');
+        var kind = dv.getUint8(0), sq = dv.getUint8(1);
+        if (sq !== (seq & 255)) return err('Verlauf unvollständig (Paket fehlt)');
+        seq++;
+        if (kind === 0) {
+          if (hdr || dv.byteLength < 19) return err('Verlauf: ungültiger Kopf');
+          if (dv.getUint8(2) !== HIST_VERSION || dv.getUint8(18) !== HIST_REC) return err('Verlauf: Format nicht unterstützt');
+          hdr = {
+            version: dv.getUint8(2), cmdId: dv.getUint8(3), total: dv.getUint16(4, true), n2: dv.getUint16(6, true),
+            ageT1Ms: dv.getUint32(8, true), ageT2Ms: dv.getUint32(12, true),
+            periodT1Ms: dv.getUint8(16) * 1000, periodT2Ms: dv.getUint8(17) * 1000
+          };
+          if (hdr.n2 > hdr.total) return err('Verlauf: ungültiger Kopf');
+          recvAt = now; chunks = 1;
+          return { state: 'more' };
+        }
+        if (!hdr) return err('Verlauf: Kopf fehlt');
+        if (kind === 1) {
+          if ((dv.byteLength - 2) % HIST_REC) return err('Verlauf: ungültiges Paket');
+          for (var o = 2; o < dv.byteLength; o += HIST_REC) recs.push(parseHistoryRecord(dv, o));
+          if (recs.length > hdr.total) return err('Verlauf: zu viele Messpunkte');
+          chunks++;
+          return { state: 'more' };
+        }
+        if (kind === 2) {
+          if (dv.byteLength < 7) return err('Verlauf: ungültiges Ende');
+          if (dv.getUint8(6) !== 0) return err('Verlauf vom Receiver abgebrochen');
+          if (dv.getUint16(2, true) !== chunks || dv.getUint16(4, true) !== recs.length || recs.length !== hdr.total) return err('Verlauf unvollständig');
+          return { state: 'done' };
+        }
+        return err('Verlauf: unbekanntes Paket');
+      },
+      result: function () { var r = {}; for (var k in hdr) r[k] = hdr[k]; r.recvAt = recvAt; r.records = recs; return r; }
+    };
+  }
+
   function nextCmdId(id) { return id >= 255 || id < 1 ? 1 : id + 1; }
 
   function resultText(r) { return RESULT_TEXT[r] || ('Ergebnis ' + r); }
@@ -186,7 +246,7 @@
     STATUS_LEN: STATUS_LEN, STATUS_LEN_VEHICLE: STATUS_LEN_VEHICLE, STATUS_LEN_BODY: STATUS_LEN_BODY, GEAR: GEAR, OP: OP, TX_DBM_MIN: TX_DBM_MIN, TX_DBM_MAX: TX_DBM_MAX, TX_DBM_DEFAULT: TX_DBM_DEFAULT, TX_DBM_LEGAL: TX_DBM_LEGAL,
     isTxDbm: isTxDbm, txMilliwatt: txMilliwatt, txMilliwattText: txMilliwattText, txNeedsConfirm: txNeedsConfirm, txControlState: txControlState, STAGE: STAGE, PHASE_TEXT: PHASE_TEXT, CLIMATE_TEXT: CLIMATE_TEXT,
     parseStatus: parseStatus, parseInfo: parseInfo, parseResult: parseResult, encodeCommand: encodeCommand,
-    nextCmdId: nextCmdId, errorText: errorText, resultText: resultText, formatDuration: formatDuration,
+    createHistoryReader: createHistoryReader, parseHistoryRecord: parseHistoryRecord, nextCmdId: nextCmdId, errorText: errorText, resultText: resultText, formatDuration: formatDuration,
     hexToBytes: hexToBytes, bytesToHex: bytesToHex
   };
 }));

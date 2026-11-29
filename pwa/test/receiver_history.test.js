@@ -1,0 +1,136 @@
+'use strict';
+// Receiver history: wire format (parser.js), conversion and merge into the own history (history.js).
+const test = require('node:test');
+const assert = require('node:assert');
+const P = require('../parser.js');
+const H = require('../history.js');
+
+const MIN = 60000, T0 = Date.UTC(2026, 0, 1, 12, 0, 0);
+const hex = (s) => P.hexToBytes(s.replace(/\s+/g, ''));
+const mk = (t, o) => Object.assign({ t, phase: 1, powerW: 0, fuelUsedMl: 0, coolant: 20, interior: 18, outside: 5, voltage: 12.6, climateStatus: 0, targetC: null }, o || {});
+const rrec = (o) => Object.assign({ valid: true, phase: 1, aggregate: false, powerW: 0, fuelUsedMl: 0, interior: 18, outside: 5, weight: 1 }, o || {});
+const dl = (recvAt, records, n2) => ({ recvAt, records, n2: n2 || 0, ageT1Ms: 4000, ageT2Ms: 120000, periodT1Ms: 10000, periodT2Ms: 60000 });
+const remoteOf = (t, o) => Object.assign(H.norm(mk(t, o)), { r: 1 });
+
+// header: ver 1, cmd 9, total 3, n2 1, ageT1 4000 ms, ageT2 125000 ms, 10 s, 60 s, 8 bytes
+const HDR = '00 00 01 09 0300 0100 a00f0000 48e80100 0a 3c 08';
+// heating aggregate (raw 4, 12 ml, 21.5 C, -1.5 C, weight 6) | invalid | off, -3.2 C, outside unknown
+const DATA = '01 01 1a 04 0c00 d700 4d 06   00 00 0000 0080 ff 00   09 00 0000 e0ff ff 01';
+const END = '02 02 0200 0300 00';
+
+test('OP.HISTORY_GET encodes maxAgeMin little endian', () => {
+  assert.strictEqual(P.OP.HISTORY_GET, 7);
+  assert.deepStrictEqual(Array.from(P.encodeCommand(7, 5, { maxAgeMin: 300 })), [7, 5, 0x2c, 0x01]);
+  assert.deepStrictEqual(Array.from(P.encodeCommand(7, 5, {})), [7, 5, 0, 0]);
+  assert.deepStrictEqual(Array.from(P.encodeCommand(7, 5, { maxAgeMin: 99999 })), [7, 5, 255, 255]);
+  assert.strictEqual(P.resultText(9), 'Zu wenig Speicher');
+});
+
+test('history reader reassembles header, data and end', () => {
+  const r = P.createHistoryReader();
+  assert.strictEqual(r.feed(hex(HDR), 1000).state, 'more');
+  assert.strictEqual(r.feed(hex(DATA), 1001).state, 'more');
+  assert.strictEqual(r.feed(hex(END), 1002).state, 'done');
+  const d = r.result();
+  assert.deepStrictEqual([d.total, d.n2, d.ageT1Ms, d.ageT2Ms, d.periodT1Ms, d.periodT2Ms, d.recvAt], [3, 1, 4000, 125000, 10000, 60000, 1000]);
+  const [a, b, c] = d.records;
+  assert.deepStrictEqual([a.valid, a.phase, a.aggregate, a.powerRaw, a.fuelUsedMl, a.interior, a.outside, a.weight], [true, 2, true, 4, 12, 21.5, -1.5, 6]);
+  assert.strictEqual(a.powerW, 83);
+  assert.strictEqual(b.valid, false);
+  assert.deepStrictEqual([c.valid, c.phase, c.interior, c.outside], [true, 1, -3.2, null]);
+});
+
+test('history reader detects lost, reordered and cut-short data', () => {
+  let r = P.createHistoryReader();
+  r.feed(hex(HDR), 0);
+  assert.strictEqual(r.feed(hex('01 02 ' + DATA.slice(6)), 0).state, 'error');     // sequence gap
+  r = P.createHistoryReader(); r.feed(hex(HDR), 0); r.feed(hex(DATA), 0);
+  assert.strictEqual(r.feed(hex('02 02 0200 0200 00'), 0).state, 'error');          // wrong record count
+  r = P.createHistoryReader(); r.feed(hex(HDR), 0); r.feed(hex(DATA), 0);
+  assert.strictEqual(r.feed(hex('02 02 0200 0300 01'), 0).state, 'error');          // end says cut short
+  r = P.createHistoryReader();
+  assert.strictEqual(r.feed(hex(DATA), 0).state, 'error');                          // data before the header
+  r = P.createHistoryReader();
+  assert.strictEqual(r.feed(hex(HDR.replace('00 00 01', '00 00 02')), 0).state, 'error'); // unknown format version
+  r = P.createHistoryReader(); r.feed(hex(HDR), 0);
+  assert.strictEqual(r.feed(hex('01 01 aabb'), 0).state, 'error');                  // partial record
+});
+
+test('fromReceiver: times from the age, g at the start and after invalid slots, other fields null', () => {
+  const NOW = T0 + 10 * MIN;
+  const s = H.fromReceiver(dl(NOW, [rrec(), rrec(), rrec({ valid: false }), rrec({ interior: null }), rrec({ phase: 2, powerW: 80, fuelUsedMl: 5 })]));
+  assert.strictEqual(s.length, 4);
+  assert.strictEqual(s[3].t, NOW - 4000);          // newest: age 4 s, spacing 10 s
+  assert.strictEqual(s[2].t, NOW - 14000);
+  assert.strictEqual(s[0].t, NOW - 44000);
+  assert.deepStrictEqual(s.map((x) => x.g), [1, 0, 1, 0]);
+  assert.strictEqual(s[2].interior, null);
+  assert.strictEqual(s[3].powerW, 80);
+  ['coolant', 'voltage', 'climateStatus', 'targetC'].forEach((k) => assert.strictEqual(s[0][k], null));
+  assert.ok(s.every((x) => x.r === 1));
+});
+
+test('fromReceiver: tier 2 buckets are centred, weight becomes n, unknown phase hides power', () => {
+  const NOW = T0 + 60 * MIN;
+  const s = H.fromReceiver(dl(NOW, [rrec({ aggregate: true, weight: 6 }), rrec({ aggregate: true, weight: 6, phase: 0, powerW: 50, fuelUsedMl: 9 }), rrec()], 2));
+  assert.strictEqual(s[1].t, NOW - 120000 + 25000);  // bucket began 120 s ago, centre = start + (60 s - 10 s) / 2
+  assert.strictEqual(s[0].t, s[1].t - 60000);
+  assert.strictEqual(s[0].n, 6);
+  assert.strictEqual(s[1].powerW, null);
+  assert.strictEqual(s[1].fuelUsedMl, null);
+});
+
+test('fill puts receiver samples only into gaps, never over own samples', () => {
+  const h = H.create(), NOW = T0 + 60 * MIN;
+  for (let t = T0; t <= T0 + 10 * MIN; t += 5000) h.add(mk(t, { g: t === T0 ? 1 : 0 }));
+  for (let t = T0 + 40 * MIN; t <= NOW; t += 5000) h.add(mk(t, { g: t === T0 + 40 * MIN ? 1 : 0 }));
+  const ownCount = h.size();
+  const remote = [];
+  for (let t = T0; t <= NOW; t += 10000) remote.push(remoteOf(t, { interior: 99 }));
+  const n = h.fill(remote, NOW);
+  assert.ok(n > 0 && n < remote.length);
+  assert.strictEqual(h.size(), ownCount + n);
+  const all = h.samples();
+  assert.ok(all.every((s, i) => i === 0 || s.t > all[i - 1].t), 'strictly ordered');
+  const own = all.filter((s) => !s.r), rem = all.filter((s) => s.r);
+  assert.strictEqual(own.length, ownCount);
+  assert.ok(rem.every((s) => s.t > T0 + 10 * MIN && s.t < T0 + 40 * MIN), 'only inside the gap');
+  assert.ok(own.every((s) => s.interior === 18), 'own values untouched');
+  assert.strictEqual(h.remoteCount(), n);
+  assert.strictEqual(h.fill(remote, NOW), 0);   // the same download again adds nothing
+});
+
+test('fill: empty history, before the first own sample; old and future samples are ignored', () => {
+  const NOW = T0 + 30 * MIN;
+  const remote = [10, 20, 30].map((m) => remoteOf(NOW - m * MIN));
+  remote.push(remoteOf(NOW - 25 * 3600000), remoteOf(NOW + 5 * MIN));
+  let h = H.create();
+  assert.strictEqual(h.fill(remote, NOW), 3);
+  h = H.create();
+  h.add(mk(NOW - 5 * MIN, { g: 1 }));
+  assert.strictEqual(h.fill(remote.slice(0, 3), NOW), 3);
+  assert.strictEqual(h.samples()[h.size() - 1].r, 0);
+});
+
+test('gap flags: no g between receiver data and an own sample right after it, g when they are far apart', () => {
+  const NOW = T0 + 60 * MIN, h = H.create();
+  h.add(mk(NOW - 1000, { g: 1 }));
+  h.fill(H.fromReceiver(dl(NOW, [rrec(), rrec(), rrec()])), NOW);   // newest receiver sample 4 s old
+  assert.deepStrictEqual(h.samples().map((x) => x.g), [1, 0, 0, 0]);
+  const h2 = H.create();
+  h2.add(mk(NOW, { g: 1 }));
+  h2.fill(H.fromReceiver(dl(NOW - 10 * MIN, [rrec(), rrec()])), NOW);
+  assert.deepStrictEqual(h2.samples().map((x) => x.g), [1, 0, 1]);
+});
+
+test('receiver samples survive rows(), load() and compact(); r only when every merged sample has it', () => {
+  const NOW = T0 + 5 * 3600000, h = H.create(), rem = [];
+  for (let t = NOW - 4 * 3600000; t < NOW - 3 * 3600000; t += 10000) rem.push(remoteOf(t));
+  h.fill(rem, NOW);
+  h.compact(NOW);
+  assert.ok(h.size() < 100 && h.remoteCount() === h.size());
+  const h2 = H.create();
+  h2.load(h.rows());
+  assert.strictEqual(h2.remoteCount(), h.remoteCount());
+  assert.strictEqual(H.merge([remoteOf(T0), H.norm(mk(T0 + 1000))]).r, 0);
+});

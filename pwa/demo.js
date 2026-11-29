@@ -137,13 +137,49 @@
         out.push(H.fromStatus(model.status(), t));
       }
       out[0].g = 1;
-      return out;
+      // The phone was away for a while: the receiver history (fetchHistory) fills this hole.
+      var holeA = now - 100 * MIN, holeB = now - 40 * MIN, kept = [];
+      out.forEach(function (s) {
+        if (s.t > holeA && s.t < holeB) return;
+        if (kept.length && s.t >= holeB && kept[kept.length - 1].t <= holeA) s.g = 1;
+        kept.push(s);
+      });
+      return kept;
+    }
+
+    // What the receiver would deliver: the last 2 h every 10 s, the rest of the 3 h as 1-minute buckets.
+    function receiverDownload() {
+      ensure();
+      var now = Date.now(), recs = [], H10 = 10000, T1 = 2 * 60 * MIN, all = [], t;
+      model.t = now - HISTORY; model.phase = 1; model.prevPhase = 1;
+      for (t = now - HISTORY + H10; t <= now; t += H10) { model.step(t); all.push({ t: t, s: model.status() }); }
+      function rec(group, aggregate) {
+        var last = group[group.length - 1].s, sum = 0, ti = 0, to = 0, heat = false, fuel = 0;
+        group.forEach(function (g) { sum += g.s.powerW; ti += g.s.interior; to += g.s.outside; if (g.s.phase === 2) heat = true; fuel = Math.max(fuel, g.s.fuelUsedMl); });
+        var n = group.length;
+        return { valid: true, phase: heat ? 2 : last.phase, aggregate: aggregate, powerW: Math.round(sum / n), fuelUsedMl: fuel,
+          interior: Math.round(ti / n * 10) / 10, outside: Math.round(to / n * 2) / 2, weight: n };
+      }
+      var older = all.filter(function (x) { return x.t < now - T1; }), recent = all.filter(function (x) { return x.t >= now - T1; });
+      for (var i = 0; i < older.length; i += 6) recs.push(rec(older.slice(i, i + 6), true));
+      var n2 = recs.length;
+      recent.forEach(function (x) { recs.push(rec([x], false)); });
+      return {
+        version: 1, cmdId: 0, total: recs.length, n2: n2, periodT1Ms: H10, periodT2Ms: 60000, recvAt: now,
+        ageT1Ms: 0, ageT2Ms: now - older[Math.max(0, older.length - 6)].t, records: recs
+      };
     }
 
     function push() { model.step(Date.now()); cb.onStatus(model.status()); }
 
     var api = {
       backfill: history,
+      fetchHistory: function () {
+        if (scn === 'sender') return Promise.resolve({ ok: false, unsupported: true, text: 'Kein Verlauf auf diesem Gerät' });
+        var d = receiverDownload();
+        if (cb.onHistory) cb.onHistory(d);
+        return Promise.resolve({ ok: true, download: d });
+      },
       connect: async function () {
         cb.onState('Verbinde …', 'busy');
         await new Promise(function (r) { setTimeout(r, 900); });

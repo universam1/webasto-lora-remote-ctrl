@@ -16,7 +16,7 @@
 
   // Sample: {t, g (1 = first sample after a connection gap), n (weight, >1 for downsampled), ...FIELDS}; null = unknown.
   function norm(s) {
-    var o = { t: s.t, g: s.g ? 1 : 0, n: s.n > 0 ? s.n : 1 };
+    var o = { t: s.t, g: s.g ? 1 : 0, n: s.n > 0 ? s.n : 1, r: s.r ? 1 : 0 }; // r = 1: delivered by the receiver (BLE history)
     for (var i = 0; i < FIELDS.length; i++) o[FIELDS[i]] = num(s[FIELDS[i]]);
     return o;
   }
@@ -41,8 +41,8 @@
   // Merge consecutive samples into one: weighted mean for gauges, max for the fuel counter, dominant phase.
   function merge(group) {
     if (group.length === 1) return group[0];
-    var o = { g: 0, n: 0 }, tw = 0, i, k;
-    group.forEach(function (s) { o.n += s.n; tw += s.t * s.n; if (s.g) o.g = 1; });
+    var o = { g: 0, n: 0, r: 1 }, tw = 0, i, k;
+    group.forEach(function (s) { o.n += s.n; tw += s.t * s.n; if (s.g) o.g = 1; if (!s.r) o.r = 0; });
     o.t = Math.round(tw / o.n);
     for (i = 0; i < AVG.length; i++) {
       k = AVG[i];
@@ -76,12 +76,30 @@
     return out;
   }
 
-  function pack(s) { return [s.t].concat(FIELDS.map(function (f) { return s[f]; }), [s.g, s.n]); }
+  function pack(s) { return [s.t].concat(FIELDS.map(function (f) { return s[f]; }), [s.g, s.n, s.r]); }
   function unpack(r) {
     if (!Array.isArray(r) || typeof r[0] !== 'number' || !isFinite(r[0])) return null;
-    var o = { t: r[0], g: r[FIELDS.length + 1], n: r[FIELDS.length + 2] };
+    var o = { t: r[0], g: r[FIELDS.length + 1], n: r[FIELDS.length + 2], r: r[FIELDS.length + 3] };
     for (var i = 0; i < FIELDS.length; i++) o[FIELDS[i]] = r[i + 1];
     return norm(o);
+  }
+
+  // Receiver history (see parser.js createHistoryReader) as samples. t = receive time of the header - age.
+  // g = 1 on the first sample and after a stretch the receiver could not sample (inv = true on those).
+  // Fields the receiver does not keep stay null.
+  function fromReceiver(res) {
+    var out = [], afterInvalid = false, first = true, n = res.records.length, n2 = res.n2;
+    res.records.forEach(function (r, i) {
+      var t = i < n2 ? res.recvAt - (res.ageT2Ms + (n2 - 1 - i) * res.periodT2Ms) + (res.periodT2Ms - res.periodT1Ms) / 2
+                     : res.recvAt - (res.ageT1Ms + (n - 1 - i) * res.periodT1Ms);
+      if (!r.valid) { afterInvalid = true; return; }
+      var known = r.phase !== 0;
+      var s = norm({ t: Math.round(t), g: first || afterInvalid, n: r.weight, r: 1, phase: r.phase, powerW: known ? r.powerW : null,
+        fuelUsedMl: known ? r.fuelUsedMl : null, interior: r.interior, outside: r.outside });
+      s.inv = afterInvalid;
+      out.push(s); first = false; afterInvalid = false;
+    });
+    return out;
   }
 
   function create(opts) {
@@ -108,6 +126,43 @@
         return arr.slice(lo);
       },
       clear: function () { arr = []; },
+      // Start of the newest connection gap = time of the last own sample before it, or 0 if nothing came before.
+      // null: the history has no samples at all.
+      lastGapStart: function () {
+        for (var i = arr.length - 1; i >= 0; i--) {
+          if (arr[i].g || (i > 0 && arr[i].t - arr[i - 1].t > GAP_MS)) return i > 0 ? arr[i - 1].t : 0;
+        }
+        return arr.length ? 0 : null;
+      },
+      remoteCount: function () { var c = 0; arr.forEach(function (s) { if (s.r) c++; }); return c; },
+      // Inserts receiver samples (fromReceiver) only where there is no own coverage: before the first sample,
+      // inside a gap between two own samples (flagged g or further apart than GAP_MS) and after the last one if that
+      // is older than GAP_MS. Own samples always win. Returns the number inserted.
+      fill: function (remote, now) {
+        var gaps = [], i, M = 1000, minT = now - o.maxMs;
+        if (!arr.length) gaps.push([-Infinity, Infinity]);
+        else {
+          gaps.push([-Infinity, arr[0].t]);
+          for (i = 1; i < arr.length; i++) if (arr[i].g || arr[i].t - arr[i - 1].t > GAP_MS) gaps.push([arr[i - 1].t, arr[i].t]);
+          if (now - arr[arr.length - 1].t > GAP_MS) gaps.push([arr[arr.length - 1].t, Infinity]);
+        }
+        var add = [];
+        remote.slice().sort(function (a, b) { return a.t - b.t; }).forEach(function (s) {
+          if (typeof s.t !== 'number' || !isFinite(s.t) || s.t < minT || s.t > now) return;
+          for (var j = 0; j < gaps.length; j++) if (s.t > gaps[j][0] + M && s.t < gaps[j][1] - M) { var n = norm(s); n.r = 1; n.inv = !!s.inv; add.push(n); return; }
+        });
+        if (!add.length) return 0;
+        var all = arr.concat(add).sort(function (a, b) { return a.t - b.t; });
+        for (i = 0; i < all.length; i++) {
+          var cur = all[i], prev = i ? all[i - 1] : null;
+          if (cur.inv !== undefined) cur.g = (cur.inv || !prev || cur.t - prev.t > GAP_MS) ? 1 : 0;      // receiver sample
+          else if (cur.g && prev && prev.r && cur.t - prev.t <= GAP_MS) cur.g = 0;                      // own sample right after receiver data
+        }
+        all.forEach(function (s) { delete s.inv; });
+        arr = all.filter(function (s, k) { return k === 0 || s.t !== all[k - 1].t; });
+        if (arr.length > o.maxSamples) arr.splice(0, arr.length - o.maxSamples);
+        return add.length;
+      },
       compact: function (now) { arr = compactList(arr, now, o); if (arr.length > o.maxSamples) arr.splice(0, arr.length - o.maxSamples); return arr.length; },
       rows: function () { return arr.map(pack); },
       // Merges stored rows with what was recorded meanwhile.
@@ -239,7 +294,7 @@
   }
 
   return {
-    FIELDS: FIELDS, GAP_MS: GAP_MS, DEFAULTS: DEFAULTS, fromStatus: fromStatus, norm: norm, merge: merge, pack: pack, unpack: unpack,
+    FIELDS: FIELDS, GAP_MS: GAP_MS, fromReceiver: fromReceiver, DEFAULTS: DEFAULTS, fromStatus: fromStatus, norm: norm, merge: merge, pack: pack, unpack: unpack,
     create: create, createRecorder: createRecorder, fuelRuns: fuelRuns, bands: bands, toCsv: toCsv, openStore: openStore
   };
 }));

@@ -13,6 +13,7 @@ INFO_UUID = "7e5a0002-4b1d-4c5e-9a3f-2f6d0c1b8a10"
 STATUS_UUID = "7e5a0003-4b1d-4c5e-9a3f-2f6d0c1b8a10"
 COMMAND_UUID = "7e5a0004-4b1d-4c5e-9a3f-2f6d0c1b8a10"
 RESULT_UUID = "7e5a0005-4b1d-4c5e-9a3f-2f6d0c1b8a10"
+HISTORY_UUID = "7e5a0006-4b1d-4c5e-9a3f-2f6d0c1b8a10"  # notify, receiver only (history chunks, not decoded here)
 
 STATUS_VERSION = 1
 INFO_VERSION = 1
@@ -41,7 +42,7 @@ CLIMATE = {
 # wh::CmdResult
 CMD_RESULT = {
     0: "pending", 1: "ok", 2: "ok_unconfirmed", 3: "not_adopted", 4: "unsupported",
-    5: "busy", 6: "no_bus", 7: "bus_off", 8: "timeout",
+    5: "busy", 6: "no_bus", 7: "bus_off", 8: "timeout", 9: "low_memory",
 }
 # Heater error code (status byte 2, bits 0-3); 8.. are synthetic codes, see pwa/parser.js
 ERROR = {
@@ -52,7 +53,7 @@ STAGE = {0: "queued", 1: "sent", 2: "acked", 3: "done", 4: "failed"}
 STAGE_DONE, STAGE_FAILED = 3, 4
 FINAL_STAGES = (STAGE_DONE, STAGE_FAILED)
 
-OP = {"heat": 1, "stop": 2, "climate_set": 3, "climate_off": 4, "query": 5, "tx_power": 6}
+OP = {"heat": 1, "stop": 2, "climate_set": 3, "climate_off": 4, "query": 5, "tx_power": 6, "history_get": 7}
 OP_NAME = {v: k for k, v in OP.items()}
 
 
@@ -249,14 +250,15 @@ def parse_op(op: str | int) -> int:
         elif s in OP:
             code = OP[s]
         else:
-            raise ValueError(f"unknown op {op!r}; use one of {', '.join(OP)} or 1..6")
+            raise ValueError(f"unknown op {op!r}; use one of {', '.join(OP)} or 1..7")
     if code not in OP_NAME:
         raise ValueError(f"unknown op code {code}; valid: {OP_NAME}")
     return code
 
 
 def encode_command(op: str | int, cmd_id: int, target_c: int | None = None,
-                   duration_min: int | None = None, dbm: int | None = None) -> bytes:
+                   duration_min: int | None = None, dbm: int | None = None,
+                   max_age_min: int = 0) -> bytes:
     """[op][cmdId][args]; climate_set needs target_c (u8) and duration_min (u16 LE),
     tx_power needs dbm 2..20 (10 is the standard, above is for antenna tests)."""
     code = parse_op(op)
@@ -273,6 +275,10 @@ def encode_command(op: str | int, cmd_id: int, target_c: int | None = None,
         if isinstance(dbm, bool) or not isinstance(dbm, int) or not TX_DBM_MIN <= dbm <= TX_DBM_MAX:
             raise ValueError(f"tx_power needs an integer dbm {TX_DBM_MIN}..{TX_DBM_MAX} (standard {TX_DBM_DEFAULT})")
         out += bytes([dbm])
+    if code == OP["history_get"]:  # [maxAgeMin u16 LE], 0 = everything; the data goes to HISTORY_UUID
+        if not 0 <= int(max_age_min) <= 0xFFFF:
+            raise ValueError("max_age_min must be 0..65535")
+        out += struct.pack("<H", int(max_age_min))
     return out
 
 

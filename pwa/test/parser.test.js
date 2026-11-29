@@ -197,7 +197,7 @@ test('encodeCommand TX_POWER valid dBm', () => {
 test('encodeCommand TX_POWER rejects invalid dBm', () => {
   for (const d of [1, 21, 0, -1, 10.5, NaN, '10', Infinity, undefined, null]) assert.throws(() => P.encodeCommand(P.OP.TX_POWER, 1, { dbm: d }), String(d));
   assert.throws(() => P.encodeCommand(P.OP.TX_POWER, 1));
-  assert.throws(() => P.encodeCommand(7, 1, {}));
+  assert.throws(() => P.encodeCommand(99, 1, {}));
 });
 
 test('encodeCommand keeps the old ops', () => {

@@ -171,8 +171,26 @@
 
     var smp = recorder.offer(s, lastStatusAt);
     if (smp && hist.add(smp)) dirty = true;
+    if (roleOfDevice === 0 && !histAsked && ble && ble.fetchHistory) requestHistory();
     if (phaseChanged) updateSparks();
     updateAge();
+  }
+
+  // History of the receiver: once per connection after the first status, only what the own recording is missing.
+  var histAsked = false;
+  function requestHistory() {
+    histAsked = true;
+    var last = hist.last(), now = Date.now(), age = last ? Math.ceil((now - last.t) / MIN) + 2 : 0;
+    if (age >= 24 * 60) age = 0;  // 0 = everything the receiver has (24 h at most)
+    ble.fetchHistory(age).then(function (r) {
+      if (!r.ok && !r.unsupported) toast('Verlauf vom Receiver konnte nicht geladen werden: ' + r.text, 'err');
+    });
+  }
+  function receiveHistory(download) {
+    var now = Date.now(), n = hist.fill(H.fromReceiver(download), now);
+    if (!n) return;
+    hist.compact(now); dirty = true; persist();
+    renderCharts(false); updateSparks();
   }
 
   // The remote (sender) gets no engine, body or tank values over LoRa: hide those rows there.
@@ -200,6 +218,7 @@
     $('pairHelp').hidden = connKind === 'ok';
     $('conn').classList.toggle('compact', connKind === 'ok');
     if (!connected || connKind !== 'ok') recorder.markGap();
+    if (connKind !== 'ok' && connKind !== 'busy') histAsked = false;
     $('btnConnect').hidden = connKind === 'ok' || connKind === 'busy';
     $('btnDisconnect').hidden = !(connKind === 'ok' || connKind === 'busy');
     $('btnRetry').hidden = !(retryable && connKind === 'off');
@@ -284,6 +303,7 @@
       renderInfoLine(); updateTx(); applyRole();
     },
     onStatus: renderStatus,
+    onHistory: receiveHistory,
     onError: function (m) { setCmdLine(m, 'err'); toast(m, 'err'); if (/^Verbindung fehlgeschlagen/.test(m)) openPairHelp(); },
     onBusy: function (b) { busy = b; updateButtons(); },
     onResult: function (r, t) { setCmdLine(t, r.stage === 4 ? 'err' : ''); }
@@ -455,7 +475,7 @@
       C.bars(h, opt({ height: 160, label: 'Verbrauch je Heizlauf in ml', runs: fr.runs, color: 'var(--s2)', fmtY: String, fmtV: function (v) { return nf(Math.round(v)) + ' ml'; } }));
     });
     var first = hist.samples()[0];
-    $('histInfo').textContent = hist.size() ? nf(hist.size()) + ' Messpunkte seit ' + clockFmt(first.t) + (db && storageOk === false ? ' (nur im Arbeitsspeicher)' : '') : 'Noch kein Verlauf aufgezeichnet.';
+    $('histInfo').textContent = hist.size() ? nf(hist.size()) + ' Messpunkte seit ' + clockFmt(first.t) + (hist.remoteCount() ? ', davon ' + nf(hist.remoteCount()) + ' Messpunkte vom Receiver (letzte 24 h)' : '') + (db && storageOk === false ? ' (nur im Arbeitsspeicher)' : '') : 'Noch kein Verlauf aufgezeichnet.';
     $('btnCsv').disabled = !hist.size();
   }
 
