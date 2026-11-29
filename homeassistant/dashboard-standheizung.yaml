@@ -1,0 +1,606 @@
+# Home Assistant dashboard "Standheizung" (Lovelace, sections views, core cards only).
+# Import: Settings > Dashboards > Add dashboard > New dashboard from scratch, open it,
+# three-dot menu > Edit dashboard > three-dot menu > Raw configuration editor, paste this file.
+# Entity IDs assume the MQTT discovery device "Webasto ThermoTop C" (see README.md).
+title: Standheizung
+views:
+  - title: Übersicht
+    path: uebersicht
+    icon: mdi:fire
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        cards:
+          - type: markdown
+            grid_options:
+              columns: full
+            content: |-
+              {%- set st = states('sensor.webasto_thermotop_c_heater_state') -%}
+              {%- set err = states('sensor.webasto_thermotop_c_heater_error') -%}
+              {%- set aux = is_state('binary_sensor.webasto_thermotop_c_auxiliary_heater_engine_running', 'on') -%}
+              {%- set clim = is_state('switch.webasto_thermotop_c_climate_automation', 'on') -%}
+              {%- set tgt = state_attr('climate.webasto_thermotop_c_webasto_heater', 'temperature') -%}
+              {%- set ins = states('sensor.webasto_thermotop_c_interior_temperature') -%}
+              {%- set titles = {'code_1': 'Batterie leer', 'code_2': 'Tank leer', 'code_3': 'Heizgerät defekt', 'code_4': 'Crash erkannt', 'code_5': 'Sonstige Störung', 'code_6': 'Überhitzung'} -%}
+              {%- set has_err = st == 'error' or err.startswith('code_') -%}
+              {%- set sub = namespace(t=[]) -%}
+              {%- if st in ['unavailable', 'unknown'] -%}
+                {%- set title = 'Keine Verbindung' -%}
+                {%- set sub.t = ['Der Empfänger im Fahrzeug meldet sich gerade nicht'] -%}
+              {%- elif has_err -%}
+                {%- set title = titles.get(err, 'Fehler') -%}
+              {%- elif st == 'heating' -%}
+                {%- set title = 'Zuheizer läuft' if aux else 'Heizt' -%}
+                {%- if aux -%}{%- set sub.t = ['Vom Fahrzeug gestartet, Motor läuft'] -%}{%- endif -%}
+              {%- elif st == 'run_on' -%}
+                {%- set title = 'Nachlauf' -%}
+                {%- set sub.t = ['Wasserpumpe läuft nach'] -%}
+              {%- elif st == 'ventilating' -%}
+                {%- set title = 'Lüftet' -%}
+              {%- elif st == 'off' and clim -%}
+                {%- if is_number(ins) and tgt is number and ins | float >= tgt -%}
+                  {%- set title = 'Klima: Ziel erreicht' -%}
+                  {%- set sub.t = ['Startet unter ' ~ (tgt | int) ~ ' °C'] -%}
+                {%- else -%}
+                  {%- set title = 'Klima wartet' -%}
+                {%- endif -%}
+              {%- elif st == 'off' -%}
+                {%- set title = 'Aus' -%}
+              {%- else -%}
+                {%- set title = 'Unbekannt' -%}
+              {%- endif -%}
+              {%- if is_state('binary_sensor.webasto_thermotop_c_bus_awake', 'off') and not has_err -%}
+                {%- set sub.t = sub.t + ['Bus schläft'] -%}
+              {%- endif -%}
+              ## {{ title }}
+              {% if sub.t %}{{ sub.t | join(', ') }}
+              {% endif %}
+              # {{ ('%.1f' | format(ins | float)) | replace('.', ',') ~ ' °C' if is_number(ins) else '– °C' }}
+              Innen{% if clim and tgt is number %} · Ziel {{ tgt | int }} °C{% endif %}
+              {%- set e = states.sensor.webasto_thermotop_c_interior_temperature -%}
+              {%- if e and e.state not in ['unavailable', 'unknown'] -%}
+                {%- set m = ((as_timestamp(now()) - as_timestamp(e.last_reported)) / 60) | int %}
+              <br><small>Stand: {{ 'gerade eben' if m < 1 else 'vor ' ~ m ~ ' min' if m < 60 else 'vor ' ~ (m // 60) ~ ' h' }}</small>
+              {%- endif %}
+          - type: shortcut
+            label: Heizen
+            icon: mdi:fire
+            color: deep-orange
+            vertical: true
+            grid_options:
+              columns: 6
+              rows: 2
+            tap_action:
+              action: perform-action
+              perform_action: climate.set_hvac_mode
+              target:
+                entity_id: climate.webasto_thermotop_c_webasto_heater
+              data:
+                hvac_mode: heat
+              confirmation:
+                text: Standheizung jetzt für 30 Minuten einschalten? Der Brenner startet.
+          - type: shortcut
+            label: Aus
+            icon: mdi:power
+            color: blue
+            vertical: true
+            grid_options:
+              columns: 6
+              rows: 2
+            tap_action:
+              action: perform-action
+              perform_action: climate.set_hvac_mode
+              target:
+                entity_id: climate.webasto_thermotop_c_webasto_heater
+              data:
+                hvac_mode: "off"
+              confirmation:
+                text: Heizung ausschalten? Läuft sie gerade, wird sie abgeschaltet und läuft kurz nach.
+          - type: markdown
+            grid_options:
+              columns: full
+            visibility:
+              - condition: or
+                conditions:
+                  - condition: state
+                    entity: sensor.webasto_thermotop_c_heater_state
+                    state: error
+                  - condition: state
+                    entity: sensor.webasto_thermotop_c_heater_error
+                    state:
+                      - code_1
+                      - code_2
+                      - code_3
+                      - code_4
+                      - code_5
+                      - code_6
+                      - code_unknown
+            content: |-
+              {%- set err = states('sensor.webasto_thermotop_c_heater_error') -%}
+              {%- set info = {
+                'code_1': ['Batterie leer', 'Fahrzeugbatterie laden oder den Motor kurz laufen lassen, danach erneut versuchen.'],
+                'code_2': ['Tank leer', 'Kraftstoff nachfüllen. Danach das Heizgerät erneut starten.'],
+                'code_3': ['Heizgerät defekt', 'Heizgerät kurz stromlos machen und neu starten. Bei Wiederholung die Werkstatt aufsuchen.'],
+                'code_4': ['Crash erkannt', 'Fahrzeug auf Schäden prüfen. Zündung aus und wieder ein, dann den Fehler am Bedienteil quittieren.'],
+                'code_5': ['Sonstige Störung', 'Heizgerät aus- und wieder einschalten. Bleibt der Fehler, den Fehlerspeicher auslesen lassen.'],
+                'code_6': ['Überhitzung', 'Heizgerät abkühlen lassen. Luftwege und Kühlmittelstand prüfen, bevor erneut gestartet wird.']
+              } -%}
+              {%- set i = info.get(err, ['Fehler', 'Heizgerät aus- und wieder einschalten. Bleibt der Fehler, die Werkstatt aufsuchen.']) -%}
+              <ha-alert alert-type="error" title="{{ i[0] }}">{{ i[1] }}</ha-alert>
+          - type: tile
+            entity: sensor.webasto_thermotop_c_outside_temperature
+            name: Außen
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.webasto_thermotop_c_board_voltage
+            name: Bordnetz
+            icon: mdi:car-battery
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.webasto_thermotop_c_heating_power
+            name: Heizleistung
+            icon: mdi:fire
+            color: deep-orange
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.webasto_thermotop_c_fuel_used
+            name: Verbrauch (Lauf)
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.webasto_thermotop_c_fuel_rate
+            name: Verbrauchsrate
+            grid_options:
+              columns: 6
+            visibility:
+              - condition: state
+                entity: sensor.webasto_thermotop_c_heater_state
+                state: heating
+          - type: tile
+            entity: button.webasto_thermotop_c_query_status
+            name: Status abfragen
+            icon: mdi:refresh
+            hide_state: true
+            grid_options:
+              columns: 6
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.webasto_thermotop_c_query_status
+            icon_tap_action:
+              action: none
+      - type: grid
+        cards:
+          - type: heading
+            heading: Weitere Werte
+            icon: mdi:format-list-bulleted
+          - type: heading
+            heading: Heizung
+            heading_style: subtitle
+          - type: markdown
+            grid_options:
+              columns: full
+            content: |-
+              {%- macro val(e, unit, d=1) -%}
+                {%- set v = states(e) -%}
+                {{ (('%.' ~ d ~ 'f') | format(v | float)) | replace('.', ',') ~ ' ' ~ unit if is_number(v) else '–' }}
+              {%- endmacro -%}
+              {%- set src = {'menu': 'am Gerät', 'lora': 'Fernbedienung (Funk)', 'mqtt': 'Home Assistant', 'ble': 'App (Bluetooth)', 'climate': 'Klima-Sitzung', 'serial': 'Serielle Konsole'} -%}
+              {%- set bus = states('binary_sensor.webasto_thermotop_c_bus_awake') -%}
+              {%- set last = states('sensor.webasto_thermotop_c_last_command_source') -%}
+              | | |
+              |:--|--:|
+              | Kühlmittel Heizung | {{ val('sensor.webasto_thermotop_c_coolant_temperature', '°C') }} |
+              | Verbindung zur Heizung | {{ 'Bus wach' if bus == 'on' else 'Bus schläft' if bus == 'off' else '–' }} |
+              | Funk zur Fernbedienung | {{ val('sensor.webasto_thermotop_c_lora_rssi', 'dBm', 0) }} |
+              | Letzter Befehl | {{ src.get(last, '–') }} |
+      - type: grid
+        visibility:
+          - condition: or
+            conditions:
+              - condition: state
+                entity: sensor.webasto_thermotop_c_odometer
+                state_not: unavailable
+              - condition: state
+                entity: binary_sensor.webasto_thermotop_c_ignition
+                state_not: unavailable
+              - condition: state
+                entity: sensor.webasto_thermotop_c_fuel_level
+                state_not: unavailable
+        cards:
+          - type: heading
+            heading: Fahrzeug
+            heading_style: subtitle
+            tap_action:
+              action: navigate
+              navigation_path: /dashboard-standheizung/fahrzeug
+          - type: markdown
+            grid_options:
+              columns: full
+            content: |-
+              {%- macro b(e, yes, no) -%}
+                {%- set v = states(e) -%}{{ yes if v == 'on' else no if v == 'off' else '–' }}
+              {%- endmacro -%}
+              {%- set rpm = states('sensor.webasto_thermotop_c_engine_speed') -%}
+              {%- set eng = states('binary_sensor.webasto_thermotop_c_engine_running') -%}
+              {%- set spd = states('sensor.webasto_thermotop_c_vehicle_speed') -%}
+              {%- set gear = states('sensor.webasto_thermotop_c_gear_derived') -%}
+              {%- set rev = states('binary_sensor.webasto_thermotop_c_reverse_gear') -%}
+              {%- set clutch = states('binary_sensor.webasto_thermotop_c_clutch_pressed') -%}
+              {%- set brake = states('binary_sensor.webasto_thermotop_c_brake_pressed') -%}
+              {%- set ign = states('binary_sensor.webasto_thermotop_c_ignition') -%}
+              {%- set blower = states('binary_sensor.webasto_thermotop_c_cabin_blower') -%}
+              {%- set door = states('binary_sensor.webasto_thermotop_c_driver_door_open') -%}
+              {%- set fuel = states('sensor.webasto_thermotop_c_fuel_level') -%}
+              {%- set odo = states('sensor.webasto_thermotop_c_odometer') -%}
+              {%- set ec = states('sensor.webasto_thermotop_c_engine_coolant_temperature') -%}
+              {%- set rpm_t = (rpm | float | round(0) | int) ~ ' U/min' if is_number(rpm) else '' -%}
+              {%- if eng == 'on' -%}{%- set engine = 'läuft' ~ (', ' ~ rpm_t if rpm_t else '') -%}
+              {%- elif eng == 'off' -%}{%- set engine = 'aus' -%}
+              {%- else -%}{%- set engine = rpm_t or '–' -%}{%- endif -%}
+              {%- if rev == 'on' -%}{%- set gear_t = 'Rückwärtsgang' -%}
+              {%- elif gear in ['1', '2', '3'] -%}{%- set gear_t = gear ~ '. Gang' -%}
+              {%- elif gear == 'higher' -%}{%- set gear_t = 'höherer Gang (4./5.)' -%}
+              {%- elif gear == 'none' and is_number(spd) and spd | float <= 5 -%}{%- set gear_t = 'steht' -%}
+              {%- elif gear == 'none' and clutch == 'on' -%}{%- set gear_t = 'ausgekuppelt' -%}
+              {%- elif gear == 'none' -%}{%- set gear_t = 'nicht erkannt' -%}
+              {%- else -%}{%- set gear_t = '–' -%}{%- endif -%}
+              {%- if clutch in ['on', 'off'] -%}
+                {%- set p = (['Kupplung'] if clutch == 'on' else []) + (['Bremse'] if brake == 'on' else []) -%}
+                {%- set pedals = p | join(', ') ~ ' getreten' if p else 'nicht getreten' -%}
+              {%- else -%}{%- set pedals = '–' -%}{%- endif -%}
+              {%- set blower_t = 'an' if blower == 'on' else 'aus' if blower == 'off' else 'nur mit Zündung' if door in ['on', 'off'] and ign == 'off' else '–' -%}
+              | | |
+              |:--|--:|
+              | Zündung | {{ b('binary_sensor.webasto_thermotop_c_ignition', 'an', 'aus') }} |
+              | Motor | {{ engine }} |
+              | Kühlmittel Motor | {{ ((('%.1f' | format(ec | float)) | replace('.', ',')) ~ ' °C') if is_number(ec) else '–' }} |
+              | Geschwindigkeit | {{ (spd | float | round(0) | int ~ ' km/h') if is_number(spd) else '–' }} |
+              | Gang | {{ gear_t }} |
+              | Rückwärtsgang | {{ b('binary_sensor.webasto_thermotop_c_reverse_gear', 'eingelegt', 'nicht eingelegt') }} |
+              | Pedale | {{ pedals }} |
+              | Fahrertür | {{ b('binary_sensor.webasto_thermotop_c_driver_door_open', 'offen', 'zu') }} |
+              | Abblendlicht | {{ b('binary_sensor.webasto_thermotop_c_low_beam', 'an', 'aus') }} |
+              | Gebläse | {{ blower_t }} |
+              | Tankinhalt | {{ (fuel | float | round(0) | int ~ ' l') if is_number(fuel) else '–' }} |
+              | Kilometerstand | {{ ('{:,}'.format(odo | int)).replace(',', '.') ~ ' km' if is_number(odo) else '–' }} |
+  - title: Klima
+    path: klima
+    icon: mdi:thermostat-auto
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Klima-Sitzung
+            icon: mdi:thermostat-auto
+          - type: markdown
+            grid_options:
+              columns: full
+            content: |-
+              {%- set st = states('sensor.webasto_thermotop_c_heater_state') -%}
+              {%- set clim = states('switch.webasto_thermotop_c_climate_automation') -%}
+              {%- set tgt = state_attr('climate.webasto_thermotop_c_webasto_heater', 'temperature') -%}
+              {%- set ins = states('sensor.webasto_thermotop_c_interior_temperature') -%}
+              {%- set dur = states('number.webasto_thermotop_c_climate_duration') -%}
+              {%- if clim in ['unavailable', 'unknown'] -%}
+              ## Keine Verbindung
+              Der Empfänger im Fahrzeug meldet sich gerade nicht.
+              {%- elif clim == 'off' -%}
+              ## Klima aus
+              Dauer wählen, dann „Klima starten“. Die Heizung hält den Innenraum bis zum Ende der Dauer auf dem Ziel. Das Ziel lässt sich einstellen, sobald die Sitzung läuft.
+              {%- else -%}
+              {%- if st == 'heating' -%}{%- set title = 'Heizt' -%}
+              {%- elif st == 'run_on' -%}{%- set title = 'Nachlauf' -%}
+              {%- elif is_number(ins) and tgt is number and ins | float >= tgt -%}{%- set title = 'Klima: Ziel erreicht' -%}
+              {%- else -%}{%- set title = 'Klima wartet' -%}{%- endif %}
+              ## {{ title }}
+              Innen {{ ('%.1f' | format(ins | float)) | replace('.', ',') ~ ' °C' if is_number(ins) else '–' }}{% if tgt is number %} · Ziel {{ tgt | int }} °C{% endif %}{% if is_number(dur) %} · Dauer {{ (dur | int) // 60 }}:{{ '%02d' | format((dur | int) % 60) }} h{% endif %}
+              {%- if title == 'Klima: Ziel erreicht' %}
+              <br>Startet unter {{ tgt | int }} °C
+              {%- endif -%}
+              {%- endif -%}
+          - type: shortcut
+            label: Klima starten
+            icon: mdi:play
+            color: deep-orange
+            vertical: true
+            grid_options:
+              columns: 6
+              rows: 2
+            tap_action:
+              action: perform-action
+              perform_action: switch.turn_on
+              target:
+                entity_id: switch.webasto_thermotop_c_climate_automation
+              confirmation:
+                text: Klima-Sitzung starten? Liegt der Innenraum unter dem Ziel, startet der Brenner.
+          - type: shortcut
+            label: Klima aus
+            icon: mdi:stop
+            color: blue
+            vertical: true
+            grid_options:
+              columns: 6
+              rows: 2
+            tap_action:
+              action: perform-action
+              perform_action: switch.turn_off
+              target:
+                entity_id: switch.webasto_thermotop_c_climate_automation
+              confirmation:
+                text: Klima-Sitzung beenden?
+      - type: grid
+        cards:
+          - type: heading
+            heading: Ziel und Dauer
+            icon: mdi:tune-variant
+          - type: heading
+            heading: Die Dauer gilt beim nächsten Start, in einer laufenden Sitzung sofort. Das Ziel lässt sich ändern, während eine Sitzung läuft.
+            heading_style: subtitle
+          - type: tile
+            entity: climate.webasto_thermotop_c_webasto_heater
+            name: Zieltemperatur
+            icon: mdi:thermometer
+            state_content: current_temperature
+            # A new target over MQTT starts a climate session (burner) without a confirmation,
+            # so the control is only offered while a session already runs.
+            visibility:
+              - condition: state
+                entity: switch.webasto_thermotop_c_climate_automation
+                state: "on"
+            tap_action:
+              action: none
+            icon_tap_action:
+              action: none
+            features:
+              - type: target-temperature
+          - type: tile
+            entity: number.webasto_thermotop_c_climate_duration
+            name: Dauer
+            tap_action:
+              action: none
+            icon_tap_action:
+              action: none
+            features:
+              - type: numeric-input
+                style: buttons
+  - title: Verlauf
+    path: verlauf
+    icon: mdi:chart-line
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Letzte 2 Stunden
+            icon: mdi:clock-outline
+          - type: history-graph
+            title: Temperaturen
+            hours_to_show: 2
+            grid_options:
+              columns: full
+            entities:
+              - entity: sensor.webasto_thermotop_c_interior_temperature
+                name: Innen
+              - entity: sensor.webasto_thermotop_c_outside_temperature
+                name: Außen
+              - entity: sensor.webasto_thermotop_c_coolant_temperature
+                name: Kühlmittel Heizung
+          - type: history-graph
+            title: Heizleistung
+            hours_to_show: 2
+            grid_options:
+              columns: full
+            entities:
+              - entity: sensor.webasto_thermotop_c_heating_power
+                name: Heizleistung
+      - type: grid
+        cards:
+          - type: heading
+            heading: Letzte 12 Stunden
+            icon: mdi:clock-outline
+          - type: history-graph
+            title: Temperaturen
+            hours_to_show: 12
+            grid_options:
+              columns: full
+            entities:
+              - entity: sensor.webasto_thermotop_c_interior_temperature
+                name: Innen
+              - entity: sensor.webasto_thermotop_c_outside_temperature
+                name: Außen
+              - entity: sensor.webasto_thermotop_c_coolant_temperature
+                name: Kühlmittel Heizung
+          - type: history-graph
+            title: Zustand
+            hours_to_show: 12
+            grid_options:
+              columns: full
+            entities:
+              - entity: sensor.webasto_thermotop_c_heater_state
+                name: Heizung
+              - entity: switch.webasto_thermotop_c_climate_automation
+                name: Klima-Sitzung
+      - type: grid
+        cards:
+          - type: heading
+            heading: Letzte 24 Stunden
+            icon: mdi:clock-outline
+          - type: history-graph
+            title: Temperaturen
+            hours_to_show: 24
+            grid_options:
+              columns: full
+            entities:
+              - entity: sensor.webasto_thermotop_c_interior_temperature
+                name: Innen
+              - entity: sensor.webasto_thermotop_c_outside_temperature
+                name: Außen
+              - entity: sensor.webasto_thermotop_c_coolant_temperature
+                name: Kühlmittel Heizung
+          - type: history-graph
+            title: Heizleistung
+            hours_to_show: 24
+            grid_options:
+              columns: full
+            entities:
+              - entity: sensor.webasto_thermotop_c_heating_power
+                name: Heizleistung
+          - type: history-graph
+            title: Bordnetz
+            hours_to_show: 24
+            grid_options:
+              columns: full
+            entities:
+              - entity: sensor.webasto_thermotop_c_board_voltage
+                name: Bordnetz
+          - type: history-graph
+            title: Verbrauch je Lauf
+            hours_to_show: 24
+            grid_options:
+              columns: full
+            entities:
+              - entity: sensor.webasto_thermotop_c_fuel_used
+                name: Verbrauch (Lauf)
+  - title: Fahrzeug
+    path: fahrzeug
+    icon: mdi:car
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Fahrzeug
+            icon: mdi:car
+          - type: markdown
+            grid_options:
+              columns: full
+            visibility:
+              - condition: state
+                entity: binary_sensor.webasto_thermotop_c_ignition
+                state: unavailable
+              - condition: state
+                entity: sensor.webasto_thermotop_c_engine_speed
+                state: unavailable
+            content: |-
+              Gerade kommen keine Fahrzeugwerte an. Motor, Türen, Licht und Tank sieht nur das Gerät im
+              Fahrzeug. Die Werte erscheinen, sobald es wieder über MQTT meldet.
+          - type: gauge
+            entity: sensor.webasto_thermotop_c_engine_speed
+            name: Drehzahl
+            unit: U/min
+            min: 0
+            max: 6000
+            needle: true
+            severity:
+              green: 0
+              yellow: 4000
+              red: 5000
+            grid_options:
+              columns: 6
+            visibility:
+              - condition: state
+                entity: sensor.webasto_thermotop_c_engine_speed
+                state_not: unavailable
+          - type: gauge
+            entity: sensor.webasto_thermotop_c_vehicle_speed
+            name: Geschwindigkeit
+            min: 0
+            max: 200
+            needle: true
+            grid_options:
+              columns: 6
+            visibility:
+              - condition: state
+                entity: sensor.webasto_thermotop_c_vehicle_speed
+                state_not: unavailable
+          - type: tile
+            entity: binary_sensor.webasto_thermotop_c_ignition
+            name: Zündung
+            grid_options:
+              columns: 6
+            visibility:
+              - condition: state
+                entity: binary_sensor.webasto_thermotop_c_ignition
+                state_not: unavailable
+          - type: tile
+            entity: binary_sensor.webasto_thermotop_c_engine_running
+            name: Motor läuft
+            grid_options:
+              columns: 6
+            visibility:
+              - condition: state
+                entity: binary_sensor.webasto_thermotop_c_engine_running
+                state_not: unavailable
+          - type: tile
+            entity: sensor.webasto_thermotop_c_engine_coolant_temperature
+            name: Kühlmittel Motor
+            grid_options:
+              columns: 6
+            visibility:
+              - condition: state
+                entity: sensor.webasto_thermotop_c_engine_coolant_temperature
+                state_not: unavailable
+          - type: tile
+            entity: sensor.webasto_thermotop_c_fuel_level
+            name: Tankinhalt
+            grid_options:
+              columns: 6
+            visibility:
+              - condition: state
+                entity: sensor.webasto_thermotop_c_fuel_level
+                state_not: unavailable
+          - type: tile
+            entity: sensor.webasto_thermotop_c_odometer
+            name: Kilometerstand
+            grid_options:
+              columns: 6
+            visibility:
+              - condition: state
+                entity: sensor.webasto_thermotop_c_odometer
+                state_not: unavailable
+          - type: tile
+            entity: binary_sensor.webasto_thermotop_c_auxiliary_heater_engine_running
+            name: Zuheizer
+            grid_options:
+              columns: 6
+            visibility:
+              - condition: state
+                entity: binary_sensor.webasto_thermotop_c_auxiliary_heater_engine_running
+                state_not: unavailable
+      - type: grid
+        cards:
+          - type: heading
+            heading: Verlauf heute
+            icon: mdi:chart-line
+          - type: history-graph
+            title: Drehzahl und Geschwindigkeit
+            hours_to_show: 24
+            grid_options:
+              columns: full
+            entities:
+              - entity: sensor.webasto_thermotop_c_engine_speed
+                name: Drehzahl
+              - entity: sensor.webasto_thermotop_c_vehicle_speed
+                name: Geschwindigkeit
+          - type: history-graph
+            title: Fahrzeug
+            hours_to_show: 24
+            grid_options:
+              columns: full
+            entities:
+              - entity: binary_sensor.webasto_thermotop_c_ignition
+                name: Zündung
+              - entity: binary_sensor.webasto_thermotop_c_engine_running
+                name: Motor läuft
+              - entity: binary_sensor.webasto_thermotop_c_auxiliary_heater_engine_running
+                name: Zuheizer
