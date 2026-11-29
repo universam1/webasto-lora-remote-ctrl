@@ -94,6 +94,17 @@ Typical payloads:
 | Run-on after off (water pump) | `00 08 0A 40 00 7C 02 00` |
 | Ventilating | `00 09 08 40 00 70 02 01` |
 
+**Auxiliary heater (Zuheizer) with the engine running (2026-11-29).** With the engine idling
+at about 13 °C coolant, switching the cabin blower on made the heater start by itself as an
+auxiliary heater. Byte 0 stayed `00` and 0x5D3 stayed `80 00`, so neither shows this mode.
+Byte 1 went `00` → `0C` (combustion + water pump) within 0.2 s of the blower request
+(0x3E1 d0 `20` → `02`, d4 `3E`/`FA`), byte 4 rose to `F1` (full load), byte 5 from 13.5 °C
+to 63 °C in about 12 minutes. When the blower went to 0, byte 1 became `08` (run-on, water
+pump) and `00` about 60 s later, after the engine had been switched off. The user confirmed
+that the heater was running. For the receiver this means: byte 1 bit 2 with byte 0 = `00`
+is a heater run that our commands did not start; it must not be reported as "heating by
+remote".
+
 The fuel counter starts at 0 for each heater run. It is not reset by switching off; the
 run-on above still shows `0A` = 10 ml.
 
