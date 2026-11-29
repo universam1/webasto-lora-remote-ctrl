@@ -278,6 +278,7 @@ void loraTaskFn(void*) {
       in.eventPending = everSent && (snap.heater.phase != sentPhase || snap.heater.errorCode != sentErr ||
                                      snap.climateStatus != sentClimate);
       in.forceNow = forcePending;
+      in.ackPending = g_ack.pending();
       if (wh::shouldSendStatus(in, params) != wh::SendReason::None) {
         proto::Packet st{};
         st.h.magic_version = proto::kMagicVersion;

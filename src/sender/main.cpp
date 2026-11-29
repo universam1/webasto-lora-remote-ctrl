@@ -133,6 +133,8 @@ struct CmdJob
   uint32_t startMs = 0;
   uint32_t nextTxMs = 0;
   uint8_t txCount = 0;
+  uint8_t txStep = 0;           // TX Auto escalation step of the last transmission
+  bool heardSinceTx = false;    // valid packet from the receiver since the last transmission
 };
 static CmdJob gJob;
 
@@ -230,9 +232,12 @@ static void serviceJob(uint32_t now)
     // TX power Auto: apply the level of this (re)transmission right before it goes out. setTxPowerDbm()
     // fails while the radio is on air (not the case here, txBusy() was checked) or is not configured: then
     // nothing is sent and the next pass tries again, never at a stale level.
+    uint8_t txStepNow = gJob.txStep;
     if (gTxAuto)
     {
-      const int level = gTxAutoSender.levelForTx(gJob.txCount);
+      // Escalate only if the receiver was silent since the previous transmission.
+      const uint8_t step = gJob.txCount == 0 ? 0 : wh::TxAutoSender::nextStep(gJob.txStep, gJob.heardSinceTx);
+      const int level = gTxAutoSender.levelForTx(step);
       if (level != gTxDbm)
       {
         const int from = gTxDbm;
@@ -245,6 +250,7 @@ static void serviceJob(uint32_t now)
         if (gJob.txCount > 0)
           Serial.printf("[LORA] auto: TX %d->%d dBm (retry %u)\n", from, level, (unsigned)gJob.txCount + 1);
       }
+      txStepNow = step;
     }
     // Same sequence number on every retry. The ACK is the status with lastCmdSeq == seq.
     proto::CommandPayload payload = gJob.cmd;
@@ -253,6 +259,8 @@ static void serviceJob(uint32_t now)
     {
       statusLed.toggle();
       gJob.txCount++;
+      gJob.heardSinceTx = false;
+      gJob.txStep = txStepNow;
       if (gJob.txCount == 1)
         jobReport(kStageSent, 0);
       // Retry interval: own airtime + the receiver's reply airtime + margin, so the reply is not
@@ -284,7 +292,7 @@ static void onStatusReceived(const wh::DecodedStatus &st)
     jobReport(kStageAcked, 0);
     if (gTxAuto)
     {
-      gTxAutoSender.onAcked(gJob.txCount);
+      gTxAutoSender.onAckedAtStep(gJob.txCount, gJob.txStep);
       Serial.printf("[LORA] auto: job ok at %d dBm\n", gTxDbm);
     }
     switch (st.errorCode)
@@ -956,6 +964,9 @@ static void pumpLoRaRx(uint32_t now)
   if (!loraLink.recv(pkt, rssi, snr))
     return;
   statusLed.toggle();
+  if (pkt.h.src == LORA_NODE_RECEIVER && pkt.h.dst == LORA_NODE_SENDER &&
+      (pkt.h.type == proto::MsgType::Pong || pkt.h.type == proto::MsgType::Status))
+    gJob.heardSinceTx = true;  // link is alive: a retry keeps its TX level
   if (pkt.h.type == proto::MsgType::Pong && pkt.h.src == LORA_NODE_RECEIVER && pkt.h.dst == LORA_NODE_SENDER)
   {
     onPongReceived(pkt, rssi, snr, now);

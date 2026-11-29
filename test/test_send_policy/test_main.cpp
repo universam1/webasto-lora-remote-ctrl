@@ -167,6 +167,28 @@ void test_wrap_around() {
   TEST_ASSERT_EQUAL((int)SendReason::None, (int)shouldSendStatus(i));
 }
 
+void test_ack_pending_holds_unsolicited() {
+  SendInputs i;
+  i.now = 1000;
+  i.everRequested = true;
+  i.lastSenderRequestMs = 1000;
+  i.everSent = false;
+  i.ackPending = true;
+  TEST_ASSERT_EQUAL((int)SendReason::None, (int)shouldSendStatus(i));  // first periodic held back
+  i.everSent = true;
+  i.lastTxMs = 0;
+  i.now = 200000;
+  i.lastSenderRequestMs = 190000;
+  TEST_ASSERT_EQUAL((int)SendReason::None, (int)shouldSendStatus(i));  // periodic due, held back
+  i.eventPending = true;
+  TEST_ASSERT_EQUAL((int)SendReason::None, (int)shouldSendStatus(i));  // event held back
+  i.forceNow = true;
+  TEST_ASSERT_EQUAL((int)SendReason::Event, (int)shouldSendStatus(i));  // the ACK goes out
+  i.ackPending = false;
+  i.forceNow = false;
+  TEST_ASSERT_EQUAL((int)SendReason::Event, (int)shouldSendStatus(i));  // released again
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_no_send_before_first_request);
@@ -182,6 +204,7 @@ int main(int, char**) {
   RUN_TEST(test_event_first_send_ignores_gap);
   RUN_TEST(test_force_ignores_gap);
   RUN_TEST(test_force_without_any_request_sends_ack);
+  RUN_TEST(test_ack_pending_holds_unsolicited);
   RUN_TEST(test_custom_params);
   RUN_TEST(test_wrap_around);
   return UNITY_END();

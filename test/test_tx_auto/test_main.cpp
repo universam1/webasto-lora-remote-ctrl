@@ -128,6 +128,46 @@ void test_job_simulation() {
   TEST_ASSERT_EQUAL(20, a.levelForTx(0));
 }
 
+void test_next_step_only_on_silence() {
+  TEST_ASSERT_EQUAL(1, wh::TxAutoSender::nextStep(0, false));
+  TEST_ASSERT_EQUAL(0, wh::TxAutoSender::nextStep(0, true));
+  TEST_ASSERT_EQUAL(2, wh::TxAutoSender::nextStep(1, false));
+  TEST_ASSERT_EQUAL(1, wh::TxAutoSender::nextStep(1, true));
+  TEST_ASSERT_EQUAL(255, wh::TxAutoSender::nextStep(255, false));
+  // heard, silent, heard, silent: levels 5,5,10,10,15
+  wh::TxAutoSender a;
+  uint8_t st = 0;
+  const bool heard[] = {true, false, true, false};
+  const int want[] = {5, 10, 10, 15};
+  TEST_ASSERT_EQUAL(5, a.levelForTx(st));
+  for (int i = 0; i < 4; i++) {
+    if (i == 0) { st = wh::TxAutoSender::nextStep(st, true); TEST_ASSERT_EQUAL(5, a.levelForTx(st)); continue; }
+    st = wh::TxAutoSender::nextStep(st, heard[i]);
+    TEST_ASSERT_EQUAL(want[i], a.levelForTx(st));
+  }
+  // ceiling
+  wh::TxAutoSender c(10);
+  st = 0;
+  for (int i = 0; i < 6; i++) st = wh::TxAutoSender::nextStep(st, false);
+  TEST_ASSERT_EQUAL(10, c.levelForTx(st));
+}
+
+void test_acked_at_step() {
+  wh::TxAutoSender a;
+  a.onAckedAtStep(3, 0);  // three tx, always heard: link fine, start stays 5
+  TEST_ASSERT_EQUAL(5, a.startDbm());
+  TEST_ASSERT_EQUAL(0, a.firstTryStreak());
+  a.onAckedAtStep(3, 2);
+  TEST_ASSERT_EQUAL(15, a.startDbm());
+  a.onAckedAtStep(2, 1);
+  TEST_ASSERT_EQUAL(20, a.startDbm());
+  wh::TxAutoSender b;
+  b.onAckedAtStep(1, 0);
+  TEST_ASSERT_EQUAL(1, b.firstTryStreak());
+  b.onAckedAtStep(0, 0);
+  TEST_ASSERT_EQUAL(1, b.firstTryStreak());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_ladder_and_clamp);
@@ -136,6 +176,8 @@ int main() {
   RUN_TEST(test_step_down_after_first_try_streak);
   RUN_TEST(test_retry_resets_streak);
   RUN_TEST(test_failure_sets_ceiling);
+  RUN_TEST(test_next_step_only_on_silence);
+  RUN_TEST(test_acked_at_step);
   RUN_TEST(test_receiver_follow);
   RUN_TEST(test_menu_cycle_and_label);
   RUN_TEST(test_job_simulation);

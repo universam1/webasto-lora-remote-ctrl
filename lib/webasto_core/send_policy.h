@@ -14,6 +14,8 @@
 //    Periodic: runningMs while heaterRunning (the caller also sets it while the climate
 //    controller is Starting), climateMs while climateActive and not running, else idleMs.
 //    If nothing was ever sent, the first periodic send is allowed at once.
+//  - ackPending (command waiting for its result): only forceNow sends; the pending state is bounded
+//    by the caller's ACK timeout, so this cannot block sending for good.
 //  - All time arithmetic is wrap safe for 32 bit millisecond clocks.
 #include <stdint.h>
 
@@ -39,12 +41,16 @@ struct SendInputs {
   bool climateActive = false;
   bool eventPending = false;
   bool forceNow = false;
+  // A sender command is still waiting for its result. Unsolicited (Periodic/Event) statuses are held
+  // back so the ACK status is not delayed by a second long airtime; forceNow still goes out.
+  bool ackPending = false;
 };
 
 inline SendReason shouldSendStatus(const SendInputs& in, const SendPolicyParams& p = SendPolicyParams()) {
   if (!in.everRequested) return in.forceNow ? SendReason::Event : SendReason::None;
   if ((uint32_t)(in.now - in.lastSenderRequestMs) >= p.senderActiveMs) return SendReason::None;
   if (in.forceNow) return SendReason::Event;
+  if (in.ackPending) return SendReason::None;
   const uint32_t sinceTx = (uint32_t)(in.now - in.lastTxMs);
   if (in.eventPending && (!in.everSent || sinceTx >= p.minGapMs)) return SendReason::Event;
   if (!in.everSent) return SendReason::Periodic;
