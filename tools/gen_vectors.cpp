@@ -2,6 +2,7 @@
 //   g++ -std=gnu++17 -Ilib/webasto_core tools/gen_vectors.cpp -o /tmp/gen_vectors && /tmp/gen_vectors > pwa/test/vectors.json
 #include <stdio.h>
 
+#include "../lib/webasto_core/can_frames.h"
 #include "../lib/webasto_core/status_codec.h"
 
 static const char* tri(bool known, bool v) { return !known ? "null" : v ? "true" : "false"; }
@@ -17,7 +18,7 @@ struct Case {
 };
 
 int main() {
-  Case cases[3];
+  Case cases[4];
 
   // 1: heater off, bus awake, ignition on, climate off
   cases[0].name = "off_idle";
@@ -38,6 +39,10 @@ int main() {
   cases[0].x.fuelLevel_l = 33;
   cases[0].x.engineRunningKnown = true;
   cases[0].x.pedalsKnown = true;
+  cases[0].x.bodyKnown = true;
+  cases[0].x.driverDoorOpen = true;
+  cases[0].x.blowerKnown = true;
+  cases[0].x.gear = wh::kGearNone;
 
   // 2: heating at full load with climate control active
   cases[1].name = "heating_climate";
@@ -71,6 +76,9 @@ int main() {
   cases[1].x.engineRunning = true;
   cases[1].x.pedalsKnown = true;
   cases[1].x.brakePressed = true;
+  cases[1].x.bodyKnown = true;
+  cases[1].x.lowBeam = true;
+  cases[1].x.gear = wh::kGearNone;  // 1547 rpm / 31.5 km/h = 49: between 2nd and 3rd, no match
 
   // 3: everything unknown, error 3 (heater defective), assumed state, stale
   cases[2].name = "unknown_error";
@@ -84,8 +92,37 @@ int main() {
   cases[2].x.lastCmdResult = 3;
   cases[2].x.txDbm = 20;
 
+  // 4: auxiliary heater (Zuheizer) with the engine running, driving in 2nd gear, low beam and blower on
+  cases[3].name = "aux_heater_driving";
+  cases[3].d.phase = wh::HeaterPhase::Heating;
+  cases[3].d.auxHeater = true;
+  cases[3].d.busAwake = true;
+  cases[3].d.transportHealthy = true;
+  cases[3].d.ignitionOn = true;
+  cases[3].d.powerW = wh::heatingPowerW(81);
+  cases[3].d.fuelRate_mlph = wh::fuelRate_mlph(81);
+  cases[3].d.fuelUsedMl = 4;
+  cases[3].d.coolant_dC = 345;
+  cases[3].d.outside_dC = 45;
+  cases[3].d.voltage_mV = 14450;
+  cases[3].d.odometer_km = 296655;
+  cases[3].x.engineCoolant_dC = 270;
+  cases[3].x.txDbm = 10;
+  cases[3].x.rpm = 1800;
+  cases[3].x.speed_dKmh = 250;
+  cases[3].x.fuelLevel_l = 32;
+  cases[3].x.engineRunningKnown = true;
+  cases[3].x.engineRunning = true;
+  cases[3].x.pedalsKnown = true;
+  cases[3].x.bodyKnown = true;
+  cases[3].x.lowBeam = true;
+  cases[3].x.blowerKnown = true;
+  cases[3].x.cabinBlowerOn = true;
+  cases[3].x.gear = 2;
+
   printf("{\n  \"bleStatusV1\": [\n");
-  for (int i = 0; i < 3; i++) {
+  const int n = (int)(sizeof cases / sizeof cases[0]);
+  for (int i = 0; i < n; i++) {
     uint8_t b[ble::kStatusLen];
     wh::packBleStatus(cases[i].d, cases[i].x, b);
     printf("    {\"name\": \"%s\", \"hex\": \"", cases[i].name);
@@ -99,7 +136,9 @@ int main() {
            "\"engineCoolant_dC\": %d, \"voltage_mV\": %u, \"odometer_km\": %u, \"targetC\": %u, "
            "\"durationMin\": %u, \"remainingMin\": %u, \"rssi\": %d, \"snr\": %d, \"linkAgeS\": %u, "
            "\"lastCmdId\": %u, \"lastCmdResult\": %u, \"txDbm\": %u, \"rpm\": %u, \"speed_dKmh\": %u, "
-           "\"fuelLevel_l\": %u, \"engineRunning\": %s, \"clutchPressed\": %s, \"brakePressed\": %s}}%s\n",
+           "\"fuelLevel_l\": %u, \"engineRunning\": %s, \"clutchPressed\": %s, \"brakePressed\": %s, "
+           "\"driverDoorOpen\": %s, \"lowBeam\": %s, \"reverseGear\": %s, \"cabinBlowerOn\": %s, "
+           "\"auxHeater\": %s, \"gear\": %u}}%s\n",
            (unsigned)d.phase, d.busAwake ? "true" : "false", d.climateActive ? "true" : "false",
            d.interiorValid ? "true" : "false", d.transportHealthy ? "true" : "false", d.ignitionOn ? "true" : "false",
            d.errorCode, d.errorStored ? "true" : "false", x.kl30Lost ? "true" : "false", d.assumed ? "true" : "false",
@@ -107,7 +146,9 @@ int main() {
            d.interior_dC, d.outside_dC, d.coolant_dC, x.engineCoolant_dC, d.voltage_mV, d.odometer_km, d.climateTargetC,
            x.durationMin, x.remainingMin, d.rssi, d.snr, x.linkAgeS, x.lastCmdId, x.lastCmdResult, x.txDbm, x.rpm,
            x.speed_dKmh, x.fuelLevel_l, tri(x.engineRunningKnown, x.engineRunning), tri(x.pedalsKnown, x.clutchPressed),
-           tri(x.pedalsKnown, x.brakePressed), i < 2 ? "," : "");
+           tri(x.pedalsKnown, x.brakePressed), tri(x.bodyKnown, x.driverDoorOpen), tri(x.bodyKnown, x.lowBeam),
+           tri(x.bodyKnown, x.reverseGear), tri(x.blowerKnown, x.cabinBlowerOn), d.auxHeater ? "true" : "false", x.gear,
+           i < n - 1 ? "," : "");
   }
   printf("  ],\n  \"commands\": [\n");
   printf("    {\"name\": \"heat\", \"op\": 1, \"cmdId\": 1, \"hex\": \"0101\"},\n");

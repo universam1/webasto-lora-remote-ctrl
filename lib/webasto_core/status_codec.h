@@ -33,6 +33,7 @@ struct DecodedStatus {
   uint16_t voltage_mV = 0;
   uint32_t odometer_km = 0xFFFFFFFFu;
   uint8_t climateTargetC = 0;
+  bool auxHeater = false;  // Zuheizer run (LoRa errClimate b6, BLE S_BODY b4)
 };
 
 // --- little endian helpers ---
@@ -75,7 +76,8 @@ inline void packLoraStatus(const SystemSnapshot& s, uint16_t lastCmdSeq, uint8_t
             (s.interiorValid ? 0x20 : 0) | (h.healthy ? 0x40 : 0) |
             ((h.ignitionOn.seen && h.ignitionOn.v) ? 0x80 : 0);
   uint8_t err = errorOverride ? errorOverride : h.errorCode;
-  o.errClimate = (uint8_t)(err & 0x0F) | (h.errorStored ? 0x10 : 0) | (h.phaseAssumed ? 0x20 : 0);
+  o.errClimate = (uint8_t)(err & 0x0F) | (h.errorStored ? 0x10 : 0) | (h.phaseAssumed ? 0x20 : 0) |
+                 (h.auxHeater ? 0x40 : 0);
   o.climateStatus = (uint8_t)s.climateStatus;
   o.lastCmdSeq = lastCmdSeq;
   o.powerRaw = h.powerRaw;
@@ -102,6 +104,7 @@ inline DecodedStatus unpackLoraStatus(const proto::StatusPayload& p) {
   d.errorCode = p.errClimate & 0x0F;
   d.errorStored = p.errClimate & 0x10;
   d.assumed = p.errClimate & 0x20;
+  d.auxHeater = p.errClimate & 0x40;
   d.climateStatus = (ClimateStatus)p.climateStatus;
   d.rssi = p.lastRssiDbm;
   d.snr = p.lastSnrDb;
@@ -119,7 +122,7 @@ inline DecodedStatus unpackLoraStatus(const proto::StatusPayload& p) {
   return d;
 }
 
-// --- BLE status v1 (41 bytes) ---
+// --- BLE status v1 (43 bytes) ---
 struct BleExtra {            // values that are not part of DecodedStatus
   int16_t engineCoolant_dC = kUnknownDC;
   uint16_t durationMin = 0, remainingMin = 0;
@@ -132,6 +135,10 @@ struct BleExtra {            // values that are not part of DecodedStatus
   uint8_t fuelLevel_l = ble::kFuelUnknown;
   bool engineRunningKnown = false, engineRunning = false;
   bool pedalsKnown = false, clutchPressed = false, brakePressed = false;
+  // Body block (receiver only): 0x470 and 0x5E1, gear derived from rpm / speed.
+  bool bodyKnown = false, driverDoorOpen = false, lowBeam = false, reverseGear = false;
+  bool blowerKnown = false, cabinBlowerOn = false;
+  uint8_t gear = ble::kGearUnknownByte;
 };
 
 inline void packBleStatus(const DecodedStatus& d, const BleExtra& x, uint8_t out[ble::kStatusLen]) {
@@ -165,6 +172,11 @@ inline void packBleStatus(const DecodedStatus& d, const BleExtra& x, uint8_t out
   out[ble::S_FUEL_L] = x.fuelLevel_l;
   out[ble::S_VEHICLE] = (x.engineRunningKnown ? (uint8_t)(0x10 | (x.engineRunning ? 0x01 : 0)) : 0) |
                         (x.pedalsKnown ? (uint8_t)(0x20 | (x.clutchPressed ? 0x02 : 0) | (x.brakePressed ? 0x04 : 0)) : 0);
+  out[ble::S_BODY] = (x.bodyKnown ? (uint8_t)(0x20 | (x.driverDoorOpen ? 0x01 : 0) | (x.lowBeam ? 0x02 : 0) |
+                                              (x.reverseGear ? 0x04 : 0))
+                                  : 0) |
+                     (x.blowerKnown ? (uint8_t)(0x40 | (x.cabinBlowerOn ? 0x08 : 0)) : 0) | (d.auxHeater ? 0x10 : 0);
+  out[ble::S_GEAR] = x.gear;
 }
 
 inline bool unpackBleStatus(const uint8_t* in, size_t len, DecodedStatus& d, BleExtra& x) {
@@ -202,7 +214,7 @@ inline bool unpackBleStatus(const uint8_t* in, size_t len, DecodedStatus& d, Ble
   x.lastCmdId = in[ble::S_LAST_CMD_ID];
   x.lastCmdResult = in[ble::S_LAST_CMD_RESULT];
   x.txDbm = (len > ble::S_TX_DBM && validTxDbm(in[ble::S_TX_DBM])) ? in[ble::S_TX_DBM] : 0;
-  if (len >= ble::kStatusLen) {
+  if (len >= ble::kStatusLenVehicle) {
     x.rpm = getU16(in + ble::S_RPM);
     x.speed_dKmh = getU16(in + ble::S_SPEED_DKMH);
     x.fuelLevel_l = in[ble::S_FUEL_L];
@@ -212,6 +224,17 @@ inline bool unpackBleStatus(const uint8_t* in, size_t len, DecodedStatus& d, Ble
     x.pedalsKnown = v & 0x20;
     x.clutchPressed = x.pedalsKnown && (v & 0x02);
     x.brakePressed = x.pedalsKnown && (v & 0x04);
+  }
+  if (len >= ble::kStatusLen) {
+    const uint8_t b = in[ble::S_BODY];
+    x.bodyKnown = b & 0x20;
+    x.driverDoorOpen = x.bodyKnown && (b & 0x01);
+    x.lowBeam = x.bodyKnown && (b & 0x02);
+    x.reverseGear = x.bodyKnown && (b & 0x04);
+    x.blowerKnown = b & 0x40;
+    x.cabinBlowerOn = x.blowerKnown && (b & 0x08);
+    d.auxHeater = b & 0x10;
+    x.gear = in[ble::S_GEAR];
   }
   return true;
 }

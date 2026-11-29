@@ -25,6 +25,34 @@ constexpr uint32_t kAssumedMaxMs = 35u * 60u * 1000u;
 constexpr uint32_t kWakeBusAsleepMs = 2000;
 constexpr uint32_t kPanelMaxAgeMs = 40u * 60u * 1000u;
 
+// 0x470, 0x5E1 and the derived gear as BLE and MQTT report them. All of them stop when the bus
+// sleeps, so they only count while fresh (kDriveMaxAgeMs). The blower bit is also clear with the
+// key off, so it only counts with the ignition on.
+struct BodyView {
+  bool bodyKnown = false, driverDoorOpen = false, lowBeam = false, reverseGear = false;
+  bool blowerKnown = false, cabinBlowerOn = false;
+  uint8_t gear = kGearUnknown;  // kGearNone, 1..3, kGearHigher or kGearUnknown
+};
+
+inline BodyView bodyView(const HeaterSnapshot& h, uint32_t now) {
+  BodyView b;
+  if (h.driverDoorOpen.fresh(now, kDriveMaxAgeMs) && h.lowBeam.fresh(now, kDriveMaxAgeMs) &&
+      h.reverseGear.fresh(now, kDriveMaxAgeMs)) {
+    b.bodyKnown = true;
+    b.driverDoorOpen = h.driverDoorOpen.v;
+    b.lowBeam = h.lowBeam.v;
+    b.reverseGear = h.reverseGear.v;
+  }
+  if (h.cabinBlowerOn.fresh(now, kDriveMaxAgeMs) && h.ignitionOn.fresh(now, kIgnitionMaxAgeMs) && h.ignitionOn.v) {
+    b.blowerKnown = true;
+    b.cabinBlowerOn = h.cabinBlowerOn.v;
+  }
+  if (h.engineRpm.fresh(now, kDriveMaxAgeMs) && h.speed_dKmh.fresh(now, kDriveMaxAgeMs) &&
+      h.clutchPressed.fresh(now, kDriveMaxAgeMs))
+    b.gear = (b.bodyKnown && b.reverseGear) ? kGearNone : deriveGear(h.engineRpm.v, h.speed_dKmh.v, h.clutchPressed.v);
+  return b;
+}
+
 class CanMonitor {
  public:
   void onFrame(const Frame& f, uint32_t now);

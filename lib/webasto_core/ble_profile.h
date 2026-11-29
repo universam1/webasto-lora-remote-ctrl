@@ -20,12 +20,15 @@ constexpr uint8_t kInfoVersion = 1;
 enum Role : uint8_t { RoleReceiver = 0, RoleSender = 1 };
 enum Transport : uint8_t { TransportCan = 0, TransportWbus = 1, TransportNone = 2 };
 
-// Status (41 bytes, little endian). Fields are only appended, the version stays 1: readers accept
-// 34 bytes (no S_TX_DBM) and 35 bytes (no vehicle block, 35..40), and treat missing fields as unknown.
-// Sentinels: temperatures INT16_MIN, voltage 0, odometer 0xFFFFFFFF, rpm / speed 0xFFFF, fuel level 0xFF.
-constexpr uint8_t kStatusLen = 41;
-constexpr uint8_t kStatusLenMin = 34;  // first layout, without S_TX_DBM
-constexpr uint8_t kStatusLenTx = 35;   // with S_TX_DBM, without the vehicle block
+// Status (43 bytes, little endian). Fields are only appended, the version stays 1: readers accept
+// 34 bytes (no S_TX_DBM), 35 bytes (no vehicle block, 35..40) and 41 bytes (no body block, 41..42),
+// and treat missing fields as unknown.
+// Sentinels: temperatures INT16_MIN, voltage 0, odometer 0xFFFFFFFF, rpm / speed 0xFFFF, fuel level 0xFF,
+// gear 0xFF.
+constexpr uint8_t kStatusLen = 43;
+constexpr uint8_t kStatusLenMin = 34;      // first layout, without S_TX_DBM
+constexpr uint8_t kStatusLenTx = 35;       // with S_TX_DBM, without the vehicle block
+constexpr uint8_t kStatusLenVehicle = 41;  // with the vehicle block, without the body block
 enum StatusOff : uint8_t {
   S_VER = 0,            // u8 = 1
   S_FLAGS = 1,          // b0-2 phase, b3 bus awake, b4 climate active, b5 interior valid, b6 transport healthy, b7 ignition on
@@ -54,10 +57,16 @@ enum StatusOff : uint8_t {
   S_FUEL_L = 39,        // u8 fuel level in litres (0x621, unconfirmed scale), 0xFF unknown
   S_VEHICLE = 40,       // b0 engine running, b1 clutch pressed, b2 brake pressed,
                         // b4 engine running known, b5 pedals known
+  S_BODY = 41,          // b0 driver door open, b1 low beam on, b2 reverse gear, b3 cabin blower on,
+                        // b4 auxiliary heater (Zuheizer) run, b5 door / low beam / reverse known (0x470),
+                        // b6 blower known (0x5E1 with ignition on); b4 also on the sender (from LoRa)
+  S_GEAR = 42,          // u8 derived gear: 0 none (standing, clutch pressed, no match), 1..3, 4 higher (4th/5th),
+                        // 0xFF unknown
 };
 constexpr uint16_t kRpmUnknown = 0xFFFF;
 constexpr uint16_t kSpeedUnknown = 0xFFFF;
 constexpr uint8_t kFuelUnknown = 0xFF;
+constexpr uint8_t kGearUnknownByte = 0xFF;
 
 // Command (write): [op u8][cmdId u8][args...]
 enum Op : uint8_t {

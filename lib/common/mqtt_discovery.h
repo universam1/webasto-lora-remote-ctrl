@@ -67,6 +67,8 @@ static const SensorDef kSensors[] = {
   {"vehicle_speed", "Vehicle speed",  MQTT_T_STATE, "speed",       "km/h",  "measurement",    MQTT_VT("speed"),     nullptr,      nullptr, nullptr, false, false},
   // 0x621 d3 = litres, one reference point so far (unconfirmed scale)
   {"fuel_level",    "Fuel level",     MQTT_T_STATE, "volume_storage", "L",  "measurement",    MQTT_VT("fuel_l"),    nullptr,      "mdi:gas-station", nullptr, false, false},
+  // rpm / speed: 1-3 measured once, "higher" = 4th or 5th (not driven yet), "none" = standing, clutch or no match
+  {"gear",          "Gear (derived)", MQTT_T_STATE, "enum",        nullptr, nullptr,          MQTT_VT("gear"),      nullptr,      "mdi:car-shift-pattern", "none,1,2,3,higher", false, false},
   {"error",         "Heater error",   MQTT_T_STATE, nullptr,       nullptr, nullptr,          MQTT_VT("error"),     "diagnostic", "mdi:alert-circle-outline", nullptr, false, false},
   // Existing diagnostic sensors: unique ids and state topics unchanged.
   {"lora_rssi",       "LoRa RSSI",           MQTT_T_LORA_RSSI,       "signal_strength", "dBm", nullptr, nullptr, "diagnostic", nullptr, nullptr, false, true},
@@ -184,6 +186,11 @@ inline bool publishControlDiscovery(EmitFn emit, void* ctx) {
   ok &= publishBinaryDiscovery(emit, ctx, "engine_running", "Engine running", "engine_running", "mdi:engine");
   ok &= publishBinaryDiscovery(emit, ctx, "clutch", "Clutch pressed", "clutch", "mdi:car-clutch");
   ok &= publishBinaryDiscovery(emit, ctx, "brake", "Brake pressed", "brake", "mdi:car-brake-alert");
+  // 0x470 / 0x5E1, each confirmed in one test cycle only
+  ok &= publishBinaryDiscovery(emit, ctx, "door_driver", "Driver door open", "door_driver", "mdi:car-door");
+  ok &= publishBinaryDiscovery(emit, ctx, "low_beam", "Low beam", "low_beam", "mdi:car-light-dimmed");
+  ok &= publishBinaryDiscovery(emit, ctx, "reverse", "Reverse gear", "reverse", "mdi:car-back");
+  ok &= publishBinaryDiscovery(emit, ctx, "blower", "Cabin blower", "blower", "mdi:fan");
   {
     JsonDocument doc;
     doc["name"] = "Bus awake";

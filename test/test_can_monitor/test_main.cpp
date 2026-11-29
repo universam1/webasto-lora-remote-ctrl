@@ -87,6 +87,43 @@ void test_drive_signals() {
   TEST_ASSERT_EQUAL_UINT8(33, s.fuelLevel_l.v);
 }
 
+void test_body_signals_and_gear() {
+  CanMonitor m;
+  const HeaterSnapshot& s = m.snapshot();
+  TEST_ASSERT_FALSE(bodyView(s, 0).bodyKnown);
+  TEST_ASSERT_EQUAL_UINT8(kGearUnknown, bodyView(s, 0).gear);
+  m.onFrame(simple(kIdBody, 0x40, 0x01, 0x50, 0x50), 1000);
+  m.onFrame(simple(kIdBlower, 0x00), 1000);
+  TEST_ASSERT_TRUE(s.driverDoorOpen.v);
+  TEST_ASSERT_TRUE(s.lowBeam.v);
+  TEST_ASSERT_FALSE(s.reverseGear.v);
+  TEST_ASSERT_TRUE(s.cabinBlowerOn.v);
+  BodyView b = bodyView(s, 1000);
+  TEST_ASSERT_TRUE(b.bodyKnown && b.driverDoorOpen && b.lowBeam && !b.reverseGear);
+  TEST_ASSERT_FALSE(b.blowerKnown);  // 0x5E1 d0 = 00 also with the key off: needs the ignition
+  m.onFrame(simple(kIdIgnition, 0x87), 1000);
+  b = bodyView(s, 1000);
+  TEST_ASSERT_TRUE(b.blowerKnown && b.cabinBlowerOn);
+  m.onFrame(simple(kIdIgnition, 0x01), 1100);  // key off
+  TEST_ASSERT_FALSE(bodyView(s, 1100).blowerKnown);
+  m.onFrame(simple(kIdIgnition, 0x07), 1200);  // engine running
+  // gear: 1800 rpm (0x1C20 / 4), 25.0 km/h (raw 4751), clutch released (d4 bit 3)
+  Frame e = simple(kIdEngine, 0, 0x20, 0x1C, 82);
+  e.d[4] = 0x08;
+  m.onFrame(e, 1200);
+  TEST_ASSERT_EQUAL_UINT8(kGearUnknown, bodyView(s, 1200).gear);  // no speed yet
+  m.onFrame(simple(kIdSpeed, 0, 0x8F, 0x12), 1200);
+  TEST_ASSERT_EQUAL_UINT16(250, s.speed_dKmh.v);
+  TEST_ASSERT_EQUAL_UINT8(2, bodyView(s, 1200).gear);
+  m.onFrame(simple(kIdBody, 0x60), 1250);  // reverse engaged: no forward gear
+  TEST_ASSERT_EQUAL_UINT8(kGearNone, bodyView(s, 1250).gear);
+  // all of it goes unknown when the bus sleeps
+  b = bodyView(s, 1250 + kDriveMaxAgeMs + 1);
+  TEST_ASSERT_FALSE(b.bodyKnown);
+  TEST_ASSERT_FALSE(b.blowerKnown);
+  TEST_ASSERT_EQUAL_UINT8(kGearUnknown, b.gear);
+}
+
 void test_staleness_windows() {
   CanMonitor m;
   m.onFrame(simple(kIdVoltage, 100), 0);
@@ -244,6 +281,7 @@ int main() {
   UNITY_BEGIN();
   RUN_TEST(test_dispatch_status_and_signals);
   RUN_TEST(test_drive_signals);
+  RUN_TEST(test_body_signals_and_gear);
   RUN_TEST(test_staleness_windows);
   RUN_TEST(test_bus_awake_and_asleep);
   RUN_TEST(test_phase_assumed_and_35min_cutoff);

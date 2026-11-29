@@ -76,6 +76,14 @@ bool provideStatus(uint8_t out[ble::kStatusLen]) {
     x.clutchPressed = h.clutchPressed.v;
     x.brakePressed = h.brakePressed.v;
   }
+  wh::BodyView b = wh::bodyView(h, now);
+  x.bodyKnown = b.bodyKnown;
+  x.driverDoorOpen = b.driverDoorOpen;
+  x.lowBeam = b.lowBeam;
+  x.reverseGear = b.reverseGear;
+  x.blowerKnown = b.blowerKnown;
+  x.cabinBlowerOn = b.cabinBlowerOn;
+  x.gear = b.gear;
   wh::packBleStatus(d, x, out);
   return true;
 }

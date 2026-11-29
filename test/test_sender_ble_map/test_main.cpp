@@ -118,6 +118,60 @@ void test_status_vehicle_block() {
   TEST_ASSERT_FALSE(x.pedalsKnown);
 }
 
+void test_status_body_block() {
+  uint8_t out[ble::kStatusLen];
+  wh::DecodedStatus d;
+  wh::BleExtra x;
+  // sender: body block unknown, gear unknown; the Zuheizer bit comes over LoRa (errClimate b6)
+  wh::SystemSnapshot snap;
+  snap.heater.phase = wh::HeaterPhase::Heating;
+  snap.heater.auxHeater = true;
+  proto::StatusPayload p;
+  wh::packLoraStatus(snap, 1, 0, p);
+  TEST_ASSERT_EQUAL_HEX8(0x40, p.errClimate & 0x40);
+  const wh::DecodedStatus lora = wh::unpackLoraStatus(p);
+  TEST_ASSERT_TRUE(lora.auxHeater);
+  wh::buildSenderBleStatus(true, lora, 0, 30000, 0, 0, 10, out);
+  TEST_ASSERT_EQUAL_HEX8(0x10, out[ble::S_BODY]);
+  TEST_ASSERT_EQUAL_HEX8(0xFF, out[ble::S_GEAR]);
+  TEST_ASSERT_TRUE(wh::unpackBleStatus(out, sizeof(out), d, x));
+  TEST_ASSERT_TRUE(d.auxHeater);
+  TEST_ASSERT_FALSE(x.bodyKnown);
+  TEST_ASSERT_FALSE(x.blowerKnown);
+  TEST_ASSERT_EQUAL_UINT8(ble::kGearUnknownByte, x.gear);
+  snap.heater.auxHeater = false;
+  wh::packLoraStatus(snap, 1, 0, p);
+  TEST_ASSERT_FALSE(wh::unpackLoraStatus(p).auxHeater);
+  // round trip
+  wh::DecodedStatus din;
+  din.auxHeater = true;
+  wh::BleExtra in;
+  in.txDbm = 10;
+  in.bodyKnown = true;
+  in.driverDoorOpen = true;
+  in.lowBeam = false;
+  in.reverseGear = true;
+  in.blowerKnown = true;
+  in.cabinBlowerOn = true;
+  in.gear = 3;
+  wh::packBleStatus(din, in, out);
+  TEST_ASSERT_EQUAL_HEX8(0x7D, out[ble::S_BODY]);
+  TEST_ASSERT_TRUE(wh::unpackBleStatus(out, sizeof(out), d, x));
+  TEST_ASSERT_TRUE(x.bodyKnown && x.driverDoorOpen && !x.lowBeam && x.reverseGear);
+  TEST_ASSERT_TRUE(x.blowerKnown && x.cabinBlowerOn);
+  TEST_ASSERT_TRUE(d.auxHeater);
+  TEST_ASSERT_EQUAL_UINT8(3, x.gear);
+  // 41-byte status of the previous firmware: vehicle block kept, body block unknown
+  in.rpm = 1281;
+  wh::packBleStatus(din, in, out);
+  TEST_ASSERT_TRUE(wh::unpackBleStatus(out, ble::kStatusLenVehicle, d, x));
+  TEST_ASSERT_EQUAL_UINT16(1281, x.rpm);
+  TEST_ASSERT_FALSE(x.bodyKnown);
+  TEST_ASSERT_FALSE(x.blowerKnown);
+  TEST_ASSERT_FALSE(d.auxHeater);
+  TEST_ASSERT_EQUAL_UINT8(ble::kGearUnknownByte, x.gear);
+}
+
 void test_decode_to_payload_chain() {
   const uint8_t b[] = {3, 7, 20, 120, 0};
   rt::Command c;
@@ -191,7 +245,7 @@ void test_status_fresh_and_stale() {
   TEST_ASSERT_EQUAL_UINT8(3, x.lastCmdId);
   TEST_ASSERT_EQUAL_UINT8(1, x.lastCmdResult);
   TEST_ASSERT_EQUAL_UINT8(2, x.txDbm);
-  TEST_ASSERT_EQUAL_UINT(41, sizeof(out));
+  TEST_ASSERT_EQUAL_UINT(43, sizeof(out));
   TEST_ASSERT_EQUAL_UINT8(2, out[ble::S_TX_DBM]);
 
   wh::buildSenderBleStatus(true, s, 30000, 30000, 0, 0, 0, out);  // exactly at the limit: still fresh
@@ -216,6 +270,7 @@ int main() {
   RUN_TEST(test_tx_power_not_a_lora_command);
   RUN_TEST(test_status_34_byte_tolerance);
   RUN_TEST(test_status_vehicle_block);
+  RUN_TEST(test_status_body_block);
   RUN_TEST(test_result_mapping);
   RUN_TEST(test_status_none_received);
   RUN_TEST(test_status_fresh_and_stale);

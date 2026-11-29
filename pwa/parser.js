@@ -5,9 +5,10 @@
 }(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var STATUS_VERSION = 1, STATUS_LEN = 34;   // minimum accepted; 35 adds TX power, 41 the vehicle block
-  var STATUS_LEN_VEHICLE = 41;
-  var RPM_UNKNOWN = 0xFFFF, SPEED_UNKNOWN = 0xFFFF, FUEL_UNKNOWN = 0xFF;
+  var STATUS_VERSION = 1, STATUS_LEN = 34;   // minimum accepted; 35 adds TX power, 41 the vehicle block, 43 the body block
+  var STATUS_LEN_VEHICLE = 41, STATUS_LEN_BODY = 43;
+  var RPM_UNKNOWN = 0xFFFF, SPEED_UNKNOWN = 0xFFFF, FUEL_UNKNOWN = 0xFF, GEAR_UNKNOWN = 0xFF;
+  var GEAR = { NONE: 0, HIGHER: 4 }; // derived in the firmware from rpm / speed: 0 none, 1..3, 4 = 4th or 5th
   var OP = { HEAT: 1, STOP: 2, CLIMATE_SET: 3, CLIMATE_OFF: 4, QUERY: 5, TX_POWER: 6 };
   // LoRa TX power of the connected device in dBm (not stored on the device, 10 dBm after every reboot)
   var TX_DBM_MIN = 2, TX_DBM_MAX = 20, TX_DBM_DEFAULT = 10, TX_DBM_LEGAL = 10;
@@ -59,6 +60,10 @@
     raw.speed_dKmh = hasVeh ? dv.getUint16(37, true) : SPEED_UNKNOWN;
     raw.fuelLevel_l = hasVeh ? dv.getUint8(39) : FUEL_UNKNOWN;
     var vf = hasVeh ? dv.getUint8(40) : 0;
+    // Bytes 41..42 (body block: 0x470, 0x5E1, Zuheizer, gear) only in newer firmware; shorter = unknown.
+    var hasBody = dv.byteLength >= STATUS_LEN_BODY;
+    var bf = hasBody ? dv.getUint8(41) : 0;
+    raw.gear = hasBody ? dv.getUint8(42) : GEAR_UNKNOWN;
     return {
       version: 1,
       txDbm: txDbm,
@@ -83,7 +88,14 @@
       fuelLevelL: raw.fuelLevel_l === FUEL_UNKNOWN ? null : raw.fuelLevel_l,  // scale unconfirmed (one reference point)
       engineRunning: vf & 0x10 ? !!(vf & 0x01) : null,
       clutchPressed: vf & 0x20 ? !!(vf & 0x02) : null,
-      brakePressed: vf & 0x20 ? !!(vf & 0x04) : null
+      brakePressed: vf & 0x20 ? !!(vf & 0x04) : null,
+      // 0x470: door, low beam and reverse each confirmed in one test cycle only
+      driverDoorOpen: bf & 0x20 ? !!(bf & 0x01) : null,
+      lowBeam: bf & 0x20 ? !!(bf & 0x02) : null,
+      reverseGear: bf & 0x20 ? !!(bf & 0x04) : null,
+      cabinBlowerOn: bf & 0x40 ? !!(bf & 0x08) : null,  // only known with the ignition on
+      auxHeater: !!(bf & 0x10),  // Zuheizer: phase "Heizt", but started by the vehicle with the engine running
+      gear: raw.gear === GEAR_UNKNOWN ? null : raw.gear
     };
   }
 
@@ -151,6 +163,8 @@
 
   function nextCmdId(id) { return id >= 255 || id < 1 ? 1 : id + 1; }
 
+  function resultText(r) { return RESULT_TEXT[r] || ('Ergebnis ' + r); }
+
   function errorText(code) { return ERROR_TEXT[code] || ('Fehler ' + code); }
 
   function formatDuration(min) {
@@ -169,10 +183,10 @@
   }
 
   return {
-    STATUS_LEN: STATUS_LEN, STATUS_LEN_VEHICLE: STATUS_LEN_VEHICLE, OP: OP, TX_DBM_MIN: TX_DBM_MIN, TX_DBM_MAX: TX_DBM_MAX, TX_DBM_DEFAULT: TX_DBM_DEFAULT, TX_DBM_LEGAL: TX_DBM_LEGAL,
+    STATUS_LEN: STATUS_LEN, STATUS_LEN_VEHICLE: STATUS_LEN_VEHICLE, STATUS_LEN_BODY: STATUS_LEN_BODY, GEAR: GEAR, OP: OP, TX_DBM_MIN: TX_DBM_MIN, TX_DBM_MAX: TX_DBM_MAX, TX_DBM_DEFAULT: TX_DBM_DEFAULT, TX_DBM_LEGAL: TX_DBM_LEGAL,
     isTxDbm: isTxDbm, txMilliwatt: txMilliwatt, txMilliwattText: txMilliwattText, txNeedsConfirm: txNeedsConfirm, txControlState: txControlState, STAGE: STAGE, PHASE_TEXT: PHASE_TEXT, CLIMATE_TEXT: CLIMATE_TEXT,
     parseStatus: parseStatus, parseInfo: parseInfo, parseResult: parseResult, encodeCommand: encodeCommand,
-    nextCmdId: nextCmdId, errorText: errorText, formatDuration: formatDuration,
+    nextCmdId: nextCmdId, errorText: errorText, resultText: resultText, formatDuration: formatDuration,
     hexToBytes: hexToBytes, bytesToHex: bytesToHex
   };
 }));

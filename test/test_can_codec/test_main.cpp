@@ -209,6 +209,72 @@ void test_fuel_level() {
   TEST_ASSERT_FALSE(decodeFuelLevel(f, l));
 }
 
+void test_body_470() {
+  // payloads from session_2026-11-29_baseline
+  Frame f;
+  f.id = kIdBody;
+  f.dlc = 8;
+  const uint8_t idle[8] = {0x40, 0x00, 0x00, 0x46, 0x00, 0x00, 0x00, 0x1F};
+  for (int i = 0; i < 8; i++) f.d[i] = idle[i];
+  Body470 b;
+  TEST_ASSERT_TRUE(decodeBody(f, b));
+  TEST_ASSERT_FALSE(b.reverse);
+  TEST_ASSERT_FALSE(b.driverDoorOpen);
+  TEST_ASSERT_FALSE(b.lowBeam);
+  f.d[1] = 0x01;  // 40 01 00 46: driver door open
+  TEST_ASSERT_TRUE(decodeBody(f, b));
+  TEST_ASSERT_TRUE(b.driverDoorOpen);
+  f.d[1] = 0x00;
+  f.d[0] = 0x60;  // 60 00 00 46: reverse
+  TEST_ASSERT_TRUE(decodeBody(f, b));
+  TEST_ASSERT_TRUE(b.reverse);
+  TEST_ASSERT_FALSE(b.driverDoorOpen);
+  f.d[0] = 0x40;
+  f.d[2] = 0x50;  // 40 00 50 50 00 09: low beam
+  f.d[3] = 0x50;
+  TEST_ASSERT_TRUE(decodeBody(f, b));
+  TEST_ASSERT_TRUE(b.lowBeam);
+  TEST_ASSERT_FALSE(b.reverse);
+  f.dlc = 2;
+  TEST_ASSERT_FALSE(decodeBody(f, b));
+  f.dlc = 8;
+  f.id = kIdBlower;
+  TEST_ASSERT_FALSE(decodeBody(f, b));
+}
+
+void test_cabin_blower() {
+  Frame f;
+  f.id = kIdBlower;
+  f.dlc = 7;
+  f.d[0] = 0x80;
+  bool on = true;
+  TEST_ASSERT_TRUE(decodeCabinBlower(f, on));
+  TEST_ASSERT_FALSE(on);
+  f.d[0] = 0x00;
+  TEST_ASSERT_TRUE(decodeCabinBlower(f, on));
+  TEST_ASSERT_TRUE(on);
+  f.dlc = 0;
+  TEST_ASSERT_FALSE(decodeCabinBlower(f, on));
+}
+
+void test_derive_gear() {
+  // ratios from fahrt_2026-11-29: ~138 1st, ~72 2nd, ~42.7 3rd
+  TEST_ASSERT_EQUAL_UINT8(1, deriveGear(1380, 100, false));
+  TEST_ASSERT_EQUAL_UINT8(1, deriveGear(1440, 100, false));   // +4 %
+  TEST_ASSERT_EQUAL_UINT8(2, deriveGear(1800, 250, false));   // 72
+  TEST_ASSERT_EQUAL_UINT8(2, deriveGear(1370, 200, false));   // 68.5, -4.9 %
+  TEST_ASSERT_EQUAL_UINT8(3, deriveGear(1281, 300, false));   // 42.7
+  TEST_ASSERT_EQUAL_UINT8(kGearNone, deriveGear(1547, 315, false));  // 49: between 2nd and 3rd
+  TEST_ASSERT_EQUAL_UINT8(kGearNone, deriveGear(1600, 100, false));  // 160: above 1st
+  TEST_ASSERT_EQUAL_UINT8(kGearHigher, deriveGear(1500, 500, false));  // 30
+  TEST_ASSERT_EQUAL_UINT8(kGearNone, deriveGear(900, 300, false));     // 30 at idle: maybe neutral
+  TEST_ASSERT_EQUAL_UINT8(kGearNone, deriveGear(1500, 1100, false));   // 13.6: below any gear
+  TEST_ASSERT_EQUAL_UINT8(kGearNone, deriveGear(1800, 250, true));     // clutch pressed
+  TEST_ASSERT_EQUAL_UINT8(kGearNone, deriveGear(700, 50, false));      // 5 km/h: too slow
+  TEST_ASSERT_EQUAL_UINT8(1, deriveGear(760, 55, false));              // 5.5 km/h
+  TEST_ASSERT_EQUAL_UINT8(kGearNone, deriveGear(0, 300, false));       // engine off
+}
+
 void test_outside() {
   Frame f;
   f.id = kIdOutside;
@@ -264,6 +330,9 @@ int main() {
   RUN_TEST(test_engine_35b);
   RUN_TEST(test_speed);
   RUN_TEST(test_fuel_level);
+  RUN_TEST(test_body_470);
+  RUN_TEST(test_cabin_blower);
+  RUN_TEST(test_derive_gear);
   RUN_TEST(test_make5D3);
   RUN_TEST(test_derive_phase_priorities);
   RUN_TEST(test_power_helpers);

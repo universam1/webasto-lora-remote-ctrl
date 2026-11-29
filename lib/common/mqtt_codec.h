@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "can_monitor.h"
 #include "commands.h"
 #include "heater_types.h"
 
@@ -14,6 +15,18 @@ namespace mqttc {
 
 constexpr uint32_t kFreshMs = 10UL * 60UL * 1000UL;  // vehicle signals older than this are omitted
 constexpr uint32_t kDriveFreshMs = wh::kDriveMaxAgeMs;  // rpm, speed, pedals
+
+// Derived gear (wh::deriveGear), nullptr = unknown (omitted).
+inline const char* gearName(uint8_t g) {
+  switch (g) {
+    case wh::kGearNone: return "none";
+    case 1: return "1";
+    case 2: return "2";
+    case 3: return "3";
+    case wh::kGearHigher: return "higher";
+    default: return nullptr;
+  }
+}
 
 inline const char* phaseName(wh::HeaterPhase p) {
   switch (p) {
@@ -173,6 +186,15 @@ inline size_t buildStateJson(const wh::SystemSnapshot& s, char* buf, size_t n) {
   if (h.clutchPressed.fresh(s.nowMs, kDriveFreshMs)) j.boolean("clutch", h.clutchPressed.v);
   if (h.brakePressed.fresh(s.nowMs, kDriveFreshMs)) j.boolean("brake", h.brakePressed.v);
   if (h.fuelLevel_l.seen) j.num("fuel_l", h.fuelLevel_l.v);  // like odometer: kept while parked; unconfirmed scale
+  // 0x470 / 0x5E1 / gear: only while fresh (bus awake), each 0x470 signal seen in one test cycle only
+  const wh::BodyView b = wh::bodyView(h, s.nowMs);
+  if (b.bodyKnown) {
+    j.boolean("door_driver", b.driverDoorOpen);
+    j.boolean("low_beam", b.lowBeam);
+    j.boolean("reverse", b.reverseGear);
+  }
+  if (b.blowerKnown) j.boolean("blower", b.cabinBlowerOn);
+  if (const char* g = gearName(b.gear)) j.str("gear", g);
   j.str("climate", climateName(s.climateStatus));
   j.boolean("climate_active", s.climateActive);
   j.num("target", s.climateTargetC);

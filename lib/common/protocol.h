@@ -70,7 +70,8 @@ struct CommandPayload {
 // lib/webasto_core/status_codec.h and pwa/test/vectors.json.
 struct StatusPayload {
   uint8_t flags;         // b0-2 phase, b3 bus awake, b4 climate active, b5 interior valid, b6 transport healthy, b7 ignition on
-  uint8_t errClimate;    // b0-3 error code (0..6 heater, 8 not adopted, 9 unsupported, 10 no bus), b4 error stored, b5 state assumed
+  uint8_t errClimate;    // b0-3 error code (0..6 heater, 8 not adopted, 9 unsupported, 10 no bus), b4 error stored, b5 state assumed,
+                         // b6 auxiliary heater (Zuheizer) run, not started by us or the roof unit; older receivers send 0
   uint8_t climateStatus; // wh::ClimateStatus
   int8_t lastRssiDbm;    // overwritten by the sender with its own receive value
   int8_t lastSnrDb;
