@@ -257,3 +257,11 @@ input[type=range] { width: 100%; margin-top: 6px; height: 44px; accent-color: va
 .tx-val { font-size: 1.5rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 .tx-over { color: var(--warn); font-size: .85rem; font-weight: 600; }
 #txChips { margin-top: 4px; }
+
+/* pairing help under the connect card */
+.pair-help { margin-top: 10px; font-size: .9rem; }
+.pair-help summary { cursor: pointer; color: var(--muted, inherit); padding: 6px 0; }
+.pair-help ol { margin: 6px 0 6px 1.2em; padding: 0; }
+.pair-help li { margin: 4px 0; }
+.pair-help p { margin: 6px 0 0; }
+.pair-help code { font-family: ui-monospace, monospace; }

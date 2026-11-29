@@ -245,7 +245,7 @@
       renderInfoLine(); updateTx();
     },
     onStatus: renderStatus,
-    onError: function (m) { setCmdLine(m, 'err'); toast(m, 'err'); },
+    onError: function (m) { setCmdLine(m, 'err'); toast(m, 'err'); if (/^Verbindung fehlgeschlagen/.test(m)) openPairHelp(); },
     onBusy: function (b) { busy = b; updateButtons(); },
     onResult: function (r, t) { setCmdLine(t, r.stage === 4 ? 'err' : ''); }
   };
@@ -501,7 +501,7 @@
     $('btnRetry').addEventListener('click', function () { retryable = false; autoConnect(true); });
 
     $('btnConnect').addEventListener('click', function () {
-      ble.connect().catch(function (e) { var m = 'Verbindung fehlgeschlagen: ' + (e && e.message ? e.message : e); setCmdLine(m, 'err'); toast(m, 'err'); setConn('Getrennt', 'off'); });
+      ble.connect().catch(function (e) { var m = 'Verbindung fehlgeschlagen: ' + (e && e.name ? e.name + ' – ' : '') + (e && e.message ? e.message : e); setCmdLine(m, 'err'); toast(m, 'err'); setConn('Getrennt', 'off'); openPairHelp(); });
     });
     $('btnDisconnect').addEventListener('click', function () { ble.disconnect(); });
     $('btnHeat').addEventListener('click', function () { run(P.OP.HEAT, null, 'Heizen'); });
@@ -523,6 +523,7 @@
   }
 
   // Reconnect without the chooser (only once the device was paired through the chooser).
+  function openPairHelp() { var d = $('pairHelp'); if (d) d.open = true; }
   var AUTO_TEXT = { unsupported: 'Automatisches Verbinden wird hier nicht unterstützt. Bitte „Verbinden“ wählen.', none: 'Noch kein Gerät gekoppelt. Bitte einmal „Verbinden“ wählen.' };
   function autoConnect(manual) {
     if (demo || !ble.autoConnect) return;
