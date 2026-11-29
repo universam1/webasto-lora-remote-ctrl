@@ -251,3 +251,9 @@ input[type=range] { width: 100%; margin-top: 6px; height: 44px; accent-color: va
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* TX power */
+.tx-read { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.tx-val { font-size: 1.5rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tx-over { color: var(--warn); font-size: .85rem; font-weight: 600; }
+#txChips { margin-top: 4px; }

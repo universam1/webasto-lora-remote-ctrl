@@ -249,15 +249,18 @@ async def ble_read(name_or_address: str) -> str:
 
 @mcp.tool()
 async def ble_command(name_or_address: str, op: str, target_c: int | None = None,
-                      duration_min: int | None = None, timeout_s: float = 25) -> str:
+                      duration_min: int | None = None, timeout_s: float = 25,
+                      dbm: int | None = None) -> str:
     """Send a GATT command to a bonded board and follow it. `op`: heat | stop | climate_set | climate_off |
-    query, or 1..5. climate_set needs `target_c` and `duration_min`. Subscribes to result + status,
+    query | tx_power, or 1..6. climate_set needs `target_c` and `duration_min`; tx_power needs `dbm`
+    (2..20, standard 10; above 10 dBm is over the legal limit, antenna tests only) and only changes
+    the LoRa power of THAT board, nothing goes over the air. Subscribes to result + status,
     writes [op][cmdId][args], collects result notifications until stage done/failed or `timeout_s`,
     and returns the stage sequence (queued -> sent -> acked -> done/failed with CmdResult names), the
     status notifications seen meanwhile and the final decoded status. heat/stop/climate_* really switch
     the heater."""
     t = max(2.0, min(float(timeout_s), 120.0))
-    return _j(await B.guarded(ble_tool.command(name_or_address, op, target_c, duration_min, t), t + 60))
+    return _j(await B.guarded(ble_tool.command(name_or_address, op, target_c, duration_min, t, dbm), t + 60))
 
 
 @mcp.tool()

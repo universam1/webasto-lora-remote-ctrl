@@ -123,3 +123,66 @@ test('parser.js has no DOM dependency', () => {
   assert.strictEqual(typeof globalThis.document, 'undefined');
   assert.ok(P.parseStatus);
 });
+
+// ---- TX power in dBm (hand-built buffers, independent of vectors.json) ----
+function statusBytes(len, txByte) {
+  const b = new Uint8Array(len);
+  b[0] = 1; b[10] = 0x00; b[11] = 0x80; // interior_dC = INT16_MIN
+  if (len > 34) b[34] = txByte;
+  return b;
+}
+
+test('encodeCommand TX_POWER valid dBm', () => {
+  assert.strictEqual(P.OP.TX_POWER, 6);
+  for (const d of [2, 10, 14, 20]) assert.deepStrictEqual(Array.from(P.encodeCommand(P.OP.TX_POWER, 9, { dbm: d })), [6, 9, d]);
+});
+
+test('encodeCommand TX_POWER rejects invalid dBm', () => {
+  for (const d of [1, 21, 0, -1, 10.5, NaN, '10', Infinity, undefined, null]) assert.throws(() => P.encodeCommand(P.OP.TX_POWER, 1, { dbm: d }), String(d));
+  assert.throws(() => P.encodeCommand(P.OP.TX_POWER, 1));
+  assert.throws(() => P.encodeCommand(7, 1, {}));
+});
+
+test('encodeCommand keeps the old ops', () => {
+  assert.deepStrictEqual(Array.from(P.encodeCommand(P.OP.QUERY, 4)), [5, 4]);
+  assert.deepStrictEqual(Array.from(P.encodeCommand(P.OP.HEAT, 4)), [1, 4]);
+});
+
+test('parseStatus 34 bytes (old firmware): txDbm null', () => {
+  assert.strictEqual(P.parseStatus(statusBytes(34)).txDbm, null);
+});
+
+test('parseStatus 35 bytes: txDbm 2..20, others null', () => {
+  for (const d of [2, 10, 20]) assert.strictEqual(P.parseStatus(statusBytes(35, d)).txDbm, d);
+  for (const d of [0, 1, 21, 255]) assert.strictEqual(P.parseStatus(statusBytes(35, d)).txDbm, null, String(d));
+  assert.strictEqual(P.parseStatus(statusBytes(36, 14)).txDbm, 14);
+});
+
+test('parseStatus rejects fewer than 34 bytes', () => {
+  assert.throws(() => P.parseStatus(statusBytes(33)));
+});
+
+test('TX constants', () => {
+  assert.deepStrictEqual([P.TX_DBM_MIN, P.TX_DBM_MAX, P.TX_DBM_DEFAULT, P.TX_DBM_LEGAL], [2, 20, 10, 10]);
+});
+
+test('txMilliwattText', () => {
+  const want = { 2: '1,6', 5: '3,2', 6: '4,0', 4: '2,5', 8: '6,3', 10: '10', 12: '16', 14: '25', 16: '40', 18: '63', 20: '100' };
+  for (const [d, t] of Object.entries(want)) assert.strictEqual(P.txMilliwattText(+d), t, d + ' dBm');
+  assert.ok(Math.abs(P.txMilliwatt(20) - 100) < 1e-9);
+});
+
+test('txControlState', () => {
+  const s = P.txControlState(10, null, true, false);
+  assert.strictEqual(s.value, 10); assert.strictEqual(s.canSet, false); assert.strictEqual(s.needsConfirm, false); assert.strictEqual(s.aboveLegal, false);
+  assert.deepStrictEqual(s.chips.map((c) => [c.dbm, c.pressed, c.disabled, c.needsConfirm]), [[2, false, false, false], [10, true, false, false], [20, false, false, true]]);
+  const p = P.txControlState(10, 14, true, false);
+  assert.strictEqual(p.value, 14); assert.strictEqual(p.canSet, true); assert.strictEqual(p.needsConfirm, true); assert.strictEqual(p.aboveLegal, true);
+  assert.strictEqual(P.txControlState(10, 11, true, true).canSet, false);
+  const off = P.txControlState(10, null, false, false);
+  assert.ok(off.disabled && off.chips.every((c) => c.disabled && !c.pressed));
+  const old = P.txControlState(null, null, true, false);
+  assert.strictEqual(old.value, 10); assert.strictEqual(old.current, null); assert.ok(old.chips.every((c) => !c.pressed && !c.disabled));
+  assert.strictEqual(old.canSet, true);
+  assert.strictEqual(P.txControlState(20, 99, true, false).value, 20);
+});

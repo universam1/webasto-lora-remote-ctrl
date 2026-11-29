@@ -12,6 +12,7 @@
 #include "receiver_ctx.h"
 #include "send_policy.h"
 #include "status_codec.h"
+#include "tx_power.h"
 #include "task_stacks.h"
 #include "task_utils.h"
 
@@ -114,6 +115,10 @@ void loraTaskFn(void*) {
   uint16_t pongPingSeq = 0;
   int8_t pongRssi = 0, pongSnr = 0;
 
+  // TX power request that waits for a free radio.
+  rt::Command txReq{};
+  bool txReqPending = false;
+
   bool everSent = false;
   uint32_t lastTxMs = 0;
   wh::HeaterPhase sentPhase = wh::HeaterPhase::Unknown;
@@ -135,6 +140,24 @@ void loraTaskFn(void*) {
     g_lora.service();
 
     if (c.snapshot.read(snap)) haveSnap = true;
+
+    // 0. TX power request (BLE via ctrlTask, or the menu). The radio must not be on air: retry next pass.
+    if (!txReqPending && c.txPowerQueue.pop(txReq)) txReqPending = true;
+    if (txReqPending) {
+      const bool ok = wh::validTxDbm(txReq.targetC);
+      if (!ok || g_lora.setTxPowerDbm(txReq.targetC)) {
+        if (ok) c.txDbm.store(txReq.targetC);
+        if (txReq.src == rt::Source::Ble) {
+          rt::CmdEvent done{};
+          done.src = txReq.src;
+          done.tag = txReq.tag;
+          done.result = (uint8_t)(ok ? wh::CmdResult::Ok : wh::CmdResult::Unsupported);
+          done.stage = ok ? 3 : 4;
+          c.txPowerDone.push(done);
+        }
+        txReqPending = false;
+      }
+    }
 
     // 1. Receive. A valid sender packet opens the window BEFORE anything is answered.
     proto::Packet pkt{};

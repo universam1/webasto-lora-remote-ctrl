@@ -7,13 +7,14 @@
 
 #include "../webasto_core/ble_profile.h"
 #include "../rt/commands.h"
+#include "../webasto_core/tx_power.h"
 
 constexpr uint8_t kBleClimateMinC = 10;
 constexpr uint8_t kBleClimateMaxC = 24;
 constexpr uint16_t kBleClimateMinMin = 10;
 constexpr uint16_t kBleClimateMaxMin = 480;
 
-// Returns false for unknown op, cmdId 0, wrong length or out-of-range climate args.
+// Returns false for unknown op, cmdId 0, wrong length, out-of-range climate args or TX power outside 2..20 dBm.
 // On false, `out` is left untouched.
 inline bool decodeBleCommand(const uint8_t* data, size_t len, rt::Command& out) {
   if (data == nullptr || len < 2) return false;
@@ -53,6 +54,12 @@ inline bool decodeBleCommand(const uint8_t* data, size_t len, rt::Command& out) 
     case ble::OP_QUERY:
       if (len != 2) return false;
       c.type = rt::CmdType::Query;
+      break;
+    case ble::OP_TX_POWER:
+      if (len != 3) return false;
+      if (!wh::validTxDbm(data[2])) return false;  // 2..20 dBm
+      c.type = rt::CmdType::TxPower;
+      c.targetC = data[2];
       break;
     default:
       return false;

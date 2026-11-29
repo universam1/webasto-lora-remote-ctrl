@@ -7,6 +7,7 @@
 #include "../common/protocol.h"
 #include "ble_profile.h"
 #include "heater_types.h"
+#include "tx_power.h"
 
 namespace wh {
 
@@ -118,12 +119,13 @@ inline DecodedStatus unpackLoraStatus(const proto::StatusPayload& p) {
   return d;
 }
 
-// --- BLE status v1 (34 bytes) ---
+// --- BLE status v1 (35 bytes) ---
 struct BleExtra {            // values that are not part of DecodedStatus
   int16_t engineCoolant_dC = kUnknownDC;
   uint16_t durationMin = 0, remainingMin = 0;
   uint8_t linkAgeS = 0, lastCmdId = 0, lastCmdResult = 0;
   bool kl30Lost = false, stale = false;
+  uint8_t txDbm = 0;  // LoRa TX power of this device in dBm (2..20), 0 = unknown (34-byte status or invalid value)
 };
 
 inline void packBleStatus(const DecodedStatus& d, const BleExtra& x, uint8_t out[ble::kStatusLen]) {
@@ -151,10 +153,11 @@ inline void packBleStatus(const DecodedStatus& d, const BleExtra& x, uint8_t out
   out[ble::S_LINK_AGE_S] = x.linkAgeS;
   out[ble::S_LAST_CMD_ID] = x.lastCmdId;
   out[ble::S_LAST_CMD_RESULT] = x.lastCmdResult;
+  out[ble::S_TX_DBM] = x.txDbm;
 }
 
 inline bool unpackBleStatus(const uint8_t* in, size_t len, DecodedStatus& d, BleExtra& x) {
-  if (len < ble::kStatusLen || in[ble::S_VER] != ble::kStatusVersion) return false;
+  if (len < ble::kStatusLenMin || in[ble::S_VER] != ble::kStatusVersion) return false;
   uint8_t f = in[ble::S_FLAGS], e = in[ble::S_ERR];
   d = DecodedStatus();
   x = BleExtra();
@@ -187,6 +190,7 @@ inline bool unpackBleStatus(const uint8_t* in, size_t len, DecodedStatus& d, Ble
   x.linkAgeS = in[ble::S_LINK_AGE_S];
   x.lastCmdId = in[ble::S_LAST_CMD_ID];
   x.lastCmdResult = in[ble::S_LAST_CMD_RESULT];
+  x.txDbm = (len >= ble::kStatusLen && validTxDbm(in[ble::S_TX_DBM])) ? in[ble::S_TX_DBM] : 0;
   return true;
 }
 

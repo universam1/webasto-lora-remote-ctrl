@@ -192,6 +192,19 @@
       <h2>Gerät</h2>
       <p class="hint">„Verbinden“ zeigt alle Geräte: Webasto-RX-… ist der Receiver im Fahrzeug, Webasto-TX-… der Sender (Fernbedienung, über LoRa). Die PWA verbindet sich später automatisch mit dem zuletzt gewählten Gerät. Zum Wechseln „Trennen“ und erneut „Verbinden“.</p>
     </div>
+    <div class="card" id="txCard">
+      <h2>Sendeleistung (LoRa) dieses Geräts</h2>
+      <p class="hint" id="txDevice">Verbundenes Gerät: –</p>
+      <div class="tx-read"><span class="tx-val" id="txVal">10 dBm · 10 mW</span> <span class="tx-over" id="txOver" hidden>über dem Standard (10 dBm)</span></div>
+      <input type="range" id="txSlider" min="2" max="20" step="1" value="10" aria-label="Sendeleistung in dBm" disabled>
+      <div class="chips" id="txChips" role="group" aria-label="Schnellauswahl Sendeleistung">
+        <button type="button" data-dbm="2" aria-pressed="false" disabled>Min 2</button>
+        <button type="button" data-dbm="10" aria-pressed="false" disabled>Standard 10</button>
+        <button type="button" data-dbm="20" aria-pressed="false" disabled>Power 20</button>
+      </div>
+      <div class="btns"><button type="button" id="txSet" class="primary" disabled>Setzen</button></div>
+      <p class="hint" id="txHint">Gilt nur für das verbundene Gerät, nichts geht über Funk. Nach einem Neustart gilt wieder Standard.</p>
+    </div>
     <div class="card">
       <h2>Anzeige</h2>
       <label class="field" for="theme">Farbschema

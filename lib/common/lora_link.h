@@ -6,6 +6,7 @@
 
 #include "project_config.h"
 #include "protocol.h"
+#include "../webasto_core/tx_power.h"
 
 class LoRaLink {
  public:
@@ -24,6 +25,12 @@ class LoRaLink {
   // send() and recv() call it too, so a missing call delays only the re-arm, never blocks.
   void service();
   bool recv(proto::Packet& pkt, int& rssi, float& snr);
+
+  // Sets the TX power (2..20 dBm at the PA_BOOST pin; 20 dBm = PaDac 0x87 mode) at run time and puts the
+  // radio back into continuous RX. Only the task that owns the SPI bus may call it. Returns false (nothing
+  // changed) while a transmission is in flight or when the radio is not configured: try again next pass.
+  bool setTxPowerDbm(int dbm);
+  int txPowerDbm() const { return currentDbm; }
   
   bool hasPacket() const { return packetAvailable; }  // Check if packet ready without polling
   uint32_t getIsrCallCount() const { return isrCallCount; }  // Debug: get ISR call count
@@ -32,6 +39,9 @@ class LoRaLink {
   bool configured = false;
   bool interruptMode = false;  // Track if interrupt mode is enabled
   bool pollingMode = false;    // Track if polling mode is enabled
+  // After every reset: LORA_TX_POWER_DBM clamped to 2..20.
+  int currentDbm = wh::dbmFromBuildFlag(LORA_TX_POWER_DBM);
+  void logTxPower();           // "[LORA] TX power N dBm (PaConfig=.. PaDac=..)"
   
   // ISR packet buffer - stores complete packet read in ISR
   static volatile bool packetAvailable;       // Set by ISR when packet arrives

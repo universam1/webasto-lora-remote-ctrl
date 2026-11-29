@@ -97,6 +97,9 @@
     if (!s.busAwake && !hasErr) sub.push('Bus schläft');
     if (!sub.length && s.climateActive) sub.push('Klima aktiv');
     $('stateSub').textContent = sub.join(' · ');
+    if (!txDragging && s.txDbm !== txSeen) txPending = null; // device reported a new value: slider follows it
+    txSeen = s.txDbm;
+    renderInfoLine(); updateTx();
 
     setNum($('vInterior'), s.interior, fmtC);
     setNum($('vOutside'), s.outside, fmtC);
@@ -169,288 +172,29 @@
     updateButtons(); updateAge();
   }
 
-  function updateButtons() {
-    var reason = '';
-    if (!connected) reason = 'Nicht verbunden.';
-    else if (busy) reason = 'Befehl läuft …';
-    ['btnClimOn', 'btnClimOff', 'btnHeat', 'btnStop', 'btnQuery'].forEach(function (id) { $(id).disabled = !!reason; });
-    $('reason').textContent = reason;
+  var lastInfo = null, txPending = null, txDragging = false, txSeen = null;
+  function renderInfoLine() {
+    if (!lastInfo) return;
+    var d = lastStatus ? lastStatus.txDbm : null;
+    $('devInfo').textContent = lastInfo.roleText + ' · ' + lastInfo.transportText + ' · FW ' + (lastInfo.fw || '?') + (d ? ' · TX ' + d + ' dBm' : '');
   }
 
-  function setCmdLine(t, kind) { var e = $('cmdLine'); e.textContent = t; e.dataset.kind = kind || ''; }
-
-  var callbacks = {
-    onState: function (t, k) { setConn(t, k); },
-    onSearch: function (kind) { searching = kind === 'searching'; retryable = kind === 'timeout'; },
-    onInfo: function (info, name) {
-      roleOfDevice = info.role; devLabel = name || '';
-      $('devName').textContent = name || info.roleText;
-      $('devInfo').textContent = info.roleText + ' · ' + info.transportText + ' · FW ' + (info.fw || '?');
-    },
-    onStatus: renderStatus,
-    onError: function (m) { setCmdLine(m, 'err'); toast(m, 'err'); },
-    onBusy: function (b) { busy = b; updateButtons(); },
-    onResult: function (r, t) { setCmdLine(t, r.stage === 4 ? 'err' : ''); }
-  };
-
-  async function run(op, args, label) {
-    setCmdLine(label + ' …', '');
-    var r = await ble.send(op, args);
-    setCmdLine(label + ': ' + r.text, r.ok ? 'ok' : 'err');
-    toast(label + ': ' + r.text, r.ok ? 'ok' : 'err');
-    haptic(r.ok ? 25 : [40, 60, 40]);
-  }
-
-  // ---------- tabs ----------
-  var TABS = ['uebersicht', 'klima', 'verlauf', 'einstellungen'], tab = null;
-  function showView(name, first) {
-    if (TABS.indexOf(name) < 0) name = 'uebersicht';
-    if (name === tab) return;
-    var dir = first || tab === null ? 0 : TABS.indexOf(name) > TABS.indexOf(tab) ? 1 : -1;
-    tab = name;
-    TABS.forEach(function (n) {
-      var v = $('view-' + n), on = n === name;
-      v.hidden = !on; v.classList.remove('in-right', 'in-left');
-      if (on && dir) { void v.offsetWidth; v.classList.add(dir > 0 ? 'in-right' : 'in-left'); }
-    });
-    Array.prototype.forEach.call(document.querySelectorAll('#tabbar a'), function (a) {
-      if (a.dataset.tab === name) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
-    });
-    window.scrollTo(0, 0);
-    if (name === 'verlauf') renderCharts(true);
-  }
-  function goTo(name) { if (location.hash !== '#' + name) location.hash = name; else showView(name); }
-  window.addEventListener('hashchange', function () { showView(location.hash.slice(1)); });
-
-  var sx = 0, sy = 0, sTarget = null;
-  document.addEventListener('touchstart', function (e) {
-    var t = e.touches[0]; sx = t.clientX; sy = t.clientY;
-    sTarget = e.touches.length === 1 && !(e.target.closest && e.target.closest('.noswipe, input, select, .sheet, #tabbar')) ? 1 : null;
-  }, { passive: true });
-  document.addEventListener('touchend', function (e) {
-    if (!sTarget) return;
-    var t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy; sTarget = null;
-    if (Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.6) return;
-    var i = TABS.indexOf(tab) + (dx < 0 ? 1 : -1);
-    if (i >= 0 && i < TABS.length) { haptic(10); goTo(TABS[i]); }
-  }, { passive: true });
-
-  // ---------- climate controls ----------
-  var CX = 100, CY = 100, R = 80, A0 = 150, SWEEP = 240;
-  function polar(a) { var r = a * Math.PI / 180; return [CX + R * Math.cos(r), CY + R * Math.sin(r)]; }
-  function arcPath(a0, a1) {
-    var p0 = polar(a0), p1 = polar(a1);
-    return 'M' + p0[0].toFixed(2) + ' ' + p0[1].toFixed(2) + 'A' + R + ' ' + R + ' 0 ' + (a1 - a0 > 180 ? 1 : 0) + ' 1 ' + p1[0].toFixed(2) + ' ' + p1[1].toFixed(2);
-  }
-  function setTarget(v, save) {
-    target = U.clamp(Math.round(v), 10, 24);
-    var a = A0 + SWEEP * (target - 10) / 14, k = polar(a);
-    $('arcBg').setAttribute('d', arcPath(A0, A0 + SWEEP)); $('arcFg').setAttribute('d', arcPath(A0, a));
-    $('arcKnob').setAttribute('cx', k[0]); $('arcKnob').setAttribute('cy', k[1]);
-    $('arcVal').textContent = target;
-    $('arc').setAttribute('aria-valuenow', target); $('arc').setAttribute('aria-valuetext', target + ' °C');
-    $('tMinus').disabled = target <= 10; $('tPlus').disabled = target >= 24;
-    if (save) store('target', target);
-    markPresets();
-  }
-  function setDuration(m, save) {
-    duration = U.clamp(Math.round(m / 10) * 10, 10, 480);
-    $('duration').value = duration; $('durationLbl').textContent = P.formatDuration(duration);
-    if (save) store('duration', duration);
-    markPresets();
-  }
-  function markPresets() {
-    var m = U.matchPreset(target, duration);
-    Array.prototype.forEach.call($('presets').children, function (b) { b.setAttribute('aria-pressed', b.dataset.id === m); });
-    Array.prototype.forEach.call($('durChips').children, function (b) { b.setAttribute('aria-pressed', +b.dataset.min === duration); });
-  }
-  function pointerTarget(e) {
-    var svg = $('arc'), r = svg.getBoundingClientRect(), sc = 200 / r.width;
-    var x = (e.clientX - r.left) * sc - CX, y = (e.clientY - r.top) * sc - CY;
-    var d = ((Math.atan2(y, x) * 180 / Math.PI) - A0 + 720) % 360;
-    if (d > SWEEP) d = d > SWEEP + (360 - SWEEP) / 2 ? 0 : SWEEP;
-    var v = 10 + Math.round(d / SWEEP * 14);
-    if (v !== target) { haptic(6); setTarget(v, true); }
-  }
-  function buildClimate() {
-    U.PRESETS.forEach(function (p) {
-      var b = document.createElement('button'); b.textContent = U.presetLabel(p); b.dataset.id = p.id;
-      b.addEventListener('click', function () { setTarget(p.targetC, true); setDuration(p.durationMin, true); });
-      $('presets').appendChild(b);
-    });
-    U.DURATIONS.forEach(function (m) {
-      var b = document.createElement('button'); b.textContent = m / 60 + ' h'; b.dataset.min = m;
-      b.addEventListener('click', function () { setDuration(m, true); });
-      $('durChips').appendChild(b);
-    });
-    var drag = false, svg = $('arc');
-    svg.addEventListener('pointerdown', function (e) { drag = true; svg.setPointerCapture(e.pointerId); pointerTarget(e); });
-    svg.addEventListener('pointermove', function (e) { if (drag) pointerTarget(e); });
-    svg.addEventListener('pointerup', function () { drag = false; });
-    svg.addEventListener('pointercancel', function () { drag = false; });
-    svg.addEventListener('keydown', function (e) {
-      var d = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key];
-      if (d) { e.preventDefault(); setTarget(target + d, true); }
-      else if (e.key === 'Home') { e.preventDefault(); setTarget(10, true); } else if (e.key === 'End') { e.preventDefault(); setTarget(24, true); }
-    });
-    $('tMinus').addEventListener('click', function () { setTarget(target - 1, true); });
-    $('tPlus').addEventListener('click', function () { setTarget(target + 1, true); });
-    $('duration').addEventListener('input', function () { setDuration(+this.value, true); });
-    setTarget(target); setDuration(duration);
-  }
-
-  // ---------- charts ----------
-  var RANGES = [[30, '30 min'], [120, '2 h'], [720, '12 h'], [1440, '24 h']];
-  var SERIES = [
-    { key: 'interior', name: 'Innen', color: 'var(--s1)' }, { key: 'outside', name: 'Außen', color: 'var(--s3)' },
-    { key: 'coolant', name: 'Kühlmittel', color: 'var(--s2)' }, { key: 'targetC', name: 'Ziel', color: 'var(--muted)', dash: true }
-  ];
-
-  function pts(samples, key, scale) { return samples.map(function (s) { return { t: s.t, v: s[key] === null ? null : s[key] * (scale || 1), g: s.g }; }); }
-  function thin(data, t0, t1, width) { return data.length > width * 1.5 ? C.bucketize(data, t0, t1, Math.round(width)) : data; }
-
-  function buildChartUi() {
-    RANGES.forEach(function (r) {
-      var b = document.createElement('button'); b.textContent = r[1]; b.dataset.min = r[0];
-      b.addEventListener('click', function () { rangeMin = r[0]; store('range', rangeMin); renderCharts(true); });
-      $('rangeChips').appendChild(b);
-    });
-    SERIES.forEach(function (s) {
-      var b = document.createElement('button'); b.dataset.key = s.key; b.setAttribute('aria-pressed', 'true');
-      b.innerHTML = '<i class="sw' + (s.dash ? ' dashsw' : '') + '"></i><span></span>'; b.lastChild.textContent = s.name;
-      if (!s.dash) b.firstChild.style.background = s.color;
-      b.addEventListener('click', function () { hidden[s.key] = !hidden[s.key]; b.setAttribute('aria-pressed', !hidden[s.key]); renderCharts(false); });
-      $('legTemp').appendChild(b);
-    });
-  }
-
-  function renderCharts(animate) {
-    if (tab !== 'verlauf') return;
-    Array.prototype.forEach.call($('rangeChips').children, function (b) { b.setAttribute('aria-pressed', +b.dataset.min === rangeMin); });
-    var now = Date.now(), t0 = now - rangeMin * MIN, samples = hist.since(t0), w = Math.max(240, $('chTemp').clientWidth || 320);
-    var common = { t0: t0, t1: now, fmtX: clockFmt, animate: animate, emptyText: 'Noch keine Daten in diesem Zeitraum' };
-    function opt(o) { for (var k in common) o[k] = common[k]; return o; }
-    // keep an open tooltip while the user reads values
-    function redraw(id, fn) { var h = $(id); if (!animate && h.querySelector('.tip:not([hidden])')) return; fn(h); }
-
-    redraw('chTemp', function (h) {
-      C.line(h, opt({
-        height: 210, label: 'Temperaturverlauf', fmtY: String, fmtV: fmtC,
-        series: SERIES.map(function (s) { return { key: s.key, name: s.name, color: s.color, dash: s.dash, hidden: !!hidden[s.key], data: thin(pts(samples, s.key), t0, now, w / 2) }; })
-      }));
-    });
-    redraw('chPower', function (h) {
-      C.line(h, opt({
-        height: 170, label: 'Heizleistung in kW', yMin: 0, yMax: 5, fmtY: function (v) { return U.fmtNum(v, v % 1 ? 1 : 0); },
-        fmtV: function (v) { return U.fmtNum(v, 2) + ' kW'; }, bands: H.bands(samples),
-        series: [{ key: 'powerW', name: 'Leistung', color: 'var(--s2)', area: true, data: thin(pts(samples, 'powerW', 0.001), t0, now, w / 2) }]
-      }));
-    });
-    redraw('chVolt', function (h) {
-      C.line(h, opt({
-        height: 170, label: 'Bordspannung in Volt', yMin: 11.5, yMax: 13, fmtY: function (v) { return U.fmtNum(v, 1); },
-        fmtV: function (v) { return U.fmtNum(v, 2) + ' V'; },
-        series: [{ key: 'voltage', name: 'Spannung', color: 'var(--s1)', data: thin(pts(samples, 'voltage'), t0, now, w / 2) }]
-      }));
-    });
-    var fr = H.fuelRuns(samples);
-    $('fuelTotal').textContent = 'Gesamt ' + nf(Math.round(fr.total)) + ' ml';
-    redraw('chFuel', function (h) {
-      C.bars(h, opt({ height: 160, label: 'Verbrauch je Heizlauf in ml', runs: fr.runs, color: 'var(--s2)', fmtY: String, fmtV: function (v) { return nf(Math.round(v)) + ' ml'; } }));
-    });
-    var first = hist.samples()[0];
-    $('histInfo').textContent = hist.size() ? nf(hist.size()) + ' Messpunkte seit ' + clockFmt(first.t) + (db && storageOk === false ? ' (nur im Arbeitsspeicher)' : '') : 'Noch kein Verlauf aufgezeichnet.';
-    $('btnCsv').disabled = !hist.size();
-  }
-
-  function updateSparks() {
-    var now = Date.now(), t0 = now - 30 * MIN, s = hist.since(t0);
-    [['spInterior', 'interior', 1, 'var(--s1)'], ['spPower', 'powerW', 0.001, 'var(--s2)'], ['spVoltage', 'voltage', 1, 'var(--s1)']].forEach(function (d) {
-      var host = $(d[0]); host.style.color = d[3];
-      C.spark(host, pts(s, d[1], d[2]), { t0: t0, t1: now, color: d[3], w: Math.max(60, host.clientWidth || 100), h: 26 });
-    });
-  }
-
-  // ---------- history persistence ----------
-  function persist() {
-    if (!db || !dirty) return;
-    dirty = false; hist.compact(Date.now());
-    db.save(hist.rows()).then(function (ok) { storageOk = ok; });
-  }
-  function downloadCsv() {
-    var csv = '﻿' + hist.toCsv({ phaseText: P.PHASE_TEXT });
-    try {
-      var url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })), a = document.createElement('a');
-      a.href = url; a.download = 'standheizung-verlauf.csv'; document.body.appendChild(a); a.click(); document.body.removeChild(a);
-      setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
-      toast('CSV exportiert', 'ok');
-    } catch (e) { toast('Export fehlgeschlagen', 'err'); }
-  }
-  async function clearHistory() {
-    var ok = await confirmSheet({ title: 'Verlauf löschen?', text: 'Alle aufgezeichneten Messwerte werden entfernt. Das kann nicht rückgängig gemacht werden.', ok: 'Löschen' });
-    if (!ok) return;
-    hist.clear(); dirty = false;
-    if (db) await db.clear();
-    renderCharts(true); updateSparks(); toast('Verlauf gelöscht', 'ok');
-  }
-
-  // ---------- settings ----------
-  function applyTheme() { if (settings.theme === 'light' || settings.theme === 'dark') document.documentElement.dataset.theme = settings.theme; else delete document.documentElement.dataset.theme; }
-
-  var wl = null;
-  async function applyWake() {
-    try {
-      if (settings.wake && document.visibilityState === 'visible' && navigator.wakeLock) {
-        if (!wl) { wl = await navigator.wakeLock.request('screen'); wl.addEventListener('release', function () { wl = null; }); }
-      } else if (wl) { var l = wl; wl = null; await l.release(); }
-    } catch (e) { wl = null; }
-  }
-
-  var installEvt = null;
-  function bindSettings() {
-    $('theme').value = settings.theme; $('fuelUnit').value = settings.fuelUnit;
-    $('clock24').checked = settings.clock24; $('wake').checked = settings.wake; $('demoToggle').checked = demo;
-    $('appVersion').textContent = U.VERSION;
-    $('theme').addEventListener('change', function () { settings.theme = this.value; store('theme', this.value); applyTheme(); });
-    $('fuelUnit').addEventListener('change', function () { settings.fuelUnit = this.value; store('fuelUnit', this.value); if (lastStatus) { var s = lastStatus; $('vFuel')._v = null; renderStatus(s); } });
-    $('clock24').addEventListener('change', function () { settings.clock24 = this.checked; store('clock24', this.checked ? '1' : '0'); renderCharts(true); });
-    $('wake').addEventListener('change', function () { settings.wake = this.checked; store('wake', this.checked ? '1' : '0'); applyWake(); });
-    if (!navigator.wakeLock) { $('wake').disabled = true; $('wakeHint').textContent = 'Wird von diesem Browser nicht unterstützt.'; }
-    else $('wakeHint').textContent = 'Hält den Bildschirm an, solange die App sichtbar ist.';
-    $('demoToggle').addEventListener('change', function () {
-      store('demo', this.checked ? '1' : '0');
-      location.replace(location.pathname + (this.checked ? '?demo=1' : '') + location.hash);
-    });
-    $('btnClearHist2').addEventListener('click', clearHistory);
-    window.addEventListener('beforeinstallprompt', function (e) {
-      e.preventDefault(); installEvt = e; $('btnInstall').hidden = false; $('installHint').hidden = true;
-    });
-    window.addEventListener('appinstalled', function () { installEvt = null; $('btnInstall').hidden = true; toast('App installiert', 'ok'); });
-    $('btnInstall').addEventListener('click', function () {
-      if (!installEvt) return;
-      installEvt.prompt(); installEvt.userChoice.then(function () { installEvt = null; $('btnInstall').hidden = true; });
-    });
-    if (window.matchMedia && matchMedia('(display-mode: standalone)').matches) $('installHint').textContent = 'Die App ist installiert.';
-    document.addEventListener('visibilitychange', function () {
-      applyWake();
-      if (document.visibilityState === 'hidden') persist();
-      else if (!demo && ble && !connected && !ble.userDisconnect) autoConnect(!!ble.device);
-    });
-    window.addEventListener('pagehide', persist);
-  }
-
-  function bind() {
-    $('btnRetry').addEventListener('click', function () { retryable = false; autoConnect(true); });
-
-    $('btnConnect').addEventListener('click', function () {
-      ble.connect().catch(function (e) { var m = 'Verbindung fehlgeschlagen: ' + (e && e.message ? e.message : e); setCmdLine(m, 'err'); toast(m, 'err'); setConn('Getrennt', 'off'); });
-    });
-    $('btnDisconnect').addEventListener('click', function () { ble.disconnect(); });
-    $('btnHeat').addEventListener('click', function () { run(P.OP.HEAT, null, 'Heizen'); });
-    $('btnStop').addEventListener('click', async function () {
-      var running = lastStatus && (lastStatus.phase === 2 || lastStatus.phase === 3 || lastStatus.phase === 4);
-      if (running && !(await confirmSheet({ title: 'Heizung ausschalten?', text: 'Das Heizgerät läuft gerade (' + P.PHASE_TEXT[lastStatus.phase] + '). Es wird abgeschaltet und läuft kurz nach.', ok: 'Ausschalten' }))) return;
-      run(P.OP.STOP, null, 'Aus');
+  // Slider follows the device unless the user is dragging or has a pending value of their own.
+  function updateTx() {
+    var cur = lastStatus ? lastStatus.txDbm : null;
+    var st = P.txControlState(cur, txPending, connected, busy);
+    var sl = $('txSlider');
+    sl.disabled = st.disabled; sl.value = st.value;
+    $('txVal').textContent = st.value + ' dBm · ' + P.txMilliwattText(st.value) + ' mW';
+    $('txOver').hidden = !st.aboveLegal;
+    $('txSet').disabled = !st.canSet;
+    var sl = $('txSlider');
+    sl.addEventListener('input', function () { txPending = +sl.value; updateTx(); });
+    ['pointerdown', 'touchstart'].forEach(function (n) { sl.addEventListener(n, function () { txDragging = true; }); });
+    ['pointerup', 'pointercancel', 'touchend', 'change', 'blur'].forEach(function (n) { sl.addEventListener(n, function () { txDragging = false; }); });
+    $('txSet').addEventListener('click', function () { setTxPower(+sl.value); });
+    Array.prototype.forEach.call($('txChips').querySelectorAll('button'), function (b) {
+      b.addEventListener('click', function () { setTxPower(+b.dataset.dbm); });
     });
     $('btnQuery').addEventListener('click', function () { run(P.OP.QUERY, null, 'Abfragen'); });
     $('btnClimOff').addEventListener('click', function () { run(P.OP.CLIMATE_OFF, null, 'Klima aus'); });

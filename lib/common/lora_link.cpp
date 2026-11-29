@@ -82,6 +82,37 @@ void LoRaLink::onReceiveISR(int pktSize) {
   // Note: Serial.println() in ISR is generally unsafe on ESP32
 }
 
+// Register read like the library does it (same SPI settings, CS low, address with bit 7 = 0).
+static uint8_t readRadioReg(uint8_t addr) {
+  SPI.beginTransaction(SPISettings(8E6, MSBFIRST, SPI_MODE0));
+  digitalWrite(LORA_CS, LOW);
+  SPI.transfer(addr & 0x7F);
+  const uint8_t v = SPI.transfer(0x00);
+  digitalWrite(LORA_CS, HIGH);
+  SPI.endTransaction();
+  return v;
+}
+
+void LoRaLink::logTxPower() {
+  Serial.printf("[LORA] TX power %d dBm (PaConfig=0x%02X PaDac=0x%02X)\n", currentDbm, readRadioReg(0x09),
+                readRadioReg(0x4D));
+}
+
+// Expected registers with arduino-LoRa 0.8 (wh::expectedPaConfig / expectedPaDac, tested natively):
+//   2 dBm PaConfig 0x80 PaDac 0x84; 10 dBm 0x88/0x84; 17 dBm 0x8F/0x84; 18 dBm 0x8D/0x87;
+//   19 dBm 0x8E/0x87; 20 dBm 0x8F/0x87.
+bool LoRaLink::setTxPowerDbm(int dbm) {
+  if (!configured) return false;
+  service();
+  if (txInFlight) return false;  // never change the PA while a packet is on air
+  dbm = wh::clampTxDbm(dbm);
+  currentDbm = dbm;
+  LoRa.setTxPower(dbm, PA_OUTPUT_PA_BOOST_PIN);  // PaConfig + PaDac + OCP, valid in any mode
+  LoRa.receive();                                // back to continuous RX (DIO0 = RxDone)
+  logTxPower();
+  return true;
+}
+
 bool LoRaLink::begin() {
   SPI.begin(LORA_SCK, LORA_MISO, LORA_MOSI, LORA_CS);
   LoRa.setPins(LORA_CS, LORA_RST, LORA_DIO0);
@@ -105,8 +136,9 @@ bool LoRaLink::begin() {
   LoRa.enableCrc();
 
   // TX power at the PA_BOOST pin (the board's antenna is wired to it). Always set explicitly.
-  LoRa.setTxPower(LORA_TX_POWER_DBM, PA_OUTPUT_PA_BOOST_PIN);
-  Serial.printf("[LORA] TX power %d dBm (PA_BOOST)\n", (int)LORA_TX_POWER_DBM);
+  currentDbm = wh::dbmFromBuildFlag(LORA_TX_POWER_DBM);
+  LoRa.setTxPower(currentDbm, PA_OUTPUT_PA_BOOST_PIN);
+  logTxPower();
 
   // Put radio into continuous receive mode
   LoRa.receive();

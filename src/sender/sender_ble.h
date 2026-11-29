@@ -26,6 +26,7 @@ struct Snap {
   uint32_t rxMs;             // millis() of its reception, 0 = none yet
   uint8_t lastCmdId;         // last finished BLE command of this sender
   uint8_t lastCmdResult;     // its wh::CmdResult
+  uint8_t txDbm;             // LoRa TX power of this sender in dBm
 };
 
 struct Shared {

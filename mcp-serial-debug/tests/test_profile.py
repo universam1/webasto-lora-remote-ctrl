@@ -74,6 +74,16 @@ def test_command_encode():
     assert P.encode_command("climate-set", 9, 21, 300) == bytes([3, 9, 21, 0x2C, 0x01])
     assert P.encode_command(4, 10) == bytes([4, 10])
     assert P.encode_command("5", 11) == bytes([5, 11])
+    assert P.encode_command("tx_power", 12, dbm=20) == bytes([6, 12, 20])
+    assert P.encode_command(6, 13, dbm=2) == bytes([6, 13, 2])
+    assert P.encode_command("tx_power", 14, dbm=10) == bytes([6, 14, 10])
+    for bad in (None, 1, 21, 0, 10.5, "10", True):
+        with pytest.raises(ValueError):
+            P.encode_command("tx_power", 1, dbm=bad)
+    assert P.decode_status(P.encode_status(phase=1))["tx_dbm"] is None  # firmware without the byte
+    assert P.decode_status(P.encode_status(phase=1, tx_dbm=14))["tx_dbm"] == 14
+    for odd in (0, 1, 21, 255):  # outside 2..20 means unknown
+        assert P.decode_status(P.encode_status(phase=1, tx_dbm=odd))["tx_dbm"] is None
     with pytest.raises(ValueError):
         P.encode_command("climate_set", 1)
     with pytest.raises(ValueError):

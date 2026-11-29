@@ -11,6 +11,7 @@
 #include "lora_airtime.h"
 #include "range_test.h"
 #include "sender_ble_map.h"
+#include "tx_power.h"
 #if defined(ENABLE_BLE) && ENABLE_BLE
 #include "sender_ble.h"
 #endif
@@ -63,6 +64,12 @@ static uint8_t gClimateTargetC = SENDER_DEFAULT_CLIMATE_C;     // last used clim
 static uint16_t gClimateMinutes = SENDER_DEFAULT_CLIMATE_MIN;  // last used climate duration
 
 // Last received status (decoded) and its receive time. gStatusRxMs == 0: none yet.
+// LoRa TX power of this device in dBm (run-time menu / serial / BLE). Main loop only. After every reset
+// LORA_TX_POWER_DBM (clamped to 2..20), not stored in flash. A request waits in gTxPending while a TX is on air.
+static int gTxDbm = wh::dbmFromBuildFlag(LORA_TX_POWER_DBM);
+static int8_t gTxPending = -1;          // requested dBm, -1 = none
+static int16_t gTxPendingBleTag = -1;   // BLE cmdId waiting for the result, -1 = none
+
 static wh::DecodedStatus gStatus;
 static uint32_t gStatusRxMs = 0;
 
@@ -310,6 +317,7 @@ static const char *menuLabel(MenuItem item)
   case MenuItem::BlePair: return "BLE koppeln";
   case MenuItem::BleClear: return "Bindungen loesch.";
   case MenuItem::RangeTest: return "Ping-Pong";
+  case MenuItem::TxPower: return "TX-Leistung";
   default: return "-";
   }
 }
@@ -416,7 +424,11 @@ static void renderRangeTest(uint32_t now)
 {
   const wh::RangeStats &s = gRange.stats();
   ui.drawProgressBar(0, 0, 0.0f);
-  ui.setLine(0, String("PING-PONG ") + (gRange.active() ? (gRange.pending() ? "..." : "") : "(Ende)"));
+  {
+    char hdr[24];
+    snprintf(hdr, sizeof(hdr), "TX %ddBm ", gTxDbm);
+    ui.setLine(0, String(hdr) + (gRange.active() ? (gRange.pending() ? "..." : "") : "(Ende)"));
+  }
   ui.setLine(1, String("Ping ") + String(s.sent) + " ok " + String(s.ok) + " v " + String(s.lost));
   ui.setLine(2, String("Verlust ") + String(s.lossPermille() / 10) + "." + String(s.lossPermille() % 10) + "%");
   if (s.ok == 0)
@@ -464,6 +476,12 @@ static void renderOled(uint32_t now)
         String label = menuLabel(item);
         if (item == MenuItem::ClimateOn)
           label += String(" ") + String(gClimateTargetC) + "C " + String(gClimateMinutes) + "m";
+        else if (item == MenuItem::TxPower)
+        {
+          char buf[24];
+          wh::txDbmLabel(gTxDbm, buf, sizeof(buf));
+          label = buf;
+        }
         ui.setLine(1 + i, String(item == selected ? "> " : "  ") + label);
       }
       else
@@ -548,6 +566,8 @@ static void renderOled(uint32_t now)
   ui.render();
 }
 
+static void requestTxDbm(int dbm, int16_t bleTag);  // see "LoRa TX power" below
+
 // ---- BLE glue (commands from the PWA, results back) -------------------------------------------
 #if defined(ENABLE_BLE) && ENABLE_BLE
 static uint8_t gBleLastCmdId = 0;
@@ -579,6 +599,17 @@ static void serviceBleCommands()
   while (b.cmdQueue.pop(c))
   {
     senderNoteUserActivity();
+    if (c.type == rt::CmdType::TxPower)  // local radio setting, not a LoRa command and not a job
+    {
+      if (!wh::validTxDbm(c.targetC))
+      {
+        bleEmit(c.tag, ble::STAGE_FAILED, (uint8_t)wh::CmdResult::Unsupported);
+        continue;
+      }
+      requestTxDbm(c.targetC, c.tag);
+      bleEmit(c.tag, ble::STAGE_QUEUED, (uint8_t)wh::CmdResult::Pending);
+      continue;
+    }
     proto::CommandPayload p{};
     if (!wh::bleCommandToPayload(c, gLastMinutes, p))
     {
@@ -614,9 +645,43 @@ static void publishBleSnapshot(uint32_t now)
   s.rxMs = gStatusRxMs;
   s.lastCmdId = gBleLastCmdId;
   s.lastCmdResult = gBleLastCmdResult;
+  s.txDbm = (uint8_t)gTxDbm;
   sbl::shared().snap.write(s);
 }
 #endif
+
+// ---- LoRa TX power ------------------------------------------------------------------------------
+
+static void requestTxDbm(int dbm, int16_t bleTag)
+{
+#if defined(ENABLE_BLE) && ENABLE_BLE
+  if (gTxPendingBleTag >= 0)  // an older BLE request is replaced
+    bleEmit((uint8_t)gTxPendingBleTag, ble::STAGE_FAILED, (uint8_t)wh::CmdResult::Busy);
+#endif
+  gTxPending = (int8_t)wh::clampTxDbm(dbm);
+  gTxPendingBleTag = bleTag;
+}
+
+// Applies a pending request (the radio must not be on air, otherwise the next pass tries again).
+static void serviceTxPower(uint32_t now)
+{
+  if (gTxPending < 0)
+    return;
+  const int dbm = gTxPending;
+  if (!loraLink.setTxPowerDbm(dbm))
+    return;
+  gTxDbm = dbm;
+  gTxPending = -1;
+  char buf[24];
+  wh::txDbmLabel(dbm, buf, sizeof(buf));
+  gResultText = buf;
+  gResultUntilMs = now + 5000;
+#if defined(ENABLE_BLE) && ENABLE_BLE
+  if (gTxPendingBleTag >= 0)
+    bleEmit((uint8_t)gTxPendingBleTag, ble::STAGE_DONE, (uint8_t)wh::CmdResult::Ok);
+#endif
+  gTxPendingBleTag = -1;
+}
 
 // ---- Commands from menu / serial ------------------------------------------------
 
@@ -659,6 +724,9 @@ static void handleMenuSelection(MenuItem item)
   case MenuItem::ClimateOn: submit(proto::CommandKind::ClimateSet, gClimateTargetC, gClimateMinutes); break;
   case MenuItem::ClimateOff: submit(proto::CommandKind::ClimateOff, 0, 0); break;
   case MenuItem::QueryStatus: submit(proto::CommandKind::QueryStatus, 0, 0); break;
+  case MenuItem::TxPower:
+    requestTxDbm(wh::nextMenuDbm(gTxPending >= 0 ? gTxPending : gTxDbm), -1);
+    break;
   case MenuItem::RangeTest:
     // Toggle: a second activation ends the test and keeps the result on the display for 20 s.
     if (gRange.active())
@@ -748,9 +816,27 @@ static void handleSerialLine(const String &line)
     gLastMinutes = static_cast<uint16_t>(minutes);
     submit(proto::CommandKind::RunMinutes, 0, gLastMinutes);
   }
+  else if (line.startsWith("txpower") || line.startsWith("TXPOWER"))
+  {
+    String arg = line.length() > 7 ? line.substring(8) : String();
+    arg.trim();
+    long v = -1;
+    if (arg.equalsIgnoreCase("min"))
+      v = wh::kTxDbmMin;
+    else if (arg.equalsIgnoreCase("std"))
+      v = wh::kTxDbmDefault;
+    else if (arg.equalsIgnoreCase("power"))
+      v = wh::kTxDbmMax;
+    else if (arg.length() > 0 && arg.toInt() != 0)
+      v = arg.toInt();
+    if (wh::validTxDbm((int)v))
+      requestTxDbm((int)v, -1);
+    else
+      Serial.printf("Usage: txpower <2..20> | min | std | power  (now: %d dBm)\n", gTxDbm);
+  }
   else
   {
-    Serial.println("Unknown command. Use: start | stop | run <min> | climate <C> <min> | climateoff | query | ping [n] | pingstop");
+    Serial.println("Unknown command. Use: start | stop | run <min> | climate <C> <min> | climateoff | query | ping [n] | pingstop | txpower <2..20>|min|std|power");
   }
 }
 
@@ -792,9 +878,9 @@ void setup()
   // Start BLE before the menu is sized: the BLE items (pairing window, clear bonds) need the stack.
   gJobDone = bleJobDone;
   sbl::start(3 * kSenderStatusIntervalMs);
-  menu.setVisibleMask(kMenuCommonMask | kMenuRangeMask | (sbl::shared().ok.load() ? kMenuBleMask : 0));
+  menu.setVisibleMask(kMenuCommonMask | kMenuRangeMask | kMenuTxPowerMask | (sbl::shared().ok.load() ? kMenuBleMask : 0));
 #else
-  menu.setVisibleMask(kMenuCommonMask | kMenuRangeMask);  // no BLE items
+  menu.setVisibleMask(kMenuCommonMask | kMenuRangeMask | kMenuTxPowerMask);  // no BLE items
 #endif
   Serial.println("[SETUP] Menu button initialized on GPIO0");
 
@@ -913,6 +999,7 @@ static void senderLoopOnce()
 #if defined(ENABLE_BLE) && ENABLE_BLE
   serviceBleCommands();
 #endif
+  serviceTxPower(now);
   serviceJob(now);
   serviceRange(now);
   serviceKeepalive(now);
