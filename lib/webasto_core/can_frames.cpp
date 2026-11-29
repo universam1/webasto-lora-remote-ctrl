@@ -110,6 +110,10 @@ bool decodeCabinBlower(const Frame& f, bool& on) {
   return true;
 }
 
+bool isAuxHeaterRun(const Status3E5& s, bool panelHeat) {
+  return s.combustion && !s.controlLed && s.radioBits == 0 && !panelHeat;
+}
+
 uint8_t deriveGear(uint16_t rpm, uint16_t dKmh, bool clutchPressed) {
   if (clutchPressed || dKmh <= 50 || rpm == 0) return kGearNone;
   // ratio * 10 = rpm * 100 / dKmh (dKmh in 0.1 km/h)

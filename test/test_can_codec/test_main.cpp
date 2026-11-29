@@ -257,6 +257,31 @@ void test_cabin_blower() {
   TEST_ASSERT_FALSE(decodeCabinBlower(f, on));
 }
 
+void test_aux_heater_run() {
+  // Zuheizer with the engine running (2026-11-29): byte 1 04 / 0C, byte 0 00, 0x5D3 80
+  const uint8_t aux[8] = {0x00, 0x0C, 0x00, 0x40, 0x51, 0x6E, 0x00, 0x00};
+  const uint8_t auxStart[8] = {0x00, 0x04, 0x00, 0x40, 0x00, 0x6E, 0x00, 0x00};
+  Status3E5 s = dec(aux);
+  TEST_ASSERT_EQUAL(HeaterPhase::Heating, derivePhase(s));
+  TEST_ASSERT_TRUE(isAuxHeaterRun(s, false));
+  TEST_ASSERT_FALSE(isAuxHeaterRun(s, true));  // roof unit requests heating: not a Zuheizer run
+  TEST_ASSERT_TRUE(isAuxHeaterRun(dec(auxStart), false));
+  // panel / remote runs: control LED set, combustion bit never seen
+  const uint8_t remote[][8] = {
+      {0x00, 0x02, 0x00, 0x40, 0x00, 0x4C, 0x01, 0x00},  // priming
+      {0x00, 0x0A, 0x0B, 0x40, 0xF1, 0x65, 0x02, 0x00},  // full load
+      {0x00, 0x0B, 0x0A, 0x40, 0x44, 0x7C, 0x02, 0x00},
+      {0x00, 0x0E, 0x0B, 0x40, 0xF1, 0x65, 0x02, 0x00},  // hypothetical: LED and combustion
+  };
+  for (const auto& r : remote) TEST_ASSERT_FALSE(isAuxHeaterRun(dec(r), false));
+  // radio bits in byte 0 (Telestart layout): not a Zuheizer run
+  const uint8_t radio[8] = {0x89, 0x0C, 0x00, 0x40, 0x51, 0x6E, 0x00, 0x00};
+  TEST_ASSERT_FALSE(isAuxHeaterRun(dec(radio), false));
+  // run-on and off: no combustion
+  const uint8_t runOn[8] = {0x00, 0x08, 0x01, 0x40, 0x00, 0x7C, 0x00, 0x00};
+  TEST_ASSERT_FALSE(isAuxHeaterRun(dec(runOn), false));
+}
+
 void test_derive_gear() {
   // ratios from fahrt_2026-11-29: ~138 1st, ~72 2nd, ~42.7 3rd
   TEST_ASSERT_EQUAL_UINT8(1, deriveGear(1380, 100, false));
@@ -332,6 +357,7 @@ int main() {
   RUN_TEST(test_fuel_level);
   RUN_TEST(test_body_470);
   RUN_TEST(test_cabin_blower);
+  RUN_TEST(test_aux_heater_run);
   RUN_TEST(test_derive_gear);
   RUN_TEST(test_make5D3);
   RUN_TEST(test_derive_phase_priorities);

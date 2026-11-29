@@ -25,6 +25,8 @@ void CanMonitor::onFrame(const Frame& f, uint32_t now) {
       snap_.statusAtMs = now;
       snap_.phase = p;
       snap_.phaseAssumed = false;
+      snap_.auxHeater = p == HeaterPhase::Heating &&
+                        isAuxHeaterRun(s, snap_.panelByte0.fresh(now, kPanelMaxAgeMs) && (snap_.panelByte0.v & 0x7F) != 0);
       break;
     }
     case kIdMode:
@@ -109,6 +111,7 @@ void CanMonitor::tick(uint32_t now) {
   bool assumed;
   snap_.phase = evalPhase(now, assumed);
   snap_.phaseAssumed = assumed;
+  if (snap_.phase != HeaterPhase::Heating) snap_.auxHeater = false;
 }
 
 void CanMonitor::noteCommandResult(CmdKind k, CmdResult r, uint32_t now) {

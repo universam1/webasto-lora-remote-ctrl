@@ -124,6 +124,37 @@ void test_body_signals_and_gear() {
   TEST_ASSERT_EQUAL_UINT8(kGearUnknown, b.gear);
 }
 
+void test_aux_heater_flag() {
+  static const uint8_t kAux[8] = {0x00, 0x0C, 0x00, 0x40, 0x51, 0x6E, 0x00, 0x00};
+  static const uint8_t kAuxRunOn[8] = {0x00, 0x08, 0x01, 0x40, 0x00, 0x7C, 0x00, 0x00};
+  CanMonitor m;
+  const HeaterSnapshot& s = m.snapshot();
+  m.onFrame(simple(kIdMode, 0x80), 0);  // roof unit off
+  m.onFrame(status(kAux), 100);
+  m.tick(100);
+  TEST_ASSERT_EQUAL(HeaterPhase::Heating, s.phase);
+  TEST_ASSERT_TRUE(s.auxHeater);
+  m.onFrame(status(kAuxRunOn), 200);
+  m.tick(200);
+  TEST_ASSERT_EQUAL(HeaterPhase::RunOn, s.phase);
+  TEST_ASSERT_FALSE(s.auxHeater);
+  // panel / remote heating: never a Zuheizer run
+  m.onFrame(simple(kIdMode, 0x82), 300);
+  m.onFrame(status(kHeating), 400);
+  m.tick(400);
+  TEST_ASSERT_EQUAL(HeaterPhase::Heating, s.phase);
+  TEST_ASSERT_FALSE(s.auxHeater);
+  // combustion bit while the roof unit requests heating: not reported as Zuheizer either
+  m.onFrame(status(kAux), 500);
+  TEST_ASSERT_FALSE(s.auxHeater);
+  // status lost for longer than the assumption window: phase unknown, flag cleared
+  m.onFrame(simple(kIdMode, 0x80), 600);
+  m.onFrame(status(kAux), 700);
+  TEST_ASSERT_TRUE(s.auxHeater);
+  m.tick(700 + kAssumedMaxMs + 1);
+  TEST_ASSERT_FALSE(s.auxHeater);
+}
+
 void test_staleness_windows() {
   CanMonitor m;
   m.onFrame(simple(kIdVoltage, 100), 0);
@@ -282,6 +313,7 @@ int main() {
   RUN_TEST(test_dispatch_status_and_signals);
   RUN_TEST(test_drive_signals);
   RUN_TEST(test_body_signals_and_gear);
+  RUN_TEST(test_aux_heater_flag);
   RUN_TEST(test_staleness_windows);
   RUN_TEST(test_bus_awake_and_asleep);
   RUN_TEST(test_phase_assumed_and_35min_cutoff);

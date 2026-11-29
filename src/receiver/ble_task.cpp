@@ -53,6 +53,7 @@ bool provideStatus(uint8_t out[ble::kStatusLen]) {
   d.voltage_mV = h.voltage_mV.seen ? h.voltage_mV.v : 0;
   d.odometer_km = h.odometer_km.seen ? h.odometer_km.v : 0xFFFFFFFFu;
   d.climateTargetC = s.climateActive ? s.climateTargetC : 0;
+  d.auxHeater = h.auxHeater;
 
   wh::BleExtra x;
   x.engineCoolant_dC = h.engineCoolant_dC.seen ? h.engineCoolant_dC.v : wh::kUnknownDC;
