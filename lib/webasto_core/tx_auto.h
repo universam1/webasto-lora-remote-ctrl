@@ -41,6 +41,24 @@ class TxAutoSender {
     return l > ceiling_ ? ceiling_ : l;
   }
 
+  // Escalation step of the next transmission of a job. step = step of the previous transmission,
+  // heardSincePrevTx = a valid packet from the receiver arrived since it. Silence escalates one step,
+  // anything heard keeps the level (the link works, the receiver is only slow).
+  static uint8_t nextStep(uint8_t step, bool heardSincePrevTx) {
+    return heardSincePrevTx || step == 255 ? step : (uint8_t)(step + 1);
+  }
+
+  // The job was ACKed after txCount transmissions, the last one at escalation step `step`.
+  void onAckedAtStep(uint8_t txCount, uint8_t step) {
+    if (txCount == 0) return;
+    if (txCount == 1) {
+      onAcked(1);
+    } else {
+      start_ = levelForTx(step);
+      streak_ = 0;
+    }
+  }
+
   // The job was ACKed after txCount transmissions (>= 1).
   void onAcked(uint8_t txCount) {
     if (txCount == 0) return;
