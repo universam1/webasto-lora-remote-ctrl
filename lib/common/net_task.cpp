@@ -8,6 +8,7 @@
 #include "mqtt_client.h"
 #include "mqtt_codec.h"
 #include "project_config.h"
+#include "task_stacks.h"
 #include "task_utils.h"
 #include "wifi_manager.h"
 
@@ -161,7 +162,7 @@ bool netTaskStart(rt::CommandQueue<rt::Command, 8>& cmdQueue,
   g_mqtt.begin(MQTT_BROKER, MQTT_PORT, MQTT_CLIENT_ID, MQTT_USERNAME, MQTT_PASSWORD);
   g_mqtt.setRtCommandCallback(onCommand);
 
-  rt::TaskSpec spec = {"netTask", netTaskFn, 8192, 2, 0, nullptr};
+  rt::TaskSpec spec = {"netTask", netTaskFn, rt::kStackNet, 2, 0, nullptr};
   return rt::startTask(spec) != nullptr;
 }
 

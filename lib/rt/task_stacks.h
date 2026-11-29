@@ -11,6 +11,7 @@ constexpr uint32_t kStackCtrl = 6144;  // peak 2744; DS18B20, NVS, history alloc
 constexpr uint32_t kStackUi = 4096;    // peak 1924 (OLED page Strings, U8g2/I2C, serial console line)
 constexpr uint32_t kStackBle = 4096;   // peak 1660; NimBLE calls of service()/notify: not cut
 constexpr uint32_t kStackBleSender = 4096;  // sender bleTask (same work as the receiver's)
+constexpr uint32_t kStackNet = 7168;   // peak 4812 (MQTT connect, discovery JSON, state JSON 2 x 512 B locals)
 constexpr uint32_t kStackCan = 3072;   // peak 736: pure decode/FSM logic, no printf, no large locals
 constexpr uint32_t kStackWbus = 6144;
 
