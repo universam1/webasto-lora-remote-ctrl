@@ -106,6 +106,56 @@ void test_state_json_vehicle() {
   TEST_ASSERT_NOT_NULL(strstr(b, "\"fuel_l\":33"));
 }
 
+void test_state_json_body_gear_aux() {
+  wh::SystemSnapshot s = full();
+  s.heater.ignitionOn.set(true, 99900);
+  s.heater.engineRunning.set(true, 99900);
+  s.heater.engineCoolant_dC.set(592, 99900);
+  s.heater.engineRpm.set(1800, 99900);
+  s.heater.speed_dKmh.set(250, 99900);
+  s.heater.clutchPressed.set(false, 99900);
+  s.heater.brakePressed.set(true, 99900);
+  s.heater.fuelLevel_l.set(33, 99000);
+  s.heater.driverDoorOpen.set(true, 99900);
+  s.heater.lowBeam.set(true, 99900);
+  s.heater.reverseGear.set(false, 99900);
+  s.heater.cabinBlowerOn.set(true, 99900);
+  s.heater.outside_dC.set(-125, 99000);
+  s.interior_dC = -105;
+  s.heater.coolant_dC = -105;
+  s.heater.odometer_km.set(999999, 99000);
+  s.heater.phaseAssumed = true;
+  s.climateRemainingMin = 480;
+  s.climateDurationMin = 480;
+  s.climateStatus = wh::ClimateStatus::SensorFault;
+  char b[700];
+  size_t n = buildStateJson(s, b, sizeof b);
+  TEST_ASSERT_TRUE(n > 0);
+  TEST_ASSERT_TRUE_MESSAGE(n < 512, "state JSON must fit kStateBuf (net_task.cpp)");
+  TEST_ASSERT_NOT_NULL(strstr(b, "\"phase\":\"heating\""));
+  TEST_ASSERT_NOT_NULL(strstr(b, "\"door_driver\":true,\"low_beam\":true,\"reverse\":false,\"blower\":true,\"gear\":\"2\""));
+  // key off: the blower bit means nothing, the rest stays
+  s.heater.ignitionOn.set(false, 99900);
+  buildStateJson(s, b, sizeof b);
+  TEST_ASSERT_NULL(strstr(b, "blower"));
+  TEST_ASSERT_NOT_NULL(strstr(b, "\"door_driver\":true"));
+  // bus asleep: door, lights, reverse and gear go unknown
+  s.nowMs = 99900 + kDriveFreshMs + 1;
+  buildStateJson(s, b, sizeof b);
+  TEST_ASSERT_NULL(strstr(b, "door_driver"));
+  TEST_ASSERT_NULL(strstr(b, "low_beam"));
+  TEST_ASSERT_NULL(strstr(b, "reverse"));
+  TEST_ASSERT_NULL(strstr(b, "gear"));
+}
+
+void test_gear_name() {
+  TEST_ASSERT_EQUAL_STRING("none", gearName(wh::kGearNone));
+  TEST_ASSERT_EQUAL_STRING("1", gearName(1));
+  TEST_ASSERT_EQUAL_STRING("3", gearName(3));
+  TEST_ASSERT_EQUAL_STRING("higher", gearName(wh::kGearHigher));
+  TEST_ASSERT_NULL(gearName(wh::kGearUnknown));
+}
+
 void test_state_json_overflow() {
   char b[40];
   TEST_ASSERT_EQUAL(0, buildStateJson(full(), b, sizeof b));
@@ -207,6 +257,8 @@ int main() {
   RUN_TEST(test_state_json_unknowns_omitted);
   RUN_TEST(test_state_json_stale_and_negative);
   RUN_TEST(test_state_json_vehicle);
+  RUN_TEST(test_state_json_body_gear_aux);
+  RUN_TEST(test_gear_name);
   RUN_TEST(test_state_json_overflow);
   RUN_TEST(test_current_temp);
   RUN_TEST(test_last_cmd_json);

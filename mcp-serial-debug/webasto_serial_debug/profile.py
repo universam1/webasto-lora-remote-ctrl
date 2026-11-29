@@ -19,6 +19,9 @@ INFO_VERSION = 1
 STATUS_LEN = 34      # minimum accepted length (firmware before the TX power byte)
 STATUS_LEN_V2 = 35   # with the TX power byte (dBm) at index 34
 STATUS_LEN_V3 = 41   # with the vehicle block at 35..40 (rpm, speed, fuel level, vehicle flags)
+STATUS_LEN_V4 = 43   # with the body block at 41..42 (door, low beam, reverse, blower, Zuheizer; gear)
+GEAR_UNKNOWN = 0xFF
+GEAR_NAMES = {0: "none", 1: "1", 2: "2", 3: "3", 4: "higher"}  # derived from rpm / speed, 4 = 4th or 5th
 RPM_UNKNOWN = SPEED_UNKNOWN = 0xFFFF
 FUEL_UNKNOWN = 0xFF
 TX_DBM_MIN, TX_DBM_MAX, TX_DBM_DEFAULT = 2, 20, 10  # 10 dBm is the legal standard, above is for antenna tests
@@ -78,7 +81,7 @@ def _temp(dc: int) -> str | float:
 
 
 def decode_status(data: bytes) -> dict[str, Any]:
-    """Decode the status characteristic, 34, 35 or 41 bytes (layout ble::StatusOff)."""
+    """Decode the status characteristic, 34, 35, 41 or 43 bytes (layout ble::StatusOff)."""
     b = bytes(data)
     if len(b) < STATUS_LEN:
         raise ValueError(f"status too short: {len(b)} bytes (need {STATUS_LEN}): {b.hex(' ')}")
@@ -108,10 +111,26 @@ def decode_status(data: bytes) -> dict[str, Any]:
             "clutch_pressed": bool(vf & 0x02) if pedals else None,
             "brake_pressed": bool(vf & 0x04) if pedals else None,
         }
+    # Body block (receiver, 43 bytes): each 0x470 signal confirmed in one test cycle only.
+    body: dict[str, Any] = {"driver_door_open": None, "low_beam": None, "reverse": None,
+                            "cabin_blower": None, "gear": None}
+    aux_heater = False
+    if len(b) >= STATUS_LEN_V4:
+        bf, gear = b[41], b[42]
+        known, blower = bool(bf & 0x20), bool(bf & 0x40)
+        body = {
+            "driver_door_open": bool(bf & 0x01) if known else None,
+            "low_beam": bool(bf & 0x02) if known else None,
+            "reverse": bool(bf & 0x04) if known else None,
+            "cabin_blower": bool(bf & 0x08) if blower else None,
+            "gear": None if gear == GEAR_UNKNOWN else GEAR_NAMES.get(gear, f"unknown({gear})"),
+        }
+        aux_heater = bool(bf & 0x10)
     return {
         "version": b[0],
         "phase": phase_name(f & 0x07),
         "phase_code": f & 0x07,
+        "aux_heater": aux_heater,  # Zuheizer run (phase stays heating), not started by us or the roof unit
         "flags": {
             "bus_awake": bool(f & 0x08),
             "climate_active": bool(f & 0x10),
@@ -148,7 +167,8 @@ def decode_status(data: bytes) -> dict[str, Any]:
         "last_cmd": {"id": b[32], "result": result_name(b[33])},
         "tx_dbm": tx_dbm,
         "vehicle": vehicle,
-        "raw": b[:max(STATUS_LEN, min(len(b), STATUS_LEN_V3))].hex(" "),
+        "body": body,
+        "raw": b[:max(STATUS_LEN, min(len(b), STATUS_LEN_V4))].hex(" "),
     }
 
 
@@ -158,7 +178,7 @@ def encode_status(
     fuel_rate=0, interior_dc=INT16_MIN, outside_dc=INT16_MIN, coolant_dc=INT16_MIN,
     engine_dc=INT16_MIN, voltage_mv=0, odometer_km=ODO_UNKNOWN, target_c=0, duration_min=0,
     remaining_min=0, rssi=0, snr=0, link_age_s=0, last_cmd_id=0, last_cmd_result=0, tx_dbm=None,
-    vehicle: bytes | None = None,
+    vehicle: bytes | None = None, body: bytes | None = None,
 ) -> bytes:
     """Build a status payload (inverse of decode_status). Used by tests and fakes."""
     flags = (phase & 7) | (bus_awake << 3) | (climate_active << 4) | (interior_valid << 5) \
@@ -175,6 +195,9 @@ def encode_status(
     if vehicle is not None:  # 41 byte status: 6 raw bytes of the vehicle block, needs tx_dbm
         assert tx_dbm is not None and len(vehicle) == STATUS_LEN_V3 - STATUS_LEN_V2
         out += vehicle
+    if body is not None:  # 43 byte status: 2 raw bytes of the body block, needs vehicle
+        assert vehicle is not None and len(body) == STATUS_LEN_V4 - STATUS_LEN_V3
+        out += body
     return out
 
 
@@ -187,6 +210,18 @@ def encode_vehicle(*, rpm=RPM_UNKNOWN, speed_dkmh=SPEED_UNKNOWN, fuel_l=FUEL_UNK
     if clutch_pressed is not None or brake_pressed is not None:
         vf |= 0x20 | (0x02 if clutch_pressed else 0) | (0x04 if brake_pressed else 0)
     return struct.pack("<HHBB", rpm, speed_dkmh, fuel_l, vf)
+
+
+def encode_body(*, driver_door_open=None, low_beam=None, reverse=None, cabin_blower=None,
+                aux_heater=False, gear=GEAR_UNKNOWN) -> bytes:
+    """Body block (status bytes 41..42) for encode_status(body=...). None = unknown.
+    driver_door_open, low_beam and reverse share one known bit: all None or none."""
+    bf = 0x10 if aux_heater else 0
+    if driver_door_open is not None or low_beam is not None or reverse is not None:
+        bf |= 0x20 | (0x01 if driver_door_open else 0) | (0x02 if low_beam else 0) | (0x04 if reverse else 0)
+    if cabin_blower is not None:
+        bf |= 0x40 | (0x08 if cabin_blower else 0)
+    return bytes([bf, gear & 0xFF])
 
 
 def decode_info(data: bytes) -> dict[str, Any]:

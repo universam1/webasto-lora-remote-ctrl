@@ -9,7 +9,7 @@ const view = (hex) => new DataView(P.hexToBytes(hex).buffer);
 
 const RAW = ['powerW', 'fuelUsedMl', 'fuelRate_mlph', 'interior_dC', 'outside_dC', 'coolant_dC', 'engineCoolant_dC',
   'voltage_mV', 'odometer_km', 'targetC', 'durationMin', 'remainingMin', 'rssi', 'snr', 'linkAgeS', 'lastCmdId', 'lastCmdResult',
-  'rpm', 'speed_dKmh', 'fuelLevel_l'];
+  'rpm', 'speed_dKmh', 'fuelLevel_l', 'gear'];
 
 for (const v of V.bleStatusV1) {
   test('status ' + v.name, () => {
@@ -29,18 +29,21 @@ for (const v of V.bleStatusV1) {
     assert.strictEqual(s.rpm, e.rpm === 0xFFFF ? null : e.rpm);
     assert.strictEqual(s.speedKmh, e.speed_dKmh === 0xFFFF ? null : e.speed_dKmh / 10);
     assert.strictEqual(s.fuelLevelL, e.fuelLevel_l === 0xFF ? null : e.fuelLevel_l);
+    assert.strictEqual(s.gear, e.gear === 0xFF ? null : e.gear);
   });
 }
 
 test('sentinels give null in the unknown sample', () => {
   const s = P.parseStatus(view(V.bleStatusV1[2].hex));
   for (const k of ['interior', 'outside', 'coolant', 'engineCoolant', 'voltage', 'odometer', 'rpm', 'speedKmh', 'fuelLevelL',
-    'engineRunning', 'clutchPressed', 'brakePressed']) assert.strictEqual(s[k], null, k);
+    'engineRunning', 'clutchPressed', 'brakePressed', 'driverDoorOpen', 'lowBeam', 'reverseGear', 'cabinBlowerOn', 'gear'])
+    assert.strictEqual(s[k], null, k);
+  assert.strictEqual(s.auxHeater, false);
 });
 
 test('vehicle block: values in the driving sample, unknown in 34/35-byte status of older firmware', () => {
   const b = P.hexToBytes(V.bleStatusV1[1].hex);
-  assert.strictEqual(b.length, P.STATUS_LEN_VEHICLE);
+  assert.strictEqual(b.length, P.STATUS_LEN_BODY);
   const s = P.parseStatus(b);
   assert.strictEqual(s.rpm, 1547);
   assert.strictEqual(s.speedKmh, 31.5);
@@ -54,6 +57,37 @@ test('vehicle block: values in the driving sample, unknown in 34/35-byte status 
     assert.strictEqual(o.txDbm, n === 35 ? 10 : null);
     for (const k of ['rpm', 'speedKmh', 'fuelLevelL', 'engineRunning', 'clutchPressed', 'brakePressed']) assert.strictEqual(o[k], null, n + ' ' + k);
   }
+});
+
+test('body block: Zuheizer and every vehicle row in the driving sample, unknown in 41-byte status of older firmware', () => {
+  const v = V.bleStatusV1[3];
+  assert.strictEqual(v.name, 'aux_heater_driving');
+  const b = P.hexToBytes(v.hex);
+  const s = P.parseStatus(b);
+  assert.strictEqual(s.phase, 2);
+  assert.strictEqual(s.auxHeater, true);
+  assert.strictEqual(s.driverDoorOpen, false);
+  assert.strictEqual(s.lowBeam, true);
+  assert.strictEqual(s.reverseGear, false);
+  assert.strictEqual(s.cabinBlowerOn, true);
+  assert.strictEqual(s.gear, 2);
+  assert.strictEqual(s.rpm, 1800);
+  assert.strictEqual(s.speedKmh, 25);
+  const old = P.parseStatus(b.slice(0, P.STATUS_LEN_VEHICLE));
+  assert.strictEqual(old.rpm, 1800);
+  for (const k of ['driverDoorOpen', 'lowBeam', 'reverseGear', 'cabinBlowerOn', 'gear']) assert.strictEqual(old[k], null, k);
+  assert.strictEqual(old.auxHeater, false);
+  // off_idle: body known, door open, blower known off, gear none
+  const o = P.parseStatus(P.hexToBytes(V.bleStatusV1[0].hex));
+  assert.strictEqual(o.driverDoorOpen, true);
+  assert.strictEqual(o.cabinBlowerOn, false);
+  assert.strictEqual(o.gear, P.GEAR.NONE);
+});
+
+test('resultText', () => {
+  assert.strictEqual(P.resultText(1), 'OK');
+  assert.strictEqual(P.resultText(3), 'Nicht übernommen');
+  assert.strictEqual(P.resultText(42), 'Ergebnis 42');
 });
 
 test('accepts Uint8Array and longer buffers', () => {

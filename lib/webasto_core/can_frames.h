@@ -21,6 +21,8 @@ constexpr uint32_t kIdEngine = 0x35B;
 constexpr uint32_t kIdOutside = 0x527;
 constexpr uint32_t kIdSpeed = 0x359;
 constexpr uint32_t kIdFuel = 0x621;
+constexpr uint32_t kIdBody = 0x470;     // doors, lights, reverse gear; every 50 ms while the bus is awake
+constexpr uint32_t kIdBlower = 0x5E1;   // Climatronic, every 200 ms
 
 constexpr uint8_t kModeOff = 0x00;
 constexpr uint8_t kModeHeat = 0x02;
@@ -51,6 +53,16 @@ struct Engine35B {
   bool brakePressed = false;   // d4 bit 0 or bit 1
 };
 
+// Decoded 0x470 (each signal seen in one test cycle only, 2026-11-29).
+struct Body470 {
+  bool reverse = false;         // d0 bit 5 (40 -> 60), one cycle
+  bool driverDoorOpen = false;  // d1 bit 0, one open/close; the other doors are not tested
+  bool lowBeam = false;         // d2 != 0 (00 off, 50 on), one on/off cycle
+};
+
+// Gear from rpm / (km/h), see deriveGear().
+enum : uint8_t { kGearNone = 0, kGearHigher = 4, kGearUnknown = 0xFF };
+
 Frame make5D3(uint8_t byte0);
 bool decodeStatus(const Frame& f, Status3E5& out);  // false if not a complete 0x3E5
 HeaterPhase derivePhase(const Status3E5& s);
@@ -62,5 +74,15 @@ bool decodeOutside(const Frame& f, int16_t& dC);
 bool decodeEngine(const Frame& f, Engine35B& out);      // 0x35B, needs DLC >= 5
 bool decodeSpeed(const Frame& f, uint16_t& dKmh);       // 0x359, 0.1 km/h; false if d2 == 0xFF
 bool decodeFuelLevel(const Frame& f, uint8_t& litres);  // 0x621 d3, unconfirmed (one reference point)
+bool decodeBody(const Frame& f, Body470& out);          // 0x470, needs DLC >= 3
+bool decodeCabinBlower(const Frame& f, bool& on);       // 0x5E1 d0 bit 7 clear = on; only meaningful with ignition on
+
+// Gear from the ratio rpm / (km/h), measured once (2026-11-29, gears 1-3 only): ~138 1st,
+// ~72 2nd, ~42.7 3rd, +-5 %. Needs the clutch released and more than 5 km/h, else kGearNone.
+// Below the 3rd-gear band: kGearHigher (4th or 5th, not driven yet) only from 1100 rpm, because
+// rolling in neutral at idle gives the same low ratio, and only down to a ratio of 15 (estimate).
+// No band matched: kGearNone.
+// The speed scale itself rests on one reading at about 30 km/h.
+uint8_t deriveGear(uint16_t rpm, uint16_t dKmh, bool clutchPressed);
 
 }  // namespace wh

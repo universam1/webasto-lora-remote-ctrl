@@ -96,4 +96,32 @@ bool decodeFuelLevel(const Frame& f, uint8_t& litres) {
   return true;
 }
 
+bool decodeBody(const Frame& f, Body470& o) {
+  if (f.id != kIdBody || f.dlc < 3) return false;
+  o.reverse = (f.d[0] & 0x20) != 0;
+  o.driverDoorOpen = (f.d[1] & 0x01) != 0;
+  o.lowBeam = f.d[2] != 0;
+  return true;
+}
+
+bool decodeCabinBlower(const Frame& f, bool& on) {
+  if (f.id != kIdBlower || f.dlc < 1) return false;
+  on = (f.d[0] & 0x80) == 0;
+  return true;
+}
+
+uint8_t deriveGear(uint16_t rpm, uint16_t dKmh, bool clutchPressed) {
+  if (clutchPressed || dKmh <= 50 || rpm == 0) return kGearNone;
+  // ratio * 10 = rpm * 100 / dKmh (dKmh in 0.1 km/h)
+  const uint32_t r10 = (uint32_t)rpm * 100u / dKmh;
+  static const uint16_t kRatio10[3] = {1380, 720, 427};
+  for (uint8_t g = 0; g < 3; g++) {
+    const uint32_t lo = kRatio10[g] * 95u / 100u, hi = kRatio10[g] * 105u / 100u;
+    if (r10 >= lo && r10 <= hi) return (uint8_t)(g + 1);
+  }
+  // 15 as the lower bound is an estimate (about 100 km/h at 1500 rpm), no 4th/5th gear data yet.
+  if (r10 < kRatio10[2] * 95u / 100u && r10 >= 150 && rpm >= 1100) return kGearHigher;
+  return kGearNone;
+}
+
 }  // namespace wh

@@ -69,6 +69,20 @@ void CanMonitor::onFrame(const Frame& f, uint32_t now) {
       if (decodeFuelLevel(f, l)) snap_.fuelLevel_l.set(l, now);
       break;
     }
+    case kIdBody: {
+      Body470 b;
+      if (decodeBody(f, b)) {
+        snap_.reverseGear.set(b.reverse, now);
+        snap_.driverDoorOpen.set(b.driverDoorOpen, now);
+        snap_.lowBeam.set(b.lowBeam, now);
+      }
+      break;
+    }
+    case kIdBlower: {
+      bool on;
+      if (decodeCabinBlower(f, on)) snap_.cabinBlowerOn.set(on, now);
+      break;
+    }
     case kIdOutside: {
       int16_t t;
       if (decodeOutside(f, t)) snap_.outside_dC.set(t, now);

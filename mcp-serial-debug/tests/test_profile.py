@@ -135,3 +135,38 @@ def test_status_vehicle_block_matches_pwa_vectors():
     assert s["vehicle"]["fuel_l"] == e["fuelLevel_l"]
     assert s["vehicle"]["engine_running"] is e["engineRunning"]
     assert s["vehicle"]["brake_pressed"] is e["brakePressed"]
+
+
+def test_status_body_block():
+    veh = P.encode_vehicle(rpm=1800, speed_dkmh=250)
+    old = P.decode_status(P.encode_status(phase=2, tx_dbm=10, vehicle=veh))  # 41 bytes, older firmware
+    assert old["vehicle"]["rpm"] == 1800
+    assert set(old["body"].values()) == {None} and old["aux_heater"] is False
+    body = P.encode_body(driver_door_open=False, low_beam=True, reverse=False, cabin_blower=True,
+                         aux_heater=True, gear=2)
+    assert body == bytes([0x7A, 2])
+    raw = P.encode_status(phase=2, tx_dbm=10, vehicle=veh, body=body)
+    assert len(raw) == P.STATUS_LEN_V4
+    s = P.decode_status(raw)
+    assert s["phase"] == "heating" and s["aux_heater"] is True
+    assert s["body"] == {"driver_door_open": False, "low_beam": True, "reverse": False,
+                         "cabin_blower": True, "gear": "2"}
+    assert len(bytes.fromhex(s["raw"].replace(" ", ""))) == P.STATUS_LEN_V4
+    unk = P.decode_status(P.encode_status(phase=1, tx_dbm=10, vehicle=P.encode_vehicle(), body=P.encode_body()))
+    assert set(unk["body"].values()) == {None} and unk["aux_heater"] is False
+    assert P.decode_status(raw[:-2] + P.encode_body(gear=4))["body"]["gear"] == "higher"
+
+
+def test_status_body_block_matches_pwa_vectors():
+    import json
+    import pathlib
+    vec = json.loads((pathlib.Path(__file__).resolve().parents[2] / "pwa" / "test" / "vectors.json").read_text())
+    for v in vec["bleStatusV1"]:
+        s = P.decode_status(bytes.fromhex(v["hex"]))
+        e = v["expect"]
+        assert s["aux_heater"] is e["auxHeater"], v["name"]
+        assert s["body"]["driver_door_open"] is e["driverDoorOpen"], v["name"]
+        assert s["body"]["low_beam"] is e["lowBeam"], v["name"]
+        assert s["body"]["reverse"] is e["reverseGear"], v["name"]
+        assert s["body"]["cabin_blower"] is e["cabinBlowerOn"], v["name"]
+        assert s["body"]["gear"] == (None if e["gear"] == 255 else P.GEAR_NAMES[e["gear"]]), v["name"]
