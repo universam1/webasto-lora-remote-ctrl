@@ -258,9 +258,10 @@ def parse_op(op: str | int) -> int:
 
 def encode_command(op: str | int, cmd_id: int, target_c: int | None = None,
                    duration_min: int | None = None, dbm: int | None = None,
-                   max_age_min: int = 0) -> bytes:
+                   max_age_min: int = 0, auto: bool = False) -> bytes:
     """[op][cmdId][args]; climate_set needs target_c (u8) and duration_min (u16 LE),
-    tx_power needs dbm 2..20 (10 is the standard, above is for antenna tests)."""
+    tx_power needs dbm 2..20 (10 is the standard, above is for antenna tests);
+    dbm=0 or auto=True selects Auto (adaptive power), allowed for tx_power only."""
     code = parse_op(op)
     if not 0 <= cmd_id <= 255:
         raise ValueError("cmd_id must be 0..255")
@@ -272,8 +273,12 @@ def encode_command(op: str | int, cmd_id: int, target_c: int | None = None,
             raise ValueError("target_c must be 0..255, duration_min 0..65535")
         out += struct.pack("<BH", int(target_c), int(duration_min))
     if code == OP["tx_power"]:
-        if isinstance(dbm, bool) or not isinstance(dbm, int) or not TX_DBM_MIN <= dbm <= TX_DBM_MAX:
-            raise ValueError(f"tx_power needs an integer dbm {TX_DBM_MIN}..{TX_DBM_MAX} (standard {TX_DBM_DEFAULT})")
+        if auto:
+            if dbm not in (None, 0):
+                raise ValueError("tx_power: auto=True excludes a dbm value other than 0")
+            dbm = 0
+        elif isinstance(dbm, bool) or not isinstance(dbm, int) or not (dbm == 0 or TX_DBM_MIN <= dbm <= TX_DBM_MAX):
+            raise ValueError(f"tx_power needs an integer dbm {TX_DBM_MIN}..{TX_DBM_MAX} (standard {TX_DBM_DEFAULT}) or 0 for Auto")
         out += bytes([dbm])
     if code == OP["history_get"]:  # [maxAgeMin u16 LE], 0 = everything; the data goes to HISTORY_UUID
         if not 0 <= int(max_age_min) <= 0xFFFF:

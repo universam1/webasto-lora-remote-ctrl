@@ -77,7 +77,11 @@ def test_command_encode():
     assert P.encode_command("tx_power", 12, dbm=20) == bytes([6, 12, 20])
     assert P.encode_command(6, 13, dbm=2) == bytes([6, 13, 2])
     assert P.encode_command("tx_power", 14, dbm=10) == bytes([6, 14, 10])
-    for bad in (None, 1, 21, 0, 10.5, "10", True):
+    assert P.encode_command("tx_power", 15, dbm=0) == bytes([6, 15, 0])  # Auto
+    assert P.encode_command("tx_power", 16, auto=True) == bytes([6, 16, 0])
+    with pytest.raises(ValueError):
+        P.encode_command("tx_power", 1, dbm=10, auto=True)
+    for bad in (None, 1, 21, 10.5, "10", True):
         with pytest.raises(ValueError):
             P.encode_command("tx_power", 1, dbm=bad)
     assert P.decode_status(P.encode_status(phase=1))["tx_dbm"] is None  # firmware without the byte
