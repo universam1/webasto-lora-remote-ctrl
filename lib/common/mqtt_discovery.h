@@ -62,6 +62,11 @@ static const SensorDef kSensors[] = {
   {"outside",       "Outside temperature",  MQTT_T_STATE, "temperature", "\xC2\xB0""C", "measurement", MQTT_VT("outside"),  nullptr, nullptr, nullptr, false, false},
   {"voltage",       "Board voltage",  MQTT_T_STATE, "voltage",     "V",     "measurement",    MQTT_VT("voltage"),   nullptr,      nullptr, nullptr, false, false},
   {"odometer",      "Odometer",       MQTT_T_STATE, "distance",    "km",    "total_increasing", MQTT_VT("odometer"), nullptr,     nullptr, nullptr, false, false},
+  {"engine_coolant", "Engine coolant temperature", MQTT_T_STATE, "temperature", "\xC2\xB0""C", "measurement", MQTT_VT("engine_coolant"), nullptr, nullptr, nullptr, false, false},
+  {"engine_rpm",    "Engine speed",   MQTT_T_STATE, nullptr,       "rpm",   "measurement",    MQTT_VT("rpm"),       nullptr,      "mdi:engine", nullptr, false, false},
+  {"vehicle_speed", "Vehicle speed",  MQTT_T_STATE, "speed",       "km/h",  "measurement",    MQTT_VT("speed"),     nullptr,      nullptr, nullptr, false, false},
+  // 0x621 d3 = litres, one reference point so far (unconfirmed scale)
+  {"fuel_level",    "Fuel level",     MQTT_T_STATE, "volume_storage", "L",  "measurement",    MQTT_VT("fuel_l"),    nullptr,      "mdi:gas-station", nullptr, false, false},
   {"error",         "Heater error",   MQTT_T_STATE, nullptr,       nullptr, nullptr,          MQTT_VT("error"),     "diagnostic", "mdi:alert-circle-outline", nullptr, false, false},
   // Existing diagnostic sensors: unique ids and state topics unchanged.
   {"lora_rssi",       "LoRa RSSI",           MQTT_T_LORA_RSSI,       "signal_strength", "dBm", nullptr, nullptr, "diagnostic", nullptr, nullptr, false, true},
@@ -159,8 +164,26 @@ inline bool publishClimateDiscovery(EmitFn emit, void* ctx) {
   return emitEntity(emit, ctx, "climate", MQTT_CLIENT_ID, "webasto_ttgo_receiver", doc);
 }
 
+// Binary sensor on a boolean field of the state document; omitted (stale) field -> unknown.
+inline bool publishBinaryDiscovery(EmitFn emit, void* ctx, const char* key, const char* name,
+                                   const char* field, const char* icon) {
+  JsonDocument doc;
+  char tpl[128];
+  snprintf(tpl, sizeof tpl, "{{ (('ON' if value_json.%s else 'OFF') if value_json.%s is defined else none) }}",
+           field, field);
+  doc["name"] = name;
+  doc["state_topic"] = MQTT_T_STATE;
+  doc["value_template"] = tpl;  // copied into the document
+  if (icon) doc["icon"] = icon;
+  return emitKeyed(emit, ctx, "binary_sensor", key, doc);
+}
+
 inline bool publishControlDiscovery(EmitFn emit, void* ctx) {
   bool ok = true;
+  ok &= publishBinaryDiscovery(emit, ctx, "ignition", "Ignition", "ign", "mdi:key");
+  ok &= publishBinaryDiscovery(emit, ctx, "engine_running", "Engine running", "engine_running", "mdi:engine");
+  ok &= publishBinaryDiscovery(emit, ctx, "clutch", "Clutch pressed", "clutch", "mdi:car-clutch");
+  ok &= publishBinaryDiscovery(emit, ctx, "brake", "Brake pressed", "brake", "mdi:car-brake-alert");
   {
     JsonDocument doc;
     doc["name"] = "Bus awake";

@@ -8,7 +8,8 @@ const V = JSON.parse(fs.readFileSync(path.join(__dirname, 'vectors.json'), 'utf8
 const view = (hex) => new DataView(P.hexToBytes(hex).buffer);
 
 const RAW = ['powerW', 'fuelUsedMl', 'fuelRate_mlph', 'interior_dC', 'outside_dC', 'coolant_dC', 'engineCoolant_dC',
-  'voltage_mV', 'odometer_km', 'targetC', 'durationMin', 'remainingMin', 'rssi', 'snr', 'linkAgeS', 'lastCmdId', 'lastCmdResult'];
+  'voltage_mV', 'odometer_km', 'targetC', 'durationMin', 'remainingMin', 'rssi', 'snr', 'linkAgeS', 'lastCmdId', 'lastCmdResult',
+  'rpm', 'speed_dKmh', 'fuelLevel_l'];
 
 for (const v of V.bleStatusV1) {
   test('status ' + v.name, () => {
@@ -25,18 +26,40 @@ for (const v of V.bleStatusV1) {
     assert.strictEqual(s.engineCoolant, t(e.engineCoolant_dC));
     assert.strictEqual(s.voltage, e.voltage_mV === 0 ? null : e.voltage_mV / 1000);
     assert.strictEqual(s.odometer, e.odometer_km === 4294967295 ? null : e.odometer_km);
+    assert.strictEqual(s.rpm, e.rpm === 0xFFFF ? null : e.rpm);
+    assert.strictEqual(s.speedKmh, e.speed_dKmh === 0xFFFF ? null : e.speed_dKmh / 10);
+    assert.strictEqual(s.fuelLevelL, e.fuelLevel_l === 0xFF ? null : e.fuelLevel_l);
   });
 }
 
 test('sentinels give null in the unknown sample', () => {
   const s = P.parseStatus(view(V.bleStatusV1[2].hex));
-  for (const k of ['interior', 'outside', 'coolant', 'engineCoolant', 'voltage', 'odometer']) assert.strictEqual(s[k], null, k);
+  for (const k of ['interior', 'outside', 'coolant', 'engineCoolant', 'voltage', 'odometer', 'rpm', 'speedKmh', 'fuelLevelL',
+    'engineRunning', 'clutchPressed', 'brakePressed']) assert.strictEqual(s[k], null, k);
+});
+
+test('vehicle block: values in the driving sample, unknown in 34/35-byte status of older firmware', () => {
+  const b = P.hexToBytes(V.bleStatusV1[1].hex);
+  assert.strictEqual(b.length, P.STATUS_LEN_VEHICLE);
+  const s = P.parseStatus(b);
+  assert.strictEqual(s.rpm, 1547);
+  assert.strictEqual(s.speedKmh, 31.5);
+  assert.strictEqual(s.fuelLevelL, 33);
+  assert.strictEqual(s.engineRunning, true);
+  assert.strictEqual(s.clutchPressed, false);
+  assert.strictEqual(s.brakePressed, true);
+  for (const n of [34, 35]) {
+    const o = P.parseStatus(b.slice(0, n));
+    assert.strictEqual(o.powerW, 4989);
+    assert.strictEqual(o.txDbm, n === 35 ? 10 : null);
+    for (const k of ['rpm', 'speedKmh', 'fuelLevelL', 'engineRunning', 'clutchPressed', 'brakePressed']) assert.strictEqual(o[k], null, n + ' ' + k);
+  }
 });
 
 test('accepts Uint8Array and longer buffers', () => {
   const b = P.hexToBytes(V.bleStatusV1[1].hex);
   assert.strictEqual(P.parseStatus(b).powerW, 4989);
-  const longer = new Uint8Array(40); longer.set(b);
+  const longer = new Uint8Array(48); longer.set(b);
   assert.strictEqual(P.parseStatus(longer).targetC, 20);
 });
 

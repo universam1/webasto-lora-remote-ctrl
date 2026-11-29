@@ -104,3 +104,34 @@ def test_names():
     assert [P.phase_name(i) for i in range(6)] == ["unknown", "off", "heating", "run_on", "ventilating", "error"]
     assert P.result_name(6) == "no_bus" and P.result_name(7) == "bus_off" and P.result_name(99) == "unknown(99)"
     assert P.error_name(1) == "battery_low" and P.error_name(10) == "no_bus"
+
+
+def test_status_vehicle_block():
+    old = P.decode_status(P.encode_status(phase=1, tx_dbm=14))
+    assert old["vehicle"] == {"rpm": None, "speed_kmh": None, "fuel_l": None,
+                              "engine_running": None, "clutch_pressed": None, "brake_pressed": None}
+    veh = P.encode_vehicle(rpm=1547, speed_dkmh=315, fuel_l=33, engine_running=True,
+                           clutch_pressed=False, brake_pressed=True)
+    raw = P.encode_status(phase=1, tx_dbm=14, vehicle=veh)
+    assert len(raw) == P.STATUS_LEN_V3
+    assert raw[40] == 0x35
+    s = P.decode_status(raw)
+    assert s["tx_dbm"] == 14
+    assert s["vehicle"] == {"rpm": 1547, "speed_kmh": 31.5, "fuel_l": 33,
+                            "engine_running": True, "clutch_pressed": False, "brake_pressed": True}
+    assert len(bytes.fromhex(s["raw"].replace(" ", ""))) == P.STATUS_LEN_V3
+    unk = P.decode_status(P.encode_status(phase=1, tx_dbm=14, vehicle=P.encode_vehicle()))
+    assert set(unk["vehicle"].values()) == {None}
+
+
+def test_status_vehicle_block_matches_pwa_vectors():
+    import json
+    import pathlib
+    vec = json.loads((pathlib.Path(__file__).resolve().parents[2] / "pwa" / "test" / "vectors.json").read_text())
+    s = P.decode_status(bytes.fromhex(vec["bleStatusV1"][1]["hex"]))
+    e = vec["bleStatusV1"][1]["expect"]
+    assert s["vehicle"]["rpm"] == e["rpm"]
+    assert s["vehicle"]["speed_kmh"] == e["speed_dKmh"] / 10
+    assert s["vehicle"]["fuel_l"] == e["fuelLevel_l"]
+    assert s["vehicle"]["engine_running"] is e["engineRunning"]
+    assert s["vehicle"]["brake_pressed"] is e["brakePressed"]

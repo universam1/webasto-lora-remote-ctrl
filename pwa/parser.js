@@ -5,7 +5,9 @@
 }(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var STATUS_VERSION = 1, STATUS_LEN = 34;
+  var STATUS_VERSION = 1, STATUS_LEN = 34;   // minimum accepted; 35 adds TX power, 41 the vehicle block
+  var STATUS_LEN_VEHICLE = 41;
+  var RPM_UNKNOWN = 0xFFFF, SPEED_UNKNOWN = 0xFFFF, FUEL_UNKNOWN = 0xFF;
   var OP = { HEAT: 1, STOP: 2, CLIMATE_SET: 3, CLIMATE_OFF: 4, QUERY: 5, TX_POWER: 6 };
   // LoRa TX power of the connected device in dBm (not stored on the device, 10 dBm after every reboot)
   var TX_DBM_MIN = 2, TX_DBM_MAX = 20, TX_DBM_DEFAULT = 10, TX_DBM_LEGAL = 10;
@@ -51,6 +53,12 @@
     // Byte 34 (current TX power in dBm) only exists in newer firmware (35 bytes); 34 bytes = old firmware = unknown.
     var txDbm = null;
     if (dv.byteLength >= 35) { var td = dv.getUint8(34); txDbm = td >= TX_DBM_MIN && td <= TX_DBM_MAX ? td : null; }
+    // Bytes 35..40 (vehicle block) only in newer receiver firmware; shorter = unknown.
+    var hasVeh = dv.byteLength >= STATUS_LEN_VEHICLE;
+    raw.rpm = hasVeh ? dv.getUint16(35, true) : RPM_UNKNOWN;
+    raw.speed_dKmh = hasVeh ? dv.getUint16(37, true) : SPEED_UNKNOWN;
+    raw.fuelLevel_l = hasVeh ? dv.getUint8(39) : FUEL_UNKNOWN;
+    var vf = hasVeh ? dv.getUint8(40) : 0;
     return {
       version: 1,
       txDbm: txDbm,
@@ -69,7 +77,13 @@
       voltage: raw.voltage_mV === 0 ? null : raw.voltage_mV / 1000,
       odometer: raw.odometer_km === ODO_UNKNOWN ? null : raw.odometer_km,
       fuelRateLph: raw.fuelRate_mlph / 1000,
-      linkAgeSaturated: raw.linkAgeS === 255
+      linkAgeSaturated: raw.linkAgeS === 255,
+      rpm: raw.rpm === RPM_UNKNOWN ? null : raw.rpm,
+      speedKmh: raw.speed_dKmh === SPEED_UNKNOWN ? null : raw.speed_dKmh / 10,
+      fuelLevelL: raw.fuelLevel_l === FUEL_UNKNOWN ? null : raw.fuelLevel_l,  // scale unconfirmed (one reference point)
+      engineRunning: vf & 0x10 ? !!(vf & 0x01) : null,
+      clutchPressed: vf & 0x20 ? !!(vf & 0x02) : null,
+      brakePressed: vf & 0x20 ? !!(vf & 0x04) : null
     };
   }
 
@@ -155,7 +169,7 @@
   }
 
   return {
-    STATUS_LEN: STATUS_LEN, OP: OP, TX_DBM_MIN: TX_DBM_MIN, TX_DBM_MAX: TX_DBM_MAX, TX_DBM_DEFAULT: TX_DBM_DEFAULT, TX_DBM_LEGAL: TX_DBM_LEGAL,
+    STATUS_LEN: STATUS_LEN, STATUS_LEN_VEHICLE: STATUS_LEN_VEHICLE, OP: OP, TX_DBM_MIN: TX_DBM_MIN, TX_DBM_MAX: TX_DBM_MAX, TX_DBM_DEFAULT: TX_DBM_DEFAULT, TX_DBM_LEGAL: TX_DBM_LEGAL,
     isTxDbm: isTxDbm, txMilliwatt: txMilliwatt, txMilliwattText: txMilliwattText, txNeedsConfirm: txNeedsConfirm, txControlState: txControlState, STAGE: STAGE, PHASE_TEXT: PHASE_TEXT, CLIMATE_TEXT: CLIMATE_TEXT,
     parseStatus: parseStatus, parseInfo: parseInfo, parseResult: parseResult, encodeCommand: encodeCommand,
     nextCmdId: nextCmdId, errorText: errorText, formatDuration: formatDuration,

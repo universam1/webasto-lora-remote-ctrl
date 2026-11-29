@@ -62,6 +62,20 @@ bool provideStatus(uint8_t out[ble::kStatusLen]) {
   x.lastCmdResult = (uint8_t)s.lastCmdResult;
   x.kl30Lost = h.kl30Lost;
   x.txDbm = ctx().txDbm.load();
+  // Fast signals stop when the bus sleeps: only report them while fresh.
+  const uint32_t now = millis();
+  if (h.engineRpm.fresh(now, wh::kDriveMaxAgeMs)) x.rpm = h.engineRpm.v;
+  if (h.speed_dKmh.fresh(now, wh::kDriveMaxAgeMs)) x.speed_dKmh = h.speed_dKmh.v;
+  if (h.fuelLevel_l.seen && h.fuelLevel_l.v != ble::kFuelUnknown) x.fuelLevel_l = h.fuelLevel_l.v;
+  if (h.engineRunning.fresh(now, wh::kIgnitionMaxAgeMs)) {
+    x.engineRunningKnown = true;
+    x.engineRunning = h.engineRunning.v;
+  }
+  if (h.clutchPressed.fresh(now, wh::kDriveMaxAgeMs) && h.brakePressed.fresh(now, wh::kDriveMaxAgeMs)) {
+    x.pedalsKnown = true;
+    x.clutchPressed = h.clutchPressed.v;
+    x.brakePressed = h.brakePressed.v;
+  }
   wh::packBleStatus(d, x, out);
   return true;
 }

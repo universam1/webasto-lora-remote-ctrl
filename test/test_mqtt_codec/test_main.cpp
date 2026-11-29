@@ -68,6 +68,39 @@ void test_state_json_stale_and_negative() {
   TEST_ASSERT_NOT_NULL(strstr(b, "odometer"));
 }
 
+void test_state_json_vehicle() {
+  wh::SystemSnapshot s = full();
+  s.heater.ignitionOn.set(true, 99000);
+  s.heater.engineRunning.set(true, 99000);
+  s.heater.engineCoolant_dC.set(592, 99000);
+  s.heater.engineRpm.set(1547, 99900);
+  s.heater.speed_dKmh.set(315, 99900);
+  s.heater.clutchPressed.set(false, 99900);
+  s.heater.brakePressed.set(true, 99900);
+  s.heater.fuelLevel_l.set(33, 99000);
+  s.heater.outside_dC.set(-125, 99000);
+  s.interior_dC = -105;
+  s.heater.coolant_dC = -105;
+  s.heater.odometer_km.set(999999, 99000);
+  s.climateRemainingMin = 480;
+  s.climateDurationMin = 480;
+  char b[600];
+  size_t n = buildStateJson(s, b, sizeof b);
+  TEST_ASSERT_TRUE(n > 0);
+  TEST_ASSERT_TRUE_MESSAGE(n < 512, "state JSON must fit kStateBuf (net_task.cpp)");
+  TEST_ASSERT_NOT_NULL(strstr(b, "\"ign\":true,\"engine_running\":true,\"engine_coolant\":59.2,\"rpm\":1547,"
+                                 "\"speed\":31.5,\"clutch\":false,\"brake\":true,\"fuel_l\":33,"));
+  // drive signals go stale after kDriveFreshMs, the rest stays
+  s.nowMs = 99900 + kDriveFreshMs + 1;
+  buildStateJson(s, b, sizeof b);
+  TEST_ASSERT_NULL(strstr(b, "rpm"));
+  TEST_ASSERT_NULL(strstr(b, "speed"));
+  TEST_ASSERT_NULL(strstr(b, "clutch"));
+  TEST_ASSERT_NULL(strstr(b, "brake"));
+  TEST_ASSERT_NOT_NULL(strstr(b, "\"engine_running\":true"));
+  TEST_ASSERT_NOT_NULL(strstr(b, "\"fuel_l\":33"));
+}
+
 void test_state_json_overflow() {
   char b[40];
   TEST_ASSERT_EQUAL(0, buildStateJson(full(), b, sizeof b));
@@ -168,6 +201,7 @@ int main() {
   RUN_TEST(test_state_json_full);
   RUN_TEST(test_state_json_unknowns_omitted);
   RUN_TEST(test_state_json_stale_and_negative);
+  RUN_TEST(test_state_json_vehicle);
   RUN_TEST(test_state_json_overflow);
   RUN_TEST(test_current_temp);
   RUN_TEST(test_last_cmd_json);

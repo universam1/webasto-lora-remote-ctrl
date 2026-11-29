@@ -119,13 +119,19 @@ inline DecodedStatus unpackLoraStatus(const proto::StatusPayload& p) {
   return d;
 }
 
-// --- BLE status v1 (35 bytes) ---
+// --- BLE status v1 (41 bytes) ---
 struct BleExtra {            // values that are not part of DecodedStatus
   int16_t engineCoolant_dC = kUnknownDC;
   uint16_t durationMin = 0, remainingMin = 0;
   uint8_t linkAgeS = 0, lastCmdId = 0, lastCmdResult = 0;
   bool kl30Lost = false, stale = false;
   uint8_t txDbm = 0;  // LoRa TX power of this device in dBm (2..20), 0 = unknown (34-byte status or invalid value)
+  // Vehicle block (receiver only; the sender has no source for it over LoRa): unknown by default.
+  uint16_t rpm = ble::kRpmUnknown;
+  uint16_t speed_dKmh = ble::kSpeedUnknown;
+  uint8_t fuelLevel_l = ble::kFuelUnknown;
+  bool engineRunningKnown = false, engineRunning = false;
+  bool pedalsKnown = false, clutchPressed = false, brakePressed = false;
 };
 
 inline void packBleStatus(const DecodedStatus& d, const BleExtra& x, uint8_t out[ble::kStatusLen]) {
@@ -154,6 +160,11 @@ inline void packBleStatus(const DecodedStatus& d, const BleExtra& x, uint8_t out
   out[ble::S_LAST_CMD_ID] = x.lastCmdId;
   out[ble::S_LAST_CMD_RESULT] = x.lastCmdResult;
   out[ble::S_TX_DBM] = x.txDbm;
+  putU16(out + ble::S_RPM, x.rpm);
+  putU16(out + ble::S_SPEED_DKMH, x.speed_dKmh);
+  out[ble::S_FUEL_L] = x.fuelLevel_l;
+  out[ble::S_VEHICLE] = (x.engineRunningKnown ? (uint8_t)(0x10 | (x.engineRunning ? 0x01 : 0)) : 0) |
+                        (x.pedalsKnown ? (uint8_t)(0x20 | (x.clutchPressed ? 0x02 : 0) | (x.brakePressed ? 0x04 : 0)) : 0);
 }
 
 inline bool unpackBleStatus(const uint8_t* in, size_t len, DecodedStatus& d, BleExtra& x) {
@@ -190,7 +201,18 @@ inline bool unpackBleStatus(const uint8_t* in, size_t len, DecodedStatus& d, Ble
   x.linkAgeS = in[ble::S_LINK_AGE_S];
   x.lastCmdId = in[ble::S_LAST_CMD_ID];
   x.lastCmdResult = in[ble::S_LAST_CMD_RESULT];
-  x.txDbm = (len >= ble::kStatusLen && validTxDbm(in[ble::S_TX_DBM])) ? in[ble::S_TX_DBM] : 0;
+  x.txDbm = (len > ble::S_TX_DBM && validTxDbm(in[ble::S_TX_DBM])) ? in[ble::S_TX_DBM] : 0;
+  if (len >= ble::kStatusLen) {
+    x.rpm = getU16(in + ble::S_RPM);
+    x.speed_dKmh = getU16(in + ble::S_SPEED_DKMH);
+    x.fuelLevel_l = in[ble::S_FUEL_L];
+    const uint8_t v = in[ble::S_VEHICLE];
+    x.engineRunningKnown = v & 0x10;
+    x.engineRunning = x.engineRunningKnown && (v & 0x01);
+    x.pedalsKnown = v & 0x20;
+    x.clutchPressed = x.pedalsKnown && (v & 0x02);
+    x.brakePressed = x.pedalsKnown && (v & 0x04);
+  }
   return true;
 }
 

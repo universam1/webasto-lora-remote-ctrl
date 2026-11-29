@@ -84,7 +84,8 @@ bool significantChange(const uint8_t* a, const uint8_t* b) {
   return a[ble::S_FLAGS] != b[ble::S_FLAGS] || a[ble::S_ERR] != b[ble::S_ERR] ||
          a[ble::S_CLIMATE] != b[ble::S_CLIMATE] || a[ble::S_TARGET_C] != b[ble::S_TARGET_C] ||
          a[ble::S_LAST_CMD_ID] != b[ble::S_LAST_CMD_ID] ||
-         a[ble::S_LAST_CMD_RESULT] != b[ble::S_LAST_CMD_RESULT];
+         a[ble::S_LAST_CMD_RESULT] != b[ble::S_LAST_CMD_RESULT] ||
+         ((a[ble::S_VEHICLE] ^ b[ble::S_VEHICLE]) & 0x11) != 0;  // engine started / stopped; rpm, speed, pedals are plain changes
 }
 
 }  // namespace

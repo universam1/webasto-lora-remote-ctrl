@@ -5,7 +5,7 @@
 }(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var VERSION = '2.1.0';
+  var VERSION = '2.2.0';
   var STALE_MS = 30000;
 
   var PRESETS = [
@@ -82,6 +82,28 @@
     return parts.join(' · ');
   }
 
+  // Vehicle values from the Komfort-CAN (receiver only; null = unknown, '–' on screen).
+  function vehicleText(s) {
+    var engine = '–';
+    var rpm = s.rpm === null || s.rpm === undefined ? null : Math.round(s.rpm) + ' U/min';
+    if (s.engineRunning === true) engine = rpm ? 'läuft, ' + rpm : 'läuft';
+    else if (s.engineRunning === false) engine = 'aus';
+    else if (rpm) engine = rpm;
+    var pedals = '–';
+    if (s.clutchPressed !== null && s.clutchPressed !== undefined) {
+      var p = [];
+      if (s.clutchPressed) p.push('Kupplung');
+      if (s.brakePressed) p.push('Bremse');
+      pedals = p.length ? p.join(', ') + ' getreten' : 'nicht getreten';
+    }
+    return {
+      engine: engine,
+      speed: s.speedKmh === null || s.speedKmh === undefined ? '–' : fmtNum(s.speedKmh, 0) + ' km/h',
+      fuel: s.fuelLevelL === null || s.fuelLevelL === undefined ? '–' : s.fuelLevelL + ' l',
+      pedals: pedals
+    };
+  }
+
   // Words for the user instead of firmware terms.
   var ROLE_LABEL = ['Fahrzeug', 'Fernbedienung'];
   var TRANSPORT_LABEL = ['Heizung über CAN', 'Heizung über W-Bus', 'Status über Funk vom Fahrzeug'];
@@ -144,6 +166,6 @@
     ROLE_PREFIX: ROLE_PREFIX, pickDevice: pickDevice, roleLabel: roleLabel, transportLabel: transportLabel, stateSummary: stateSummary,
     VERSION: VERSION, STALE_MS: STALE_MS, PRESETS: PRESETS, DURATIONS: DURATIONS, ERR_HELP: ERR_HELP,
     errorInfo: errorInfo, agoText: agoText, isStale: isStale, clock: clock, fmtNum: fmtNum, clamp: clamp,
-    hm: hm, presetLabel: presetLabel, matchPreset: matchPreset, shareText: shareText
+    hm: hm, presetLabel: presetLabel, matchPreset: matchPreset, shareText: shareText, vehicleText: vehicleText
   };
 }));

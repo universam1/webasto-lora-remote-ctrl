@@ -30,7 +30,9 @@
       targetC: o.targetC, durationMin: o.durationMin, remainingMin: o.remainingMin, rssi: -71, snr: 8, linkAgeS: 2, linkAgeSaturated: false,
       lastCmdId: 0, lastCmdResult: 1, raw: {}, txDbm: o.txDbm === undefined ? 10 : o.txDbm,
       interior: o.interiorValid === false ? null : Math.round(o.interior * 10) / 10, outside: Math.round(o.outside * 10) / 10, coolant: Math.round(o.coolant * 10) / 10,
-      engineCoolant: Math.round(o.coolant * 10) / 10, voltage: Math.round(o.voltage * 100) / 100, odometer: ODO, fuelRateLph: o.powerW * 0.104 / 1000
+      engineCoolant: Math.round(o.coolant * 10) / 10, voltage: Math.round(o.voltage * 100) / 100, odometer: ODO, fuelRateLph: o.powerW * 0.104 / 1000,
+      // parked car: engine off, standing, pedals released
+      rpm: 0, speedKmh: 0, fuelLevelL: 33, engineRunning: false, clutchPressed: false, brakePressed: false
     };
   }
 

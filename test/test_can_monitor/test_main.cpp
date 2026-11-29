@@ -60,6 +60,33 @@ void test_dispatch_status_and_signals() {
   TEST_ASSERT_EQUAL_UINT32(1300, s.engineRunning.atMs);
 }
 
+void test_drive_signals() {
+  CanMonitor m;
+  const HeaterSnapshot& s = m.snapshot();
+  m.onFrame(simple(kIdEngine, 0, 0x2C, 0x18, 82), 500);  // DLC 8, d4 = 0: clutch pressed
+  TEST_ASSERT_EQUAL_UINT16(1547, s.engineRpm.v);
+  TEST_ASSERT_TRUE(s.clutchPressed.v);
+  TEST_ASSERT_FALSE(s.brakePressed.v);
+  TEST_ASSERT_EQUAL_INT16(135, s.engineCoolant_dC.v);
+  Frame e = simple(kIdEngine, 0, 0, 0, 82);
+  e.d[4] = 0x0B;
+  m.onFrame(e, 600);
+  TEST_ASSERT_EQUAL_UINT16(0, s.engineRpm.v);
+  TEST_ASSERT_FALSE(s.clutchPressed.v);
+  TEST_ASSERT_TRUE(s.brakePressed.v);
+  e.dlc = 4;  // coolant only
+  m.onFrame(e, 700);
+  TEST_ASSERT_EQUAL_UINT32(700, s.engineCoolant_dC.atMs);
+  TEST_ASSERT_EQUAL_UINT32(600, s.engineRpm.atMs);
+  TEST_ASSERT_FALSE(s.speed_dKmh.seen);
+  m.onFrame(simple(kIdSpeed, 0, 0xAB, 0xFF), 800);
+  TEST_ASSERT_FALSE(s.speed_dKmh.seen);
+  m.onFrame(simple(kIdSpeed, 0, 0x62, 0x17), 900);
+  TEST_ASSERT_EQUAL_UINT16(315, s.speed_dKmh.v);
+  m.onFrame(simple(kIdFuel, 0, 0, 0, 0x21), 1000);
+  TEST_ASSERT_EQUAL_UINT8(33, s.fuelLevel_l.v);
+}
+
 void test_staleness_windows() {
   CanMonitor m;
   m.onFrame(simple(kIdVoltage, 100), 0);
@@ -216,6 +243,7 @@ void test_wake_poll_switch() {
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_dispatch_status_and_signals);
+  RUN_TEST(test_drive_signals);
   RUN_TEST(test_staleness_windows);
   RUN_TEST(test_bus_awake_and_asleep);
   RUN_TEST(test_phase_assumed_and_35min_cutoff);
