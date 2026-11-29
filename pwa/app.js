@@ -429,7 +429,7 @@
     { key: 'coolant', name: 'Kühlmittel', color: 'var(--s2)' }, { key: 'targetC', name: 'Ziel', color: 'var(--muted)', dash: true }
   ];
 
-  function pts(samples, key, scale) { return samples.map(function (s) { return { t: s.t, v: s[key] === null ? null : s[key] * (scale || 1), g: s.g }; }); }
+  function pts(samples, key, scale) { return samples.map(function (s) { return { t: s.t, v: s[key] === null ? null : s[key] * (scale || 1), g: s.g, p: s.p }; }); }
   function thin(data, t0, t1, width) { return data.length > width * 1.5 ? C.bucketize(data, t0, t1, Math.round(width)) : data; }
 
   function buildChartUi() {

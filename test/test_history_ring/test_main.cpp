@@ -327,7 +327,7 @@ void test_ble_header_and_chunks() {
   TEST_ASSERT_EQUAL(7200000, get32(b + 12));
   TEST_ASSERT_EQUAL(10, b[16]);
   TEST_ASSERT_EQUAL(kBucketPeriodMs / 1000, b[17]);
-  TEST_ASSERT_EQUAL(120, b[17]);  // 2-minute buckets on the wire
+  TEST_ASSERT_EQUAL(240, b[17]);  // 4-minute buckets on the wire
   TEST_ASSERT_EQUAL(8, b[18]);
   TEST_ASSERT_EQUAL(30, recordsPerChunk(244));
   TEST_ASSERT_EQUAL(1, recordsPerChunk(5));
@@ -356,14 +356,17 @@ void test_ble_header_and_chunks() {
 void test_full_download_chunk_count() {
   const size_t per = recordsPerChunk(244);
   const size_t chunks = (size_t)(kT1Slots + kT2Slots + per - 1) / per;
-  TEST_ASSERT_EQUAL(35, chunks);  // 1050 records / 30
+  TEST_ASSERT_EQUAL((kT1Slots + kT2Slots + 29) / 30, chunks);
+  TEST_ASSERT_EQUAL(18, chunks);  // 533 records / 30
 }
 
-void test_sizes_24h_in_8400_bytes() {
-  TEST_ASSERT_EQUAL(120000, kBucketPeriodMs);
-  TEST_ASSERT_EQUAL(3600000UL, (uint32_t)kT1Slots * kPeriodMs);              // tier 1: 1 h
-  TEST_ASSERT_EQUAL(23UL * 3600000UL, (uint32_t)kT2Slots * kBucketPeriodMs);  // tier 2: 23 h
-  TEST_ASSERT_EQUAL(8400, (size_t)(kT1Slots + kT2Slots) * kRecordBytes);
+void test_sizes_24h_in_4264_bytes() {
+  TEST_ASSERT_EQUAL(240000, kBucketPeriodMs);
+  TEST_ASSERT_EQUAL(30UL * 60000UL, (uint32_t)kT1Slots * kPeriodMs);  // tier 1: 30 min
+  const uint32_t day = 24UL * 3600000UL, rest = day - (uint32_t)kT1Slots * kPeriodMs;
+  TEST_ASSERT_EQUAL((rest + kBucketPeriodMs - 1) / kBucketPeriodMs, kT2Slots);  // tier 2: the rest of 24 h
+  TEST_ASSERT_TRUE((uint32_t)kT2Slots * kBucketPeriodMs >= rest);
+  TEST_ASSERT_EQUAL(4264, (size_t)(kT1Slots + kT2Slots) * kRecordBytes);
 }
 
 void test_choose_sizes() {
@@ -375,7 +378,7 @@ void test_choose_sizes() {
   q.t1 = kT1Slots / 4;
   q.t2 = kT2Slots / 4;
   const size_t full = f.bytes(), half = h.bytes(), quarter = q.bytes();
-  TEST_ASSERT_EQUAL(8400, full);
+  TEST_ASSERT_EQUAL((kT1Slots + kT2Slots) * kRecordBytes, full);
   TEST_ASSERT_TRUE(half < full && quarter < half && quarter > 0);
   const size_t m = 24 * 1024;
   Sizes s = chooseSizes(100000, 60000, m);
@@ -581,7 +584,7 @@ int main() {
   RUN_TEST(test_read_after_aging_out);
   RUN_TEST(test_ble_header_and_chunks);
   RUN_TEST(test_full_download_chunk_count);
-  RUN_TEST(test_sizes_24h_in_8400_bytes);
+  RUN_TEST(test_sizes_24h_in_4264_bytes);
   RUN_TEST(test_choose_sizes);
   RUN_TEST(test_alloc_trigger_mqtt);
   RUN_TEST(test_alloc_trigger_wifi_only_and_no_wifi);

@@ -9,14 +9,22 @@
   var FIELDS = ['phase', 'powerW', 'fuelUsedMl', 'coolant', 'interior', 'outside', 'voltage', 'climateStatus', 'targetC'];
   var AVG = ['powerW', 'coolant', 'interior', 'outside', 'voltage'];
   var GAP_MS = 150000; // lines break when two samples are further apart than this
+  // Receiver samples carry the period of their tier (p, ms; 10 s or the bucket period, see fromReceiver). Between two
+  // samples the line breaks only beyond GAP_FACTOR times the larger p, so coarse buckets stay one line.
+  var GAP_FACTOR = 2.5;
   var DEFAULTS = { intervalMs: 5000, fullMs: 2 * 3600000, maxMs: 24 * 3600000, bucketMs: 60000, maxSamples: 17280 };
   var PHASE_HEATING = 2, PHASE_RUNON = 3;
 
   function num(v) { return typeof v === 'number' && isFinite(v) ? v : null; }
 
+  // Longest distance between two neighbouring samples that is still one line.
+  function gapLimit(a, b) { return Math.max(GAP_MS, GAP_FACTOR * Math.max(a.p || 0, b.p || 0)); }
+  function isGap(prev, cur) { return cur.t - prev.t > gapLimit(prev, cur); }
+
   // Sample: {t, g (1 = first sample after a connection gap), n (weight, >1 for downsampled), ...FIELDS}; null = unknown.
   function norm(s) {
     var o = { t: s.t, g: s.g ? 1 : 0, n: s.n > 0 ? s.n : 1, r: s.r ? 1 : 0 }; // r = 1: delivered by the receiver (BLE history)
+    if (s.p > 0) o.p = s.p; // sample period of a receiver sample (ms)
     for (var i = 0; i < FIELDS.length; i++) o[FIELDS[i]] = num(s[FIELDS[i]]);
     return o;
   }
@@ -42,7 +50,7 @@
   function merge(group) {
     if (group.length === 1) return group[0];
     var o = { g: 0, n: 0, r: 1 }, tw = 0, i, k;
-    group.forEach(function (s) { o.n += s.n; tw += s.t * s.n; if (s.g) o.g = 1; if (!s.r) o.r = 0; });
+    group.forEach(function (s) { o.n += s.n; tw += s.t * s.n; if (s.g) o.g = 1; if (!s.r) o.r = 0; if (s.p > (o.p || 0)) o.p = s.p; });
     o.t = Math.round(tw / o.n);
     for (i = 0; i < AVG.length; i++) {
       k = AVG[i];
@@ -76,16 +84,17 @@
     return out;
   }
 
-  function pack(s) { return [s.t].concat(FIELDS.map(function (f) { return s[f]; }), [s.g, s.n, s.r]); }
+  function pack(s) { return [s.t].concat(FIELDS.map(function (f) { return s[f]; }), [s.g, s.n, s.r, s.p || 0]); }
   function unpack(r) {
     if (!Array.isArray(r) || typeof r[0] !== 'number' || !isFinite(r[0])) return null;
-    var o = { t: r[0], g: r[FIELDS.length + 1], n: r[FIELDS.length + 2], r: r[FIELDS.length + 3] };
+    var o = { t: r[0], g: r[FIELDS.length + 1], n: r[FIELDS.length + 2], r: r[FIELDS.length + 3], p: r[FIELDS.length + 4] }; // p: missing in old rows
     for (var i = 0; i < FIELDS.length; i++) o[FIELDS[i]] = r[i + 1];
     return norm(o);
   }
 
   // Receiver history (see parser.js createHistoryReader) as samples. t = receive time of the header - age.
   // g = 1 on the first sample and after a stretch the receiver could not sample (inv = true on those).
+  // p = period of the sample's tier (periodT1Ms or periodT2Ms), used by the line-break rule (gapLimit).
   // Fields the receiver does not keep stay null.
   function fromReceiver(res) {
     var out = [], afterInvalid = false, first = true, n = res.records.length, n2 = res.n2;
@@ -94,7 +103,8 @@
                      : res.recvAt - (res.ageT1Ms + (n - 1 - i) * res.periodT1Ms);
       if (!r.valid) { afterInvalid = true; return; }
       var known = r.phase !== 0;
-      var s = norm({ t: Math.round(t), g: first || afterInvalid, n: r.weight, r: 1, phase: r.phase, powerW: known ? r.powerW : null,
+      var s = norm({ t: Math.round(t), g: first || afterInvalid, n: r.weight, r: 1, p: i < n2 ? res.periodT2Ms : res.periodT1Ms,
+        phase: r.phase, powerW: known ? r.powerW : null,
         fuelUsedMl: known ? r.fuelUsedMl : null, interior: r.interior, outside: r.outside });
       s.inv = afterInvalid;
       out.push(s); first = false; afterInvalid = false;
@@ -130,21 +140,22 @@
       // null: the history has no samples at all.
       lastGapStart: function () {
         for (var i = arr.length - 1; i >= 0; i--) {
-          if (arr[i].g || (i > 0 && arr[i].t - arr[i - 1].t > GAP_MS)) return i > 0 ? arr[i - 1].t : 0;
+          if (arr[i].g || (i > 0 && isGap(arr[i - 1], arr[i]))) return i > 0 ? arr[i - 1].t : 0;
         }
         return arr.length ? 0 : null;
       },
       remoteCount: function () { var c = 0; arr.forEach(function (s) { if (s.r) c++; }); return c; },
       // Inserts receiver samples (fromReceiver) only where there is no own coverage: before the first sample,
-      // inside a gap between two own samples (flagged g or further apart than GAP_MS) and after the last one if that
-      // is older than GAP_MS. Own samples always win. Returns the number inserted.
+      // inside a gap between two samples (flagged g or further apart than gapLimit) and after the last one if that
+      // is older than gapLimit. Own samples always win. Returns the number inserted.
       fill: function (remote, now) {
         var gaps = [], i, M = 1000, minT = now - o.maxMs;
         if (!arr.length) gaps.push([-Infinity, Infinity]);
         else {
           gaps.push([-Infinity, arr[0].t]);
-          for (i = 1; i < arr.length; i++) if (arr[i].g || arr[i].t - arr[i - 1].t > GAP_MS) gaps.push([arr[i - 1].t, arr[i].t]);
-          if (now - arr[arr.length - 1].t > GAP_MS) gaps.push([arr[arr.length - 1].t, Infinity]);
+          for (i = 1; i < arr.length; i++) if (arr[i].g || isGap(arr[i - 1], arr[i])) gaps.push([arr[i - 1].t, arr[i].t]);
+          var lastS = arr[arr.length - 1];
+          if (isGap(lastS, { t: now })) gaps.push([lastS.t, Infinity]);
         }
         var add = [];
         remote.slice().sort(function (a, b) { return a.t - b.t; }).forEach(function (s) {
@@ -155,8 +166,8 @@
         var all = arr.concat(add).sort(function (a, b) { return a.t - b.t; });
         for (i = 0; i < all.length; i++) {
           var cur = all[i], prev = i ? all[i - 1] : null;
-          if (cur.inv !== undefined) cur.g = (cur.inv || !prev || cur.t - prev.t > GAP_MS) ? 1 : 0;      // receiver sample
-          else if (cur.g && prev && prev.r && cur.t - prev.t <= GAP_MS) cur.g = 0;                      // own sample right after receiver data
+          if (cur.inv !== undefined) cur.g = (cur.inv || !prev || isGap(prev, cur)) ? 1 : 0;      // receiver sample
+          else if (cur.g && prev && prev.r && !isGap(prev, cur)) cur.g = 0;                      // own sample right after receiver data
         }
         all.forEach(function (s) { delete s.inv; });
         arr = all.filter(function (s, k) { return k === 0 || s.t !== all[k - 1].t; });
@@ -220,13 +231,12 @@
     return { runs: runs, total: total };
   }
 
-  // Intervals [t0, t1] where the heater was heating (for the shaded chart bands).
+  // Intervals [t0, t1] where the heater was heating (for the shaded chart bands). maxGap: fixed limit instead of gapLimit.
   function bands(samples, maxGap) {
-    maxGap = maxGap || GAP_MS;
     var out = [], cur = null, prev = null;
     samples.forEach(function (s) {
       var on = s.phase === PHASE_HEATING;
-      if (cur && (s.g || s.t - prev.t > maxGap)) { cur[1] = prev.t; out.push(cur); cur = null; }
+      if (cur && (s.g || (maxGap ? s.t - prev.t > maxGap : isGap(prev, s)))) { cur[1] = prev.t; out.push(cur); cur = null; }
       if (on && !cur) cur = [s.t, s.t];
       else if (!on && cur) { cur[1] = s.t; out.push(cur); cur = null; }
       prev = s;
@@ -294,7 +304,7 @@
   }
 
   return {
-    FIELDS: FIELDS, GAP_MS: GAP_MS, fromReceiver: fromReceiver, DEFAULTS: DEFAULTS, fromStatus: fromStatus, norm: norm, merge: merge, pack: pack, unpack: unpack,
+    FIELDS: FIELDS, GAP_MS: GAP_MS, GAP_FACTOR: GAP_FACTOR, gapLimit: gapLimit, fromReceiver: fromReceiver, DEFAULTS: DEFAULTS, fromStatus: fromStatus, norm: norm, merge: merge, pack: pack, unpack: unpack,
     create: create, createRecorder: createRecorder, fuelRuns: fuelRuns, bands: bands, toCsv: toCsv, openStore: openStore
   };
 }));

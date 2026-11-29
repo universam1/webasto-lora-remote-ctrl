@@ -8,6 +8,7 @@
 
   var NS = 'http://www.w3.org/2000/svg';
   var DEFAULT_GAP_MS = 150000;
+  var GAP_FACTOR = 2.5; // as history.js: points with a period p (receiver buckets, decimated points) allow 2.5 * p
   var TIME_STEPS_MIN = [1, 2, 5, 10, 15, 30, 60, 120, 180, 360, 720];
 
   // ---------- pure helpers ----------
@@ -48,13 +49,14 @@
     return lo === Infinity ? null : { min: lo, max: hi };
   }
 
-  // Split into continuous runs: null values, connection gaps (p.g) and long time gaps break the line.
+  // Split into continuous runs: null values, connection gaps (p.g) and long time gaps break the line. A time gap is
+  // more than gapMs, or more than GAP_FACTOR times the period p of either point when that is longer.
   function segments(data, gapMs) {
     gapMs = gapMs || DEFAULT_GAP_MS;
     var out = [], cur = null, prev = null;
     data.forEach(function (p) {
       if (p.v === null || p.v === undefined) { cur = null; prev = null; return; }
-      if (!cur || p.g || (prev && p.t - prev.t > gapMs)) { cur = []; out.push(cur); }
+      if (!cur || p.g || (prev && p.t - prev.t > Math.max(gapMs, GAP_FACTOR * Math.max(prev.p || 0, p.p || 0)))) { cur = []; out.push(cur); }
       cur.push(p); prev = p;
     });
     return out;
@@ -89,21 +91,25 @@
     return lo;
   }
 
-  // Display decimation for long ranges: mean per time bucket, nulls and gap markers preserved.
+  // Display decimation for long ranges: mean per time bucket, nulls and gap markers preserved. The period p of a
+  // point is the largest p of its members (receiver buckets); the bucket width itself is not added, so a real
+  // gap in the data still breaks the line.
   function bucketize(data, t0, t1, buckets) {
     var w = (t1 - t0) / buckets, out = [], cur = null;
+    function push() { out.push({ t: cur.ts / cur.n, v: cur.nv ? cur.vs / cur.nv : null, g: cur.g, p: cur.p }); }
     data.forEach(function (p) {
       if (p.t < t0 || p.t > t1) return;
       var k = Math.floor((p.t - t0) / w);
       if (p.g || !cur || cur.k !== k) {
-        if (cur) out.push({ t: cur.ts / cur.n, v: cur.n ? cur.vs / cur.nv : null, g: cur.g });
-        cur = { k: k, ts: 0, n: 0, vs: 0, nv: 0, g: p.g ? 1 : 0 };
+        if (cur) push();
+        cur = { k: k, ts: 0, n: 0, vs: 0, nv: 0, g: p.g ? 1 : 0, p: 0 };
       }
       cur.ts += p.t; cur.n++;
+      if (p.p > cur.p) cur.p = p.p;
       if (p.v !== null) { cur.vs += p.v; cur.nv++; }
     });
-    if (cur) out.push({ t: cur.ts / cur.n, v: cur.nv ? cur.vs / cur.nv : null, g: cur.g });
-    return out.map(function (p) { return { t: Math.round(p.t), v: p.v === null || isNaN(p.v) ? null : p.v, g: p.g }; });
+    if (cur) push();
+    return out.map(function (p) { var o = { t: Math.round(p.t), v: p.v === null || isNaN(p.v) ? null : p.v, g: p.g }; if (p.p) o.p = p.p; return o; });
   }
 
   // ---------- DOM ----------
