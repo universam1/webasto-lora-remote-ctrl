@@ -1,8 +1,11 @@
 # VW T5.2 Komfort-CAN: vehicle signals (climate control, trip log, overrun charging)
 
-Status 2026-11-25: research plus analysis of the existing captures. **Nothing was verified
-while driving yet.** The heater frames (0x3E5, 0x5D3, 0x3E3) are documented in
-`can-t5-webasto.md`.
+Status 2026-11-29: stationary test in the car with the engine running (capture
+`session_2026-11-29_baseline`, 28 markers, every value checked against a reference by the
+user). A short drive followed (capture `fahrt_2026-11-29`, overrun phases marked by the passenger
+with `tools/overrun_marker.py` in `fahrt_2026-11-29.overrun.jsonl`). **Speed is on the bus,
+an engine load or accelerator signal is not.** The heater frames (0x3E5, 0x5D3, 0x3E3) are
+documented in `can-t5-webasto.md`.
 
 ## Setup facts
 
@@ -16,9 +19,10 @@ while driving yet.** The heater frames (0x3E5, 0x5D3, 0x3E3) are documented in
   |---|---|
   | ignition on (`0x575` d0 = `87`), engine off | `baseline_radio_awake`, `roof_panel_actions*`, `tx_test_heat` |
   | ignition off, bus awake | `ign_off_sleep`, `heat_2min`, `vent_manual`, `bit7_tests`, `off_retry`, `panel_vent` |
+  | ignition on, engine idling, stationary (2026-11-29) | `session_2026-11-29_baseline` |
+  | driving up to about 35 km/h in gears 1–3, 4 marked overrun phases (2026-11-29) | `fahrt_2026-11-29` |
 
-  The engine never ran and the car never moved. Speed and RPM are constant 0 there, so they
-  cannot be found in these captures. IDs sent only with a running engine or while driving
+  Before 2026-11-29 the engine never ran and the car never moved. IDs sent only with a running engine or while driving
   are missing for the same reason. **The absence of 0x280, 0x1A0, 0x320 and 0x353 is
   therefore not evidence that the data is not on the bus.**
 - The PQ DBC (opendbc `vw_pq.dbc`) is for the Antrieb-CAN and Kombi messages. Almost none of
@@ -29,19 +33,29 @@ while driving yet.** The heater frames (0x3E5, 0x5D3, 0x3E3) are documented in
 
 | Signal | ID | Layout (byte 0 = d0) | Status | Evidence |
 |---|---|---|---|---|
-| Ignition (terminal 15) | 0x575 | d0 `87` on, `00` off | **confirmed** | 92 frames `87 20 00 00` vs 270 frames `00 20 00 00`. Also `0x470` d0 `C0` → `40`. |
-| Engine coolant temperature | 0x35B | d3 − 64 °C | **confirmed** | d3 = 73 → 9.0 °C equals the heater coolant (9.00 °C) at the cold start and follows it with a lag (15 °C vs 34 °C). Formula from the Macchina Touran notes. |
-| Board voltage | 0x571 | d0 × 0.05 + 5 V | **confirmed (user)** | 12.25–13.25 V in our captures, matches the user's readings. Dip of 0.2 V right after a heater start. The rise to 13.25 V in the evening came from the user connecting the board battery to support the starter battery. |
-| Outside temperature | 0x527 | d5 / 2 − 50 °C | plausible (user) | d5 = `75` gives 8.5 °C, falling to 8.0 °C in the evening. Source: OVMS e-Up. Not yet compared with a reference reading. Alternative from Audi: `0x351` d5/d6, value / 2 − 40. |
-| Odometer | 0x65D | km = ((d3 & 0x0F) << 16) \| (d2 << 8) \| d1 | **confirmed (user)** | Our d1..d3 = `7A 85 F4` gives **296 314 km**, the user confirmed this reading. The 16-bit variant from OVMS (50 554 km) is wrong for this car. |
-| Vehicle speed | 0x351 / 0x320 | (d2·256 + d1 − 1) / 190 km/h (0x351, Touran, Audi); e-Up uses 0x320 | not seen yet | Needs a drive. |
-| Engine speed | 0x353 | d1/d2 swapped, value / 4 = rpm (Audi) | not seen yet | Needs a running engine. |
-| Doors, bonnet, tailgate | 0x470 | d1 bits 1, 2, 4, 8, 0x10, 0x20 | not tested | d1 was always 0, because no door was opened. |
-| Lights, turn signals | 0x470 d0, d2, d3 | see notes of the analysis | not tested | `0x470` is `BSG_Kombi` in the DBC. |
-| Interior temperature | none found | – | **not on the bus (likely)** | `0x35B` was first suspected, but is the coolant. The Climatronic evaluates its sensor locally (diagnostic measuring block only). The e-Up formula for `0x3E3` does not apply (`0x3E3` d2 is 0 here). |
-| Fuel level | none found | – | not confirmed | Only found in Antrieb-CAN logs. |
+| Ignition, engine | 0x575 | d0 `01` key off (2026-11-29; `00` in older captures), `87` ignition on and engine stopped, `07` engine running, `05` briefly while stopping | **confirmed** | 2026-11-29: `87` → `01` at ignition off, `07` with the engine running, `07` → `05` → `01` when the engine was switched off. Also `0x470` d0 `C0` → `40`. |
+| Engine speed | 0x35B | d1..d2 u16 LE × 0.25 rpm | **confirmed (user)** | 1547 rpm on CAN against 1548 read by the user, 864 against 863. The crank shows as 0 → 121 → 389 → 1184 rpm overshoot → about 900 rpm idle. Not 0x353 as the Audi notes suggest; 0x353 never appeared. |
+| Engine coolant temperature | 0x35B | d3 × 0.75 − 48 °C | **confirmed** | After the night (engine and heater cold) d3 = 82 and 0x3E5 d5 = 82, so both use the same scale, the heater's known × 0.75 − 48 → 13.5 °C. While warming up with the heater running as auxiliary heater, the heater circuit runs ahead of the engine (61.5 °C vs 58.5 °C). The user called the value plausible against the gauge. The older `d3 − 64` matched only by chance (d3 = 73 vs heater 76 in one capture). |
+| Clutch pedal | 0x35B | d4 bit 3: 1 released, 0 pressed | **confirmed (user)** | Two presses, about 4 s each, in the dedicated test; also 0 while engaging reverse. |
+| Brake pedal | 0x35B, 0x400 | 0x35B d4 bits 0 and 1 (both 1 = pressed); 0x400 d4 bit 7 | **confirmed (user)** | Two presses in the dedicated test, plus while cranking, during the handbrake test and at reverse. 0x35B reacts 0.1–0.4 s before 0x400. The two bits are probably the brake light switch and the brake test switch. |
+| Board voltage (starter battery) | 0x571 | d0 × 0.05 + 5 V | **confirmed (user)** | Four multimeter readings at the starter battery poles on 2026-11-29: 12.1 V / CAN 12.2 V (ignition off), 12.4 / 12.25 (ignition on, CAN measures behind the wiring), 14.5 / 14.45 (idle), 12.6 / 12.55 (just after engine off). d1..d4 are `0F 00 08 04` with the ignition on and engine stopped and `00 00 00 00` otherwise; meaning unknown. |
+| Outside temperature | 0x527 | d5 / 2 − 50 °C | **confirmed (user)** | d5 = `6D` gives 4.5 °C, the cluster showed 4.5 °C. |
+| Odometer | 0x65D | km = ((d3 & 0x0F) << 16) \| (d2 << 8) \| d1 | **confirmed (user)** | `7A 85 F4` = 296 314 km (2026-11-22) and `CF 86 F4` = 296 655 km (2026-11-29), both equal to the cluster. The 16-bit variant from OVMS is wrong for this car. |
+| Fuel level | 0x621 | d3 = litres | likely (one point) | d3 = `21` = 33 l, the cluster showed 33 l. Needs a second reading at another level. |
+| Driver door | 0x470, 0x381 | 0x470 d1 bit 0; 0x381 d0 bit 0 | **confirmed (user)** | Open from 8.3 s to 12.9 s in the test. The other doors were not tested; the other d1 bits are the candidates. |
+| Low beam | 0x470, 0x400 | 0x470 d2 `00` → `50`, d3 `46` → `50`, d5 bits 0 and 3; 0x400 d4 bit 6 | **confirmed (user)** | One on/off cycle. Turn signals were not tested. |
+| Reverse gear | 0x470 | d0 bit 5 (`40` → `60`) | **confirmed (user)** | One cycle. |
+| Cabin blower on/off | 0x5E1, 0x3E1 | 0x5E1 d0 `80` off, `00` on; 0x3E1 d0 `20` off, `02` on | **confirmed (user)** | Blower steps 0 → 4 → 0, step by step with a marker each. |
+| Climatic heat request (hypothesis) | 0x3E1 | d4: `00` blower off, `3E` step 1, `FA` steps 2–4 | observed | Only three values for five steps, so this is not the blower step. It appeared together with the heater starting as an auxiliary heater (see `can-t5-webasto.md`), so it is probably the heat request to the heater. |
+| Vehicle speed | 0x359 | (d1..d2 u16 LE − 1) / 190 km/h; d2 = `FF` is invalid (seen for about 1 s after the start of the drive, `A8 AB FF …`) | **confirmed (user)** | 31–34 km/h on CAN in the first overrun phase, the user read about 30 km/h. Same formula as 0x351 in the Touran/Audi notes, but on ID 0x359; 0x351 and 0x320 never appeared. 0x359 is constant while stationary, which is why it was not noticed before. |
+| Gear (derived) | 0x35B / 0x359 | rpm / (km/h): about 138 in 1st, 72 in 2nd, 42.7 in 3rd | measured | Constant within ±2 % while the clutch is engaged. Gears 4 and 5 were not driven. |
+| Engine load, torque, accelerator, injection | none found | – | **not on the bus** | Bytes compared between the marked overrun phases and driving with the clutch engaged above 8 km/h: no byte separates them better than 51 % (the best ones are outside temperature, coolant, speed and counters). VW sends these in Motor_1 (0x280) on the Antrieb-CAN; the gateway forwards only RPM, coolant, clutch and brake (0x35B). |
+| Handbrake | none found | – | **not on the bus** | Released and pulled twice; no bit followed it. The warning lamp is probably wired directly. |
+| Temperature setpoint (Climatic) | none found | – | **not on the bus** | 18 → 22 → 18 °C in 0.5 °C steps; nothing followed it. |
+| Blower step | none found | – | **not on the bus** | Only on/off and the three 0x3E1 d4 values, see above. |
+| Interior temperature | none found | – | **not on the bus (likely)** | The Climatronic evaluates its sensor locally (diagnostic measuring block only). The e-Up formula for `0x3E3` does not apply (`0x3E3` d2 is 0 here). |
 | Overrun (coasting) | none | – | not on this bus | See "Overrun". |
-| Second battery (voltage, current) | none | – | not on the bus | DBC `BatMan_1` (0x578) has relay states only. |
+| Second battery (voltage, current) | none | – | **not on the bus** | 0x570, 0x578 and 0x392 never appeared, not even with the engine running and the relay closed. |
 
 Other IDs identified in our data:
 
@@ -51,15 +65,19 @@ Other IDs identified in our data:
 | 0x400, 0x40C, 0x427, 0x438, 0x43A | OSEK network management (ID = 0x400 + node number); this is the sleep/wake coordination |
 | 0x62C, 0x63B, 0x66F, 0x6D2, 0x6DA | cyclic index/identification tables, unchanged for hours |
 | 0x62B, 0x62D | byte 4 counts +1 per minute while the ignition is on |
+| 0x62C, 0x63B, 0x66C, 0x66F, 0x67D, 0x6C7, 0x6D2, 0x6DA | multi-frame payloads (first byte `80`/`C0`/`3x`), repeat the same 7–17 variants about every 10 s; they hide no control input from the tests above |
+| 0x3E1 d2, 0x58C d4 | flip between `14` and `15` (20/21); fast while the heater runs as auxiliary heater, otherwise every few seconds; meaning unknown |
 
 ## Design decisions that follow
 
 - **Interior temperature:** use our own sensor on the ESP32 (DS18B20, SHT3x or BME280),
   mounted away from the sun and the heater outlet.
 - **Charging decision:** measure the board battery voltage with the ESP32 ADC at the pole
-  (not at a distribution point). The CAN voltage has only 0.05 V resolution, from the same
-  source as the car.
-- **Overrun:** the engine messages (Motor_1 `0x280`: pedal, idle flag, driver torque) live on
+  (not at a distribution point). The CAN voltage has only 0.05 V resolution and comes from the
+  starter battery side only.
+- **Engine running:** 0x575 d0 = `07` or RPM from 0x35B, both without the Antrieb-CAN.
+- **Overrun:** RPM, clutch and brake are on the Komfort-CAN (0x35B), speed still needs the
+  drive. The accelerator pedal is not. The engine messages (Motor_1 `0x280`: pedal, idle flag, driver torque) live on
   the Antrieb-CAN (500 kbit/s). There is no fuel-cut flag in the DBC; coasting has to be
   derived (pedal 0 %, idle flag set, RPM above idle, speed above 0). If speed and RPM show up
   on the Komfort-CAN during the drive test, "speed > 0, RPM above idle and no accelerator
@@ -72,6 +90,18 @@ Other IDs identified in our data:
   Infotainment 15/16.
 
 ## Board battery charging in overrun (user's plan)
+
+Measured on 2026-11-29 (engine idling, see capture markers):
+- The board battery is **LiFePO4**. Rest voltage 13.2–13.3 V, the starter battery 12.1–12.6 V.
+- The separation relay clicks at engine start and closes. About **50 A** then flow into the
+  board battery (clamp meter), at 14.5 V on the starter battery and 13.5 V on the board
+  battery. 1 V at 50 A is about 20 mΩ between the batteries, roughly half of it in contacts,
+  fuse and lugs rather than the cable. The relay opens again at engine off.
+- Consequence: a LiFePO4 takes whatever the alternator delivers, also at idle. A DC-DC
+  charger (current limit) is more important than the overrun logic; without one the relay,
+  the contacts and the alternator carry 50 A continuously.
+- Still open: relay type and photo, control wire (D+ or 75X), fuse rating, voltage across the
+  relay contacts.
 
 Facts from the user (2026-11-25):
 - The T5.2 has **no BlueMotion and no start-stop**. The alternator does **not** raise its
@@ -113,17 +143,28 @@ Overrun (fuel cut-off) is the one state that decides everything.
 | Method | Signals | Status |
 |---|---|---|
 | A. Antrieb-CAN, passive (500 kbit/s) | Motor_1 `0x280`: pedal byte 5 (0.4 %), idle flag byte 0 bit 0, indicated torque byte 1, driver torque request byte 7, clutch switch byte 0 bit 3; RPM bytes 2–3 × 0.25. Motor_2 `0x288` bit 16: brake light switch | In the DBC. Not seen at the radio. Needs a tap on an airbag-relevant bus. |
-| B. Komfort-CAN, derived | speed (`0x351`/`0x320` candidates), RPM (`0x353` candidate), brake light in `0x470`? | IDs not found yet. Deceleration alone is **not** proof: uphill with the pedal pressed also slows the car. |
+| B. Komfort-CAN, derived | RPM, clutch, brake (0x35B), speed (0x359), all confirmed 2026-11-29 | **Too weak, tested.** No accelerator or load information. Deceleration alone is **not** proof: uphill with the pedal pressed also slows the car. |
 | C. OBD-II PIDs | fuel rate `0x5E`, engine load `0x04` | A T5 from 12/2013 gave almost no data through an ELM327. Active requests on the diagnostic CAN. |
 | D. Own sensor | pedal sensor tap, accelerometer | Hardware work on the engine wiring. |
 
 Proposed rule for B (hypothesis, to be validated, **not tested**):
-speed above 20 km/h, RPM above idle + 300, RPM/speed matching a gear ratio within 5 %
-(clutch engaged), deceleration below −0.3 m/s², and no accelerator information to the
+speed above 20 km/h, RPM above idle + 300, clutch released (0x35B d4 bit 3 = 1) and
+RPM/speed matching a gear ratio within 5 %, deceleration below −0.3 m/s², and no accelerator information to the
 contrary. A false positive only costs a little fuel and is no safety problem, because the
 factory behaviour is "always connected when the engine runs".
 
-Approach: take the Komfort-CAN drive test first. If it shows speed and RPM there, check how
+Result of rule B on `fahrt_2026-11-29` (clutch engaged, gear ratio matching, RPM above
+1000, speed falling faster than 1 km/h per s; samples within 0.5 s of a marker edge skipped):
+precision 0.92, but recall 0.19. The rule rarely fires wrongly but misses four out of five
+overrun samples, because in overrun the speed often stays level or rises (downhill: 31 → 34
+km/h in the first phase). Without a pedal or torque signal, level overrun cannot be told
+from light cruising. Only gears 1–3 up to 35 km/h were covered.
+
+**Decision basis:** reliable overrun detection needs the Antrieb-CAN (Motor_1 0x280: pedal,
+idle flag, torque) through a second listen-only sniffer, or another load source (OBD, pedal
+sensor). Rule B is only usable as a cheap approximation that catches downhill braking.
+
+Approach (before 2026-11-29): take the Komfort-CAN drive test first. If it shows speed and RPM there, check how
 well the rule B holds. If pedal or idle information is missing and rule B is too unreliable,
 tap the Antrieb-CAN with a **second** sniffer (ESP32 + SN65HVD230, listen-only). Record both
 buses in the same drive with a `mark_event` at the same moments. Pedal, idle flag and
@@ -135,23 +176,19 @@ Write down, for every step: time, outside temperature (cluster), odometer, fuel 
 voltage at the 12 V socket (multimeter), coolant gauge, interior temperature (thermometer at
 head height). Set a `mark_event` before every action.
 
-| # | Action | Look at |
-|---|---|---|
-| 1 | Ignition off → on → off, 30 s each | `0x575`, `0x470` d0; new or vanishing IDs |
-| 2 | Voltage: multimeter before ignition on, with ignition on, at engine start | `0x571` d0 against 0.05 · d0 + 5 |
-| 3 | Start the engine, idle for 2 min, then hold 2000 rpm | a 16-bit value of about 800–850 · 4 at idle (`0x353`); `0x571` up to 13.8–14.4 V (d0 176–188); `0x35B` d3 |
-| 4 | Doors one by one, 5 s each, then bonnet and tailgate | `0x470` d1 |
-| 5 | Lights, turn signals, hazard lights, reverse gear | `0x470` d0, d2, d3 |
-| 6 | Climatic: turn the temperature knob in 5 steps, then blower 0 to 4 | `0x3E1`, `0x5E1`, `0x58C` |
-| 7 | Drive at a steady 30, 50 and 80 km/h, with GPS speed as reference | a 16-bit value with (hi·256 + lo − 1) / 190, in `0x351`, `0x320` or any new ID |
-| 8 | Coast: lift off the accelerator in gear, then declutch, then brake | which bits flip exactly when the pedal is released |
-| 9 | Compare the odometer | `0x65D` d1..d3, 50554 or 296314 against the cluster |
+| # | Action | Look at | Done |
+|---|---|---|---|
+| 1–6 | Ignition, voltage, engine start, 2000 rpm, driver door, low beam, reverse, clutch, brake, setpoint, blower | see the signal table | 2026-11-29, stationary |
+| 4b | Other doors, bonnet, tailgate, turn signals, hazard lights | `0x470` d1, d0, d2, d3 | open |
+| 7 | Drive at a steady 30, 50 and 80 km/h, with GPS speed as reference | 0x359 | 30 km/h done 2026-11-29; 50/80 km/h and gears 4–5 open |
+| 8 | Overrun: in gear, clutch engaged, foot off the accelerator, the car drives the engine and the injection is cut. A passenger holds the space bar in `tools/overrun_marker.py` for exactly these phases; declutching, accelerating or standstill end them. Include braking in gear (still overrun) and declutched rolling (not overrun) as contrasts | which signals separate the held phases from the rest: RPM and speed (gear ratio), clutch bit, brake, `0x571` | 2026-11-29: 4 phases in gears 1–3, no load signal found (see "Detecting overrun") |
+| 9 | Fuel level at another level | `0x621` d3 against the cluster | open |
 
 To decide afterwards:
 
 | Result | Next step |
 |---|---|
-| Speed and RPM are on the Komfort-CAN | no second tap is needed |
+| Speed is on the Komfort-CAN (RPM is, since 2026-11-29) | no second tap is needed for the trip log; overrun still needs one (2026-11-29) |
 | Only speed is there | RPM from the Antrieb-CAN, or an alternative |
 | Neither | GPS for the trip log; Antrieb-CAN tap only if overrun charging is still wanted |
 
