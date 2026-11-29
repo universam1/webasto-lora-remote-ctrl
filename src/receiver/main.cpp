@@ -57,7 +57,7 @@ void setup() {
 #ifdef ENABLE_MQTT_CONTROL
   netTaskStart(c.cmdQueue, c.netEvents, c.snapshot);
 #endif
-  Serial.println("[setup] tasks started");
+  Serial.println("[setup] tasks started. Serial: txpower <2..20>|min|std|power");
 }
 
 void loop() {

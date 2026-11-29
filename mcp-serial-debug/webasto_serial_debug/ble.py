@@ -432,10 +432,10 @@ class BleTool:
                 await self._disconnect(client)
 
     async def command(self, query: str, op: str | int, target_c: int | None, duration_min: int | None,
-                      timeout_s: float) -> dict[str, Any]:
+                      timeout_s: float, dbm: int | None = None) -> dict[str, Any]:
         async with self.lock:
             cmd_id = next(self._cmd_ids)
-            payload = P.encode_command(op, cmd_id, target_c, duration_min)
+            payload = P.encode_command(op, cmd_id, target_c, duration_min, dbm)
             dev, addr, name = await self._resolve(query)
             await self._require_bond(addr)
             results: asyncio.Queue[bytes] = asyncio.Queue()

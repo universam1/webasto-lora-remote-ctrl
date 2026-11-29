@@ -16,7 +16,9 @@ RESULT_UUID = "7e5a0005-4b1d-4c5e-9a3f-2f6d0c1b8a10"
 
 STATUS_VERSION = 1
 INFO_VERSION = 1
-STATUS_LEN = 34
+STATUS_LEN = 34      # minimum accepted length (firmware before the TX power byte)
+STATUS_LEN_V2 = 35   # with the TX power byte (dBm) at index 34
+TX_DBM_MIN, TX_DBM_MAX, TX_DBM_DEFAULT = 2, 20, 10  # 10 dBm is the legal standard, above is for antenna tests
 
 INT16_MIN = -32768
 ODO_UNKNOWN = 0xFFFFFFFF
@@ -44,7 +46,7 @@ STAGE = {0: "queued", 1: "sent", 2: "acked", 3: "done", 4: "failed"}
 STAGE_DONE, STAGE_FAILED = 3, 4
 FINAL_STAGES = (STAGE_DONE, STAGE_FAILED)
 
-OP = {"heat": 1, "stop": 2, "climate_set": 3, "climate_off": 4, "query": 5}
+OP = {"heat": 1, "stop": 2, "climate_set": 3, "climate_off": 4, "query": 5, "tx_power": 6}
 OP_NAME = {v: k for k, v in OP.items()}
 
 
@@ -86,6 +88,7 @@ def decode_status(data: bytes) -> dict[str, Any]:
     (odo,) = struct.unpack_from("<I", b, 20)
     duration, remaining = struct.unpack_from("<HH", b, 25)
     rssi, snr = struct.unpack_from("<bb", b, 29)
+    tx_dbm = b[34] if len(b) >= STATUS_LEN_V2 and TX_DBM_MIN <= b[34] <= TX_DBM_MAX else None
     return {
         "version": b[0],
         "phase": phase_name(f & 0x07),
@@ -124,7 +127,8 @@ def decode_status(data: bytes) -> dict[str, Any]:
         "odometer_km": "--" if odo == ODO_UNKNOWN else odo,
         "link": {"rssi_dbm": rssi, "snr_db": snr, "age_s": b[31], "age_saturated": b[31] == 255},
         "last_cmd": {"id": b[32], "result": result_name(b[33])},
-        "raw": b[:STATUS_LEN].hex(" "),
+        "tx_dbm": tx_dbm,
+        "raw": b[:max(STATUS_LEN, min(len(b), STATUS_LEN_V2))].hex(" "),
     }
 
 
@@ -133,7 +137,7 @@ def encode_status(
     ignition_on=False, error_code=0, err_bits=0, climate_status=0, power_w=0, fuel_ml=0,
     fuel_rate=0, interior_dc=INT16_MIN, outside_dc=INT16_MIN, coolant_dc=INT16_MIN,
     engine_dc=INT16_MIN, voltage_mv=0, odometer_km=ODO_UNKNOWN, target_c=0, duration_min=0,
-    remaining_min=0, rssi=0, snr=0, link_age_s=0, last_cmd_id=0, last_cmd_result=0,
+    remaining_min=0, rssi=0, snr=0, link_age_s=0, last_cmd_id=0, last_cmd_result=0, tx_dbm=None,
 ) -> bytes:
     """Build a status payload (inverse of decode_status). Used by tests and fakes."""
     flags = (phase & 7) | (bus_awake << 3) | (climate_active << 4) | (interior_valid << 5) \
@@ -145,6 +149,8 @@ def encode_status(
         target_c, duration_min, remaining_min, rssi, snr, link_age_s, last_cmd_id, last_cmd_result,
     )
     assert len(out) == STATUS_LEN
+    if tx_dbm is not None:  # 35 byte status of the newer firmware
+        out += bytes([tx_dbm & 0xFF])
     return out
 
 
@@ -173,15 +179,16 @@ def parse_op(op: str | int) -> int:
         elif s in OP:
             code = OP[s]
         else:
-            raise ValueError(f"unknown op {op!r}; use one of {', '.join(OP)} or 1..5")
+            raise ValueError(f"unknown op {op!r}; use one of {', '.join(OP)} or 1..6")
     if code not in OP_NAME:
         raise ValueError(f"unknown op code {code}; valid: {OP_NAME}")
     return code
 
 
 def encode_command(op: str | int, cmd_id: int, target_c: int | None = None,
-                   duration_min: int | None = None) -> bytes:
-    """[op][cmdId][args]; climate_set needs target_c (u8) and duration_min (u16 LE)."""
+                   duration_min: int | None = None, dbm: int | None = None) -> bytes:
+    """[op][cmdId][args]; climate_set needs target_c (u8) and duration_min (u16 LE),
+    tx_power needs dbm 2..20 (10 is the standard, above is for antenna tests)."""
     code = parse_op(op)
     if not 0 <= cmd_id <= 255:
         raise ValueError("cmd_id must be 0..255")
@@ -192,6 +199,10 @@ def encode_command(op: str | int, cmd_id: int, target_c: int | None = None,
         if not 0 <= int(target_c) <= 255 or not 0 <= int(duration_min) <= 0xFFFF:
             raise ValueError("target_c must be 0..255, duration_min 0..65535")
         out += struct.pack("<BH", int(target_c), int(duration_min))
+    if code == OP["tx_power"]:
+        if isinstance(dbm, bool) or not isinstance(dbm, int) or not TX_DBM_MIN <= dbm <= TX_DBM_MAX:
+            raise ValueError(f"tx_power needs an integer dbm {TX_DBM_MIN}..{TX_DBM_MAX} (standard {TX_DBM_DEFAULT})")
+        out += bytes([dbm])
     return out
 
 

@@ -30,6 +30,7 @@ int main() {
   cases[0].d.voltage_mV = 12800;
   cases[0].d.odometer_km = 296314;
   cases[0].x.engineCoolant_dC = 90;
+  cases[0].x.txDbm = 2;
 
   // 2: heating at full load with climate control active
   cases[1].name = "heating_climate";
@@ -55,6 +56,7 @@ int main() {
   cases[1].x.engineCoolant_dC = 640;
   cases[1].x.lastCmdId = 7;
   cases[1].x.lastCmdResult = 1;
+  cases[1].x.txDbm = 10;
 
   // 3: everything unknown, error 3 (heater defective), assumed state, stale
   cases[2].name = "unknown_error";
@@ -66,6 +68,7 @@ int main() {
   cases[2].x.kl30Lost = true;
   cases[2].x.lastCmdId = 255;
   cases[2].x.lastCmdResult = 3;
+  cases[2].x.txDbm = 20;
 
   printf("{\n  \"bleStatusV1\": [\n");
   for (int i = 0; i < 3; i++) {
@@ -81,13 +84,13 @@ int main() {
            "\"fuelRate_mlph\": %u, \"interior_dC\": %d, \"outside_dC\": %d, \"coolant_dC\": %d, "
            "\"engineCoolant_dC\": %d, \"voltage_mV\": %u, \"odometer_km\": %u, \"targetC\": %u, "
            "\"durationMin\": %u, \"remainingMin\": %u, \"rssi\": %d, \"snr\": %d, \"linkAgeS\": %u, "
-           "\"lastCmdId\": %u, \"lastCmdResult\": %u}}%s\n",
+           "\"lastCmdId\": %u, \"lastCmdResult\": %u, \"txDbm\": %u}}%s\n",
            (unsigned)d.phase, d.busAwake ? "true" : "false", d.climateActive ? "true" : "false",
            d.interiorValid ? "true" : "false", d.transportHealthy ? "true" : "false", d.ignitionOn ? "true" : "false",
            d.errorCode, d.errorStored ? "true" : "false", x.kl30Lost ? "true" : "false", d.assumed ? "true" : "false",
            x.stale ? "true" : "false", (unsigned)d.climateStatus, d.powerW, d.fuelUsedMl, d.fuelRate_mlph,
            d.interior_dC, d.outside_dC, d.coolant_dC, x.engineCoolant_dC, d.voltage_mV, d.odometer_km, d.climateTargetC,
-           x.durationMin, x.remainingMin, d.rssi, d.snr, x.linkAgeS, x.lastCmdId, x.lastCmdResult, i < 2 ? "," : "");
+           x.durationMin, x.remainingMin, d.rssi, d.snr, x.linkAgeS, x.lastCmdId, x.lastCmdResult, x.txDbm, i < 2 ? "," : "");
   }
   printf("  ],\n  \"commands\": [\n");
   printf("    {\"name\": \"heat\", \"op\": 1, \"cmdId\": 1, \"hex\": \"0101\"},\n");

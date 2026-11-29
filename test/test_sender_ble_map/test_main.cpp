@@ -45,6 +45,38 @@ void test_command_rejects() {
   TEST_ASSERT_FALSE(wh::bleCommandToPayload(bad, 45, p));
 }
 
+void test_tx_power_not_a_lora_command() {
+  const uint8_t b[] = {6, 4, 20};
+  rt::Command c;
+  proto::CommandPayload p;
+  TEST_ASSERT_TRUE(decodeBleCommand(b, sizeof(b), c));
+  TEST_ASSERT_TRUE(c.type == rt::CmdType::TxPower);
+  TEST_ASSERT_FALSE(wh::bleCommandToPayload(c, 30, p));  // the sender handles it locally
+  TEST_ASSERT_TRUE(wh::bleCommandToPayload(cmd(rt::CmdType::Query), 30, p));  // others unchanged
+}
+
+void test_status_34_byte_tolerance() {
+  uint8_t out[ble::kStatusLen];
+  wh::buildSenderBleStatus(true, wh::DecodedStatus(), 0, 30000, 0, 0, 17, out);
+  wh::DecodedStatus d;
+  wh::BleExtra x;
+  TEST_ASSERT_TRUE(wh::unpackBleStatus(out, 34, d, x));  // old 34-byte layout: unknown
+  TEST_ASSERT_EQUAL_UINT8(0, x.txDbm);
+  TEST_ASSERT_TRUE(wh::unpackBleStatus(out, 35, d, x));
+  TEST_ASSERT_EQUAL_UINT8(17, x.txDbm);
+  TEST_ASSERT_FALSE(wh::unpackBleStatus(out, 33, d, x));
+  // round trip of valid values, invalid bytes read back as unknown (0)
+  const uint8_t vals[] = {2, 10, 20, 0, 1, 21, 255};
+  for (uint8_t v : vals) {
+    wh::BleExtra in;
+    in.txDbm = v;
+    wh::packBleStatus(wh::DecodedStatus(), in, out);
+    TEST_ASSERT_EQUAL_UINT8(v, out[34]);
+    TEST_ASSERT_TRUE(wh::unpackBleStatus(out, sizeof(out), d, x));
+    TEST_ASSERT_EQUAL_UINT8(wh::validTxDbm(v) ? v : 0, x.txDbm);
+  }
+}
+
 void test_decode_to_payload_chain() {
   const uint8_t b[] = {3, 7, 20, 120, 0};
   rt::Command c;
@@ -74,11 +106,12 @@ void test_result_mapping() {
 
 void test_status_none_received() {
   uint8_t out[ble::kStatusLen];
-  wh::buildSenderBleStatus(false, wh::DecodedStatus(), 0, 30000, 0, 0, out);
+  wh::buildSenderBleStatus(false, wh::DecodedStatus(), 0, 30000, 0, 0, 10, out);
   wh::DecodedStatus d;
   wh::BleExtra x;
   TEST_ASSERT_TRUE(wh::unpackBleStatus(out, sizeof(out), d, x));
   TEST_ASSERT_TRUE(x.stale);
+  TEST_ASSERT_EQUAL_UINT8(10, x.txDbm);
   TEST_ASSERT_EQUAL_UINT8(255, x.linkAgeS);
   TEST_ASSERT_TRUE(d.phase == wh::HeaterPhase::Unknown);
   TEST_ASSERT_EQUAL_INT16(wh::kUnknownDC, d.interior_dC);
@@ -104,7 +137,7 @@ void test_status_fresh_and_stale() {
   wh::DecodedStatus d;
   wh::BleExtra x;
 
-  wh::buildSenderBleStatus(true, s, 12500, 30000, 3, 1, out);
+  wh::buildSenderBleStatus(true, s, 12500, 30000, 3, 1, 2, out);
   TEST_ASSERT_TRUE(wh::unpackBleStatus(out, sizeof(out), d, x));
   TEST_ASSERT_FALSE(x.stale);
   TEST_ASSERT_EQUAL_UINT8(12, x.linkAgeS);
@@ -116,17 +149,20 @@ void test_status_fresh_and_stale() {
   TEST_ASSERT_EQUAL_UINT8(21, d.climateTargetC);
   TEST_ASSERT_EQUAL_UINT8(3, x.lastCmdId);
   TEST_ASSERT_EQUAL_UINT8(1, x.lastCmdResult);
+  TEST_ASSERT_EQUAL_UINT8(2, x.txDbm);
+  TEST_ASSERT_EQUAL_UINT(35, sizeof(out));
+  TEST_ASSERT_EQUAL_UINT8(2, out[ble::S_TX_DBM]);
 
-  wh::buildSenderBleStatus(true, s, 30000, 30000, 0, 0, out);  // exactly at the limit: still fresh
+  wh::buildSenderBleStatus(true, s, 30000, 30000, 0, 0, 0, out);  // exactly at the limit: still fresh
   wh::unpackBleStatus(out, sizeof(out), d, x);
   TEST_ASSERT_FALSE(x.stale);
-  wh::buildSenderBleStatus(true, s, 30001, 30000, 0, 0, out);
+  wh::buildSenderBleStatus(true, s, 30001, 30000, 0, 0, 0, out);
   wh::unpackBleStatus(out, sizeof(out), d, x);
   TEST_ASSERT_TRUE(x.stale);
   TEST_ASSERT_TRUE(d.phase == wh::HeaterPhase::Heating);  // values are kept
   TEST_ASSERT_EQUAL_UINT8(0x80, out[ble::S_ERR] & 0x80);
 
-  wh::buildSenderBleStatus(true, s, 4000000, 30000, 0, 0, out);  // saturates
+  wh::buildSenderBleStatus(true, s, 4000000, 30000, 0, 0, 0, out);  // saturates
   wh::unpackBleStatus(out, sizeof(out), d, x);
   TEST_ASSERT_EQUAL_UINT8(255, x.linkAgeS);
 }
@@ -136,6 +172,8 @@ int main() {
   RUN_TEST(test_command_mapping);
   RUN_TEST(test_command_rejects);
   RUN_TEST(test_decode_to_payload_chain);
+  RUN_TEST(test_tx_power_not_a_lora_command);
+  RUN_TEST(test_status_34_byte_tolerance);
   RUN_TEST(test_result_mapping);
   RUN_TEST(test_status_none_received);
   RUN_TEST(test_status_fresh_and_stale);

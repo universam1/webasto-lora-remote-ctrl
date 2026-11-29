@@ -2,6 +2,9 @@
 // The button is polled every 20 ms (debounce, long press); the display is refreshed every 100 ms
 // (50 ms while the menu is open).
 #include <Arduino.h>
+#include <string.h>
+#include <strings.h>
+#include <stdlib.h>
 
 #include "menu_handler.h"
 #include "oled_pages.h"
@@ -11,6 +14,7 @@
 #include "status_led.h"
 #include "task_stacks.h"
 #include "task_utils.h"
+#include "tx_power.h"
 
 #ifdef ENABLE_MQTT_CONTROL
 #include "net_task.h"
@@ -20,6 +24,10 @@ namespace rx {
 namespace {
 
 constexpr uint32_t kPollMs = 20;
+
+// Short feedback text on the last menu line (activated items without a result event).
+String g_toast;
+uint32_t g_toastUntilMs = 0;
 
 OledUi g_ui;
 OledPages g_pages;
@@ -73,7 +81,71 @@ void handleMenu(MenuItem item) {
     case MenuItem::QueryStatus: pushMenuCommand(rt::CmdType::Query); break;
     case MenuItem::BlePair: ctx().blePairRequest.store(true); break;
     case MenuItem::BleClear: ctx().bleClearRequest.store(true); break;
+    case MenuItem::TxPower: {
+      const int next = wh::nextMenuDbm(ctx().txDbm.load());
+      rt::Command c{};
+      c.src = rt::Source::Menu;
+      c.type = rt::CmdType::TxPower;
+      c.targetC = (uint8_t)next;
+      char buf[24];
+      wh::txDbmLabel(next, buf, sizeof(buf));
+      if (ctx().txPowerQueue.push(c)) {
+        g_toast = buf;
+      } else {
+        g_toast = "TX: beschaeftigt";
+      }
+      g_toastUntilMs = millis() + 3000;
+      break;
+    }
     default: break;
+  }
+}
+
+// Serial console: "txpower <2..20>|min|std|power". Non-blocking, one byte at a time into a small buffer.
+// Only a radio request: it goes into the same txPowerQueue as the menu, loraTask applies it.
+void handleSerialLine(char* line) {
+  char* cmd = strtok(line, " \t");
+  if (cmd == nullptr) return;
+  if (strcasecmp(cmd, "txpower") != 0) {
+    Serial.println("Commands: txpower <2..20>|min|std|power");
+    return;
+  }
+  const char* arg = strtok(nullptr, " \t");
+  long v = -1;
+  if (arg != nullptr) {
+    if (strcasecmp(arg, "min") == 0) v = wh::kTxDbmMin;
+    else if (strcasecmp(arg, "std") == 0) v = wh::kTxDbmDefault;
+    else if (strcasecmp(arg, "power") == 0) v = wh::kTxDbmMax;
+    else v = strtol(arg, nullptr, 10);
+  }
+  if (!wh::validTxDbm((int)v)) {
+    Serial.println("[ctrl] txpower: invalid value");
+    return;
+  }
+  rt::Command c{};
+  c.src = rt::Source::Menu;
+  c.type = rt::CmdType::TxPower;
+  c.targetC = (uint8_t)v;
+  if (!ctx().txPowerQueue.push(c)) Serial.println("[ctrl] txpower: busy");
+}
+
+void pollSerial() {
+  static char buf[48];
+  static uint8_t len = 0;
+  int guard = 64;  // never spend more than a few bytes per pass
+  while (guard-- > 0 && Serial.available() > 0) {
+    const int ch = Serial.read();
+    if (ch == '\r' || ch == '\n') {
+      if (len > 0) {
+        buf[len] = 0;
+        len = 0;
+        handleSerialLine(buf);
+      }
+    } else if (len < sizeof(buf) - 1) {
+      buf[len++] = (char)ch;
+    } else {
+      len = 0;  // overlong line: drop it
+    }
   }
 }
 
@@ -91,7 +163,13 @@ void drawMenu() {
     const int idx = startIdx + i;
     if (idx < totalItems) {
       const MenuItem item = g_menu.getItemAt(idx);
-      g_ui.setLine(1 + i, String(item == selected ? "> " : "  ") + menuItemToStr(item));
+      String label = menuItemToStr(item);
+      if (item == MenuItem::TxPower) {
+        char buf[24];
+        wh::txDbmLabel(ctx().txDbm.load(), buf, sizeof(buf));
+        label = buf;
+      }
+      g_ui.setLine(1 + i, String(item == selected ? "> " : "  ") + label);
     } else {
       g_ui.setLine(1 + i, "");
     }
@@ -100,6 +178,9 @@ void drawMenu() {
   if (progress > 0.0f) {
     g_ui.setLine(5, "Hold...");
     g_ui.drawProgressBar(55, 60, progress);
+  } else if (g_toastUntilMs != 0 && (int32_t)(g_toastUntilMs - millis()) > 0) {
+    g_ui.setLine(5, g_toast);
+    g_ui.drawProgressBar(0, 0, 0.0f);
   } else {
     g_ui.setLine(5, String("Page ") + String(page + 1) + "/" + String(totalPages));
     g_ui.drawProgressBar(0, 0, 0.0f);
@@ -164,7 +245,8 @@ void uiTaskFn(void*) {
   for (;;) {
     const uint32_t now = millis();
     // BLE items only while the BLE stack runs (the build flag alone is not enough: begin may fail).
-    g_menu.setVisibleMask(kMenuCommonMask | (c.bleOk.load() ? kMenuBleMask : 0));
+    g_menu.setVisibleMask(kMenuCommonMask | kMenuTxPowerMask | (c.bleOk.load() ? kMenuBleMask : 0));
+    pollSerial();
     g_menu.update();
     MenuItem activated;
     if (g_menu.isItemActivated(activated)) handleMenu(activated);
@@ -214,7 +296,7 @@ void startUiTask() {
   g_ui.render();
   g_pages.begin(g_ui.display());
   g_menu.begin(MENU_BUTTON_PIN);
-  g_menu.setVisibleMask(kMenuCommonMask);  // BLE items: see uiTaskFn; no range test on the receiver
+  g_menu.setVisibleMask(kMenuCommonMask | kMenuTxPowerMask);  // BLE items: see uiTaskFn; no range test on the receiver
   rt::TaskSpec spec = {"uiTask", uiTaskFn, rt::kStackUi, 1, 1, nullptr};
   rt::startTask(spec);
 }

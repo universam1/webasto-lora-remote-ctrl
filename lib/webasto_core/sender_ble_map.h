@@ -1,7 +1,7 @@
 #pragma once
 // Host-testable logic of the sender's BLE bridge (no Arduino, no NimBLE):
 //  * BLE command (rt::Command, already decoded by decodeBleCommand) -> LoRa proto::CommandPayload
-//  * last LoRa status (wh::DecodedStatus) + age -> BLE status characteristic (34 bytes)
+//  * last LoRa status (wh::DecodedStatus) + age -> BLE status characteristic (35 bytes)
 //  * job result mapping and result events for the BLE result characteristic
 //
 // BLE op            rt::CmdType    proto::CommandKind
@@ -10,6 +10,7 @@
 //  OP_CLIMATE_SET   ClimateSet     ClimateSet (targetC 10..24, minutes 10..480)
 //  OP_CLIMATE_OFF   ClimateOff     ClimateOff
 //  OP_QUERY (5)     Query          QueryStatus
+//  OP_TX_POWER (6)  TxPower        no LoRa command: the sender sets its own radio, rejected here
 // RunMinutes has no BLE op (serial "run <min>" only). Anything else: Unsupported.
 #include <stdint.h>
 
@@ -44,7 +45,7 @@ inline bool bleCommandToPayload(const rt::Command& c, uint16_t defaultRunMinutes
     case rt::CmdType::ClimateOff:
       p.kind = proto::CommandKind::ClimateOff;
       break;
-    default:
+    default:  // includes CmdType::TxPower: a local radio setting, never a LoRa command
       return false;
   }
   out = p;
@@ -77,14 +78,16 @@ inline rt::CmdEvent makeBleJobEvent(uint8_t cmdId, uint8_t stage, uint8_t result
 //  have == false (nothing received yet): all values unknown (sentinels), stale flag set, link age 255.
 //  ageMs > staleAfterMs: values kept, stale flag set. S_LINK_AGE_S saturates at 255.
 //  lastCmdId / lastCmdResult: the last BLE command of this sender and its final result.
+//  txDbm: the sender's own LoRa TX power in dBm (2..20).
 inline void buildSenderBleStatus(bool have, const DecodedStatus& last, uint32_t ageMs, uint32_t staleAfterMs,
-                                 uint8_t lastCmdId, uint8_t lastCmdResult, uint8_t out[ble::kStatusLen]) {
+                                 uint8_t lastCmdId, uint8_t lastCmdResult, uint8_t txDbm, uint8_t out[ble::kStatusLen]) {
   const DecodedStatus d = have ? last : DecodedStatus();
   BleExtra x;
   x.stale = !have || ageMs > staleAfterMs;
   x.linkAgeS = !have ? 255 : (uint8_t)(ageMs / 1000u > 255u ? 255u : ageMs / 1000u);
   x.lastCmdId = lastCmdId;
   x.lastCmdResult = lastCmdResult;
+  x.txDbm = txDbm;
   packBleStatus(d, x, out);
 }
 

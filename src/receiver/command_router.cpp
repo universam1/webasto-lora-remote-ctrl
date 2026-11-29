@@ -94,6 +94,9 @@ void CommandRouter::route(const rt::Command& c, uint32_t now) {
       persist_ = true;
       emit(r, (uint8_t)wh::CmdResult::Ok, 3);
       break;
+    case rt::CmdType::TxPower:  // handled by ctrlTask/loraTask before the router; never touches the heater
+      emit(r, (uint8_t)wh::CmdResult::Unsupported, 4);
+      break;
   }
 }
 

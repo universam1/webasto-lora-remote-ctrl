@@ -173,6 +173,22 @@ Both sender and receiver must match.
   half outside.
 - **Power:** `-D LORA_TX_POWER_DBM=10` (default in `platformio.ini`) is 9.7 mW ERP with a 2 dBi
   antenna. 20 dBm would be 61 to 97 mW ERP, about six to ten times the limit.
+- **Power levels at run time (antenna tests):** the menu item **TX-Leistung** on the sender and on
+  the receiver steps through three levels at the PA_BOOST pin, and the PWA offers the same under
+  Einstellungen, "Sendeleistung (LoRa) dieses Geräts":
+
+  | Level | Power | Note |
+  |---|---|---|
+  | Min | 2 dBm (1.6 mW) | lowest value the arduino-LoRa library allows at PA_BOOST |
+  | Standard | 10 dBm | the legal limit, the level after every reset |
+  | Power | 20 dBm (100 mW) | SX1276 +20 dBm mode, above the legal limit: antenna tests only |
+
+  Each device changes only its own power, nothing goes over the air; set both for a symmetric
+  test. The level is not stored, a reset gives Standard again. The sender also takes
+  `txpower min|std|power` on the serial console. The log prints
+  `[LORA] TX power N dBm (PaConfig=0x.. PaDac=0x..)`: expect `PaConfig 0x88, PaDac 0x84` at
+  10 dBm and `PaConfig 0x8F, PaDac 0x87` at 20 dBm. BLE: op `OP_TX_POWER = 6` (`[6][cmdId][level]`),
+  the status carries the current level at byte 34 (35 bytes; older 34-byte firmware still works).
 - **Profile:** `-D LORA_RANGE_MAX=1` selects SF12 / BW125 / CR4/5 for the maximum range
   experiment (about 2.5 dB more sensitivity than SF11). Airtime: command 1.16 s, status 1.65 s,
   ping 0.99 s, pong 1.16 s. A status every 15 s is about 11 % duty cycle, so the 10 % limit is

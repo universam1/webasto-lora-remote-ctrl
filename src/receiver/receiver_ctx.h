@@ -10,6 +10,8 @@
 #include "commands.h"
 #include "heater_types.h"
 #include "snapshot_buffer.h"
+#include "project_config.h"
+#include "tx_power.h"
 
 namespace rx {
 
@@ -19,6 +21,14 @@ struct Ctx {
   rt::CommandQueue<rt::CmdEvent, 8> bleEvents;     // ctrlTask -> bleTask
   rt::CommandQueue<rt::CmdEvent, 8> netEvents;     // ctrlTask -> netTask
   rt::SnapshotBuffer<wh::SystemSnapshot> snapshot;  // ctrlTask -> everybody
+  // LoRa TX power (never touches the heater): ctrlTask (BLE op) and uiTask (menu) -> loraTask, the only owner
+  // of the SX1276. The dBm value is in Command.targetC. loraTask answers BLE requests through txPowerDone, so the
+  // result takes the normal path (ctrlTask emit -> bleEvents).
+  rt::CommandQueue<rt::Command, 4> txPowerQueue;
+  rt::CommandQueue<rt::CmdEvent, 4> txPowerDone;   // loraTask -> ctrlTask
+  // Current TX power in dBm, written by loraTask only after the radio has applied it. Starts with
+  // LORA_TX_POWER_DBM (clamped), not stored in flash.
+  std::atomic<uint8_t> txDbm{(uint8_t)wh::dbmFromBuildFlag(LORA_TX_POWER_DBM)};
 
   // LoRa send window: written by loraTask on every valid sender packet, read by ctrlTask.
   std::atomic<uint32_t> lastSenderRequestMs{0};

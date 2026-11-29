@@ -90,6 +90,27 @@ void saveClimate(uint32_t now) {
   g_prefs.end();
 }
 
+rt::CmdEvent txPowerEvent(const rt::Command& cmd, wh::CmdResult result, uint8_t stage) {
+  rt::CmdEvent ev{};
+  ev.src = cmd.src;
+  ev.tag = cmd.tag;
+  ev.loraSeq = cmd.loraSeq;
+  ev.result = (uint8_t)result;
+  ev.stage = stage;
+  return ev;
+}
+
+void forwardTxPower(const rt::Command& cmd) {
+  Ctx& c = ctx();
+  if (!wh::validTxDbm(cmd.targetC)) {
+    g_sink.emit(txPowerEvent(cmd, wh::CmdResult::Unsupported, 4));
+  } else if (!c.txPowerQueue.push(cmd)) {
+    g_sink.emit(txPowerEvent(cmd, wh::CmdResult::Busy, 4));
+  } else {
+    g_sink.emit(txPowerEvent(cmd, wh::CmdResult::Pending, 0));  // queued, loraTask sends done
+  }
+}
+
 void controlTaskFn(void*) {
   Ctx& c = ctx();
   heater::IHeater& h = heater::instance();
@@ -111,8 +132,14 @@ void controlTaskFn(void*) {
     rt::Command cmd;
     while (c.cmdQueue.pop(cmd)) {
       c.lastCmdSource.store((uint8_t)cmd.src);
+      if (cmd.type == rt::CmdType::TxPower) {  // radio setting: loraTask applies it, the router never sees it
+        forwardTxPower(cmd);
+        continue;
+      }
       router.route(cmd, now);
     }
+    rt::CmdEvent txEv;  // results of the TX power requests from loraTask
+    while (c.txPowerDone.pop(txEv)) g_sink.emit(txEv);
     router.service(now);
 
     // 2. Results from the heater.

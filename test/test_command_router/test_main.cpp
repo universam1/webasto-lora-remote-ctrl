@@ -160,6 +160,16 @@ void test_climate_start_blocked_by_parked_stop() {
   TEST_ASSERT_EQUAL(0, (int)heat->got.size());
 }
 
+// TxPower is a radio setting: the router must not forward it to the heater or touch the climate session.
+void test_tx_power_never_reaches_heater() {
+  startClimate();
+  router->route(cmd(rt::CmdType::TxPower, rt::Source::Ble, 3), 1000);
+  TEST_ASSERT_EQUAL(0, (int)heat->got.size());
+  TEST_ASSERT_TRUE(climate->enabled());
+  TEST_ASSERT_FALSE(router->takePersist());
+  TEST_ASSERT_EQUAL(1, countEv(3, wh::CmdResult::Unsupported, 4));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_parked_stop_survives_timeout_and_ends_climate_on_accept);
@@ -170,5 +180,6 @@ int main(int, char**) {
   RUN_TEST(test_stop_replaces_parked_heat);
   RUN_TEST(test_newer_stop_replaces_parked_stop);
   RUN_TEST(test_climate_start_blocked_by_parked_stop);
+  RUN_TEST(test_tx_power_never_reaches_heater);
   return UNITY_END();
 }

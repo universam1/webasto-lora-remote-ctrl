@@ -20,8 +20,9 @@ constexpr uint8_t kInfoVersion = 1;
 enum Role : uint8_t { RoleReceiver = 0, RoleSender = 1 };
 enum Transport : uint8_t { TransportCan = 0, TransportWbus = 1, TransportNone = 2 };
 
-// Status (34 bytes, little endian). Sentinels: temperatures INT16_MIN, voltage 0, odometer 0xFFFFFFFF.
-constexpr uint8_t kStatusLen = 34;
+// Status (35 bytes, little endian; readers accept the 34-byte layout without S_TX_DBM). Sentinels: temperatures INT16_MIN, voltage 0, odometer 0xFFFFFFFF.
+constexpr uint8_t kStatusLen = 35;
+constexpr uint8_t kStatusLenMin = 34;  // first layout, without S_TX_DBM
 enum StatusOff : uint8_t {
   S_VER = 0,            // u8 = 1
   S_FLAGS = 1,          // b0-2 phase, b3 bus awake, b4 climate active, b5 interior valid, b6 transport healthy, b7 ignition on
@@ -44,6 +45,7 @@ enum StatusOff : uint8_t {
   S_LINK_AGE_S = 31,    // u8, age of the last LoRa status on the sender, 255 saturates; receiver 0
   S_LAST_CMD_ID = 32,   // u8
   S_LAST_CMD_RESULT = 33,  // wh::CmdResult
+  S_TX_DBM = 34,        // u8: current LoRa TX power of THIS device in dBm (2..20); other values = unknown
 };
 
 // Command (write): [op u8][cmdId u8][args...]
@@ -53,6 +55,7 @@ enum Op : uint8_t {
   OP_CLIMATE_SET = 3,  // [targetC u8][durationMin u16 LE], also enables the session
   OP_CLIMATE_OFF = 4,  // no args
   OP_QUERY = 5,        // no args
+  OP_TX_POWER = 6,     // [dbm u8 2..20] LoRa TX power of the device the PWA is connected to (local, not over the air)
   // 0x20.. reserved: trip logger, battery control
 };
 

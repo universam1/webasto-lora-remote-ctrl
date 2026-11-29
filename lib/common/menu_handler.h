@@ -21,6 +21,7 @@ enum class MenuItem
   BlePair,      // BLE koppeln (only while the BLE stack runs)
   BleClear,     // Bindungen loeschen (only while the BLE stack runs)
   RangeTest,    // Ping-Pong LoRa range test (sender only)
+  TxPower,      // LoRa TX power Min / Standard / Power, cycles on activation (both devices)
   Count         // Number of menu items (sentinel)
 };
 
@@ -33,6 +34,7 @@ constexpr uint16_t kMenuCommonMask = (1u << static_cast<uint8_t>(MenuItem::Start
 constexpr uint16_t kMenuBleMask = (1u << static_cast<uint8_t>(MenuItem::BlePair)) |
                                   (1u << static_cast<uint8_t>(MenuItem::BleClear));
 constexpr uint16_t kMenuRangeMask = 1u << static_cast<uint8_t>(MenuItem::RangeTest);
+constexpr uint16_t kMenuTxPowerMask = 1u << static_cast<uint8_t>(MenuItem::TxPower);
 
 class MenuHandler
 {
@@ -145,6 +147,8 @@ inline const char *menuItemToStr(MenuItem item)
     return "Bindungen loeschen";
   case MenuItem::RangeTest:
     return "Ping-Pong";
+  case MenuItem::TxPower:
+    return "TX-Leistung";
   default:
     return "-";
   }

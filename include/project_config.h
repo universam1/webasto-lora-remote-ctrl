@@ -131,9 +131,12 @@
 
 #ifndef LORA_TX_POWER_DBM
 // TX power in dBm at the PA_BOOST pin (the TTGO LoRa32 antenna is connected to PA_BOOST), 2..20.
+// This value is the TX power after every reset (clamped to 2..20 dBm). The menu of both devices, the
+// serial command "txpower <2..20>" and the PWA (BLE) change it at run time in the range 2..20 dBm; the
+// choice is not stored in flash.
 // Default 10 dBm: with a 0..2 dBi antenna that is 6.1..9.7 mW ERP, inside the legal limit of
-// 10 mW ERP (= 12.15 dBm EIRP) in the 433.05..434.79 MHz band. 20 dBm would be 61..97 mW ERP and is
-// only for the range test environments sender_20dbm / receiver_20dbm (platformio.ini).
+// 10 mW ERP (= 12.15 dBm EIRP) in the 433.05..434.79 MHz band. Above 10 dBm (up to 20 dBm = 61..97 mW ERP)
+// is over the legal standard and only for antenna tests.
 // The old profile LORA_RANGE_LONG still asks for the boost (LORA_TX_POWER_BOOST = 1): 20 dBm.
 #if LORA_TX_POWER_BOOST
 #define LORA_TX_POWER_DBM 20

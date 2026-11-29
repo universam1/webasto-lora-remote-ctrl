@@ -72,6 +72,28 @@ void test_malformed() {
   TEST_ASSERT_EQUAL_MEMORY(&before, &c, sizeof(c));  // untouched on failure
 }
 
+void test_tx_power() {
+  rt::Command c;
+  TEST_ASSERT_TRUE(dec({6, 9, 2}, c));
+  TEST_ASSERT_TRUE(c.type == rt::CmdType::TxPower);
+  TEST_ASSERT_TRUE(c.src == rt::Source::Ble);
+  TEST_ASSERT_EQUAL_UINT8(9, c.tag);
+  TEST_ASSERT_EQUAL_UINT8(2, c.targetC);
+  TEST_ASSERT_TRUE(dec({6, 9, 10}, c));
+  TEST_ASSERT_EQUAL_UINT8(10, c.targetC);
+  TEST_ASSERT_TRUE(dec({6, 9, 20}, c));
+  TEST_ASSERT_EQUAL_UINT8(20, c.targetC);
+  rt::Command before = c;
+  TEST_ASSERT_FALSE(dec({6, 9, 0}, c));      // below 2
+  TEST_ASSERT_FALSE(dec({6, 9, 1}, c));
+  TEST_ASSERT_FALSE(dec({6, 9, 21}, c));     // above 20
+  TEST_ASSERT_FALSE(dec({6, 9, 255}, c));
+  TEST_ASSERT_FALSE(dec({6, 9}, c));         // missing dBm
+  TEST_ASSERT_FALSE(dec({6, 9, 10, 0}, c));  // extra byte
+  TEST_ASSERT_FALSE(dec({6, 0, 10}, c));     // cmdId 0
+  TEST_ASSERT_EQUAL_MEMORY(&before, &c, sizeof(c));
+}
+
 void test_encode_result() {
   rt::CmdEvent ev{};
   ev.tag = 5;
@@ -94,6 +116,7 @@ void test_vectors() {
       {"0303147800", rt::CmdType::ClimateSet, 3, 20, 120},
       {"0404", rt::CmdType::ClimateOff, 4, 0, 0},
       {"0505", rt::CmdType::Query, 5, 0, 0},
+      {"06070a", rt::CmdType::TxPower, 7, 10, 0},
   };
   for (const V& x : v) {
     uint8_t b[8];
@@ -117,6 +140,7 @@ int main() {
   RUN_TEST(test_simple_ops);
   RUN_TEST(test_climate_set);
   RUN_TEST(test_malformed);
+  RUN_TEST(test_tx_power);
   RUN_TEST(test_encode_result);
   RUN_TEST(test_vectors);
   return UNITY_END();

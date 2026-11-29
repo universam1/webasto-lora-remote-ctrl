@@ -34,7 +34,7 @@ bool provideStatus(uint8_t out[ble::kStatusLen]) {
   if (!shared().snap.read(s)) return false;
   const uint32_t now = millis();
   wh::buildSenderBleStatus(s.rxMs != 0, s.status, s.rxMs ? now - s.rxMs : 0, g_staleAfterMs,
-                           s.lastCmdId, s.lastCmdResult, out);
+                           s.lastCmdId, s.lastCmdResult, s.txDbm, out);
   return true;
 }
 

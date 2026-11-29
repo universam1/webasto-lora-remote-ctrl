@@ -63,6 +63,7 @@ bool provideStatus(uint8_t out[ble::kStatusLen]) {
   x.lastCmdId = s.lastCmdId;
   x.lastCmdResult = (uint8_t)s.lastCmdResult;
   x.kl30Lost = h.kl30Lost;
+  x.txDbm = ctx().txDbm.load();
   wh::packBleStatus(d, x, out);
   return true;
 }
