@@ -12,6 +12,7 @@
 #include "receiver_ctx.h"
 #include "send_policy.h"
 #include "status_codec.h"
+#include "tx_auto.h"
 #include "tx_power.h"
 #include "task_stacks.h"
 #include "task_utils.h"
@@ -119,6 +120,10 @@ void loraTaskFn(void*) {
   rt::Command txReq{};
   bool txReqPending = false;
 
+  // Level the sender used for its last valid command (0 = unknown), for TX power Auto.
+  uint8_t senderDbm = 0;
+  int followLogged = -1;
+
   bool everSent = false;
   uint32_t lastTxMs = 0;
   wh::HeaterPhase sentPhase = wh::HeaterPhase::Unknown;
@@ -144,9 +149,17 @@ void loraTaskFn(void*) {
     // 0. TX power request (BLE via ctrlTask, or the menu). The radio must not be on air: retry next pass.
     if (!txReqPending && c.txPowerQueue.pop(txReq)) txReqPending = true;
     if (txReqPending) {
-      const bool ok = wh::validTxDbm(txReq.targetC);
-      if (!ok || g_lora.setTxPowerDbm(txReq.targetC)) {
-        if (ok) c.txDbm.store(txReq.targetC);
+      const bool isAuto = txReq.targetC == 0;  // Auto: the level follows the sender from the next status on
+      const bool ok = isAuto || wh::validTxDbm(txReq.targetC);
+      if (!ok || isAuto || g_lora.setTxPowerDbm(txReq.targetC)) {
+        if (isAuto) {
+          c.txAuto.store(true);
+          followLogged = -1;
+          Serial.println("[LORA] auto: TX follows the sender");
+        } else if (ok) {
+          c.txAuto.store(false);
+          c.txDbm.store(txReq.targetC);
+        }
         if (txReq.src == rt::Source::Ble) {
           rt::CmdEvent done{};
           done.src = txReq.src;
@@ -186,6 +199,7 @@ void loraTaskFn(void*) {
       c.loraSnr.store(s);
       c.lastSenderRequestMs.store(now);
       c.everRequested.store(true);
+      senderDbm = pkt.p.cmd.txDbm;
 
       Serial.printf("[lora] cmd kind=%d min=%u seq=%u rssi=%d snr=%.1f\n", (int)pkt.p.cmd.kind,
                     pkt.p.cmd.minutes, pkt.h.seq, r, s);
@@ -275,7 +289,23 @@ void loraTaskFn(void*) {
         st.p.status.lastRssiDbm = (int8_t)rssi;
         st.p.status.lastSnrDb = (int8_t)snr;
         st.crc = proto::calcCrc(st);
-        if (g_lora.send(st)) {  // returns at once; false while the radio is still on air
+        // TX power Auto: answer at the sender's level. setTxPowerDbm() fails while the radio is on air;
+        // then nothing is sent and the next pass (10 ms) tries again, never at a stale level.
+        bool levelOk = true;
+        if (c.txAuto.load()) {
+          const bool window = c.everRequested.load() &&
+                              (uint32_t)(now - c.lastSenderRequestMs.load()) < (uint32_t)LORA_SENDER_ACTIVE_MS;
+          const int want = wh::receiverFollowDbm(window, senderDbm, wh::dbmFromBuildFlag(LORA_TX_POWER_DBM));
+          if (want != g_lora.txPowerDbm()) {
+            levelOk = g_lora.setTxPowerDbm(want);
+            if (levelOk) {
+              c.txDbm.store((uint8_t)want);
+              if (want != followLogged) Serial.printf("[LORA] follow: sender %d dBm\n", want);
+              followLogged = want;
+            }
+          }
+        }
+        if (levelOk && g_lora.send(st)) {  // returns at once; false while the radio is still on air
           g_seq++;
           everSent = true;
           lastTxMs = now;

@@ -57,7 +57,7 @@ void test_tx_power_not_a_lora_command() {
 
 void test_status_34_byte_tolerance() {
   uint8_t out[ble::kStatusLen];
-  wh::buildSenderBleStatus(true, wh::DecodedStatus(), 0, 30000, 0, 0, 17, out);
+  wh::buildSenderBleStatus(true, wh::DecodedStatus(), 0, 30000, 0, 0, 17, false, out);
   wh::DecodedStatus d;
   wh::BleExtra x;
   TEST_ASSERT_TRUE(wh::unpackBleStatus(out, 34, d, x));  // old 34-byte layout: unknown
@@ -82,7 +82,7 @@ void test_status_vehicle_block() {
   wh::DecodedStatus d;
   wh::BleExtra x;
   // sender: no vehicle data over LoRa -> everything unknown, not 0
-  wh::buildSenderBleStatus(true, wh::DecodedStatus(), 0, 30000, 0, 0, 17, out);
+  wh::buildSenderBleStatus(true, wh::DecodedStatus(), 0, 30000, 0, 0, 17, false, out);
   TEST_ASSERT_TRUE(wh::unpackBleStatus(out, sizeof(out), d, x));
   TEST_ASSERT_EQUAL_UINT16(ble::kRpmUnknown, x.rpm);
   TEST_ASSERT_EQUAL_UINT16(ble::kSpeedUnknown, x.speed_dKmh);
@@ -131,7 +131,7 @@ void test_status_body_block() {
   TEST_ASSERT_EQUAL_HEX8(0x40, p.errClimate & 0x40);
   const wh::DecodedStatus lora = wh::unpackLoraStatus(p);
   TEST_ASSERT_TRUE(lora.auxHeater);
-  wh::buildSenderBleStatus(true, lora, 0, 30000, 0, 0, 10, out);
+  wh::buildSenderBleStatus(true, lora, 0, 30000, 0, 0, 10, false, out);
   TEST_ASSERT_EQUAL_HEX8(0x10, out[ble::S_BODY]);
   TEST_ASSERT_EQUAL_HEX8(0xFF, out[ble::S_GEAR]);
   TEST_ASSERT_TRUE(wh::unpackBleStatus(out, sizeof(out), d, x));
@@ -199,9 +199,30 @@ void test_result_mapping() {
   TEST_ASSERT_EQUAL_UINT8(5, out[2]);
 }
 
+// TX power Auto travels in S_BODY b7 (body block); the level stays in S_TX_DBM. Other body bits are untouched.
+void test_status_tx_auto_bit() {
+  uint8_t out[ble::kStatusLen];
+  wh::buildSenderBleStatus(true, wh::DecodedStatus(), 0, 30000, 0, 0, 15, true, out);
+  TEST_ASSERT_EQUAL_UINT8(0x80, out[ble::S_BODY]);
+  TEST_ASSERT_EQUAL_UINT8(15, out[ble::S_TX_DBM]);
+  wh::DecodedStatus d;
+  wh::BleExtra x;
+  TEST_ASSERT_TRUE(wh::unpackBleStatus(out, sizeof(out), d, x));
+  TEST_ASSERT_TRUE(x.txAuto);
+  TEST_ASSERT_EQUAL_UINT8(15, x.txDbm);
+  TEST_ASSERT_FALSE(x.bodyKnown);  // b7 does not imply the other body flags
+  wh::buildSenderBleStatus(true, wh::DecodedStatus(), 0, 30000, 0, 0, 15, false, out);
+  TEST_ASSERT_EQUAL_UINT8(0, out[ble::S_BODY]);
+  TEST_ASSERT_TRUE(wh::unpackBleStatus(out, sizeof(out), d, x));
+  TEST_ASSERT_FALSE(x.txAuto);
+  // shorter (41-byte) status of older firmware: no body block, Auto unknown = off
+  TEST_ASSERT_TRUE(wh::unpackBleStatus(out, ble::kStatusLenVehicle, d, x));
+  TEST_ASSERT_FALSE(x.txAuto);
+}
+
 void test_status_none_received() {
   uint8_t out[ble::kStatusLen];
-  wh::buildSenderBleStatus(false, wh::DecodedStatus(), 0, 30000, 0, 0, 10, out);
+  wh::buildSenderBleStatus(false, wh::DecodedStatus(), 0, 30000, 0, 0, 10, false, out);
   wh::DecodedStatus d;
   wh::BleExtra x;
   TEST_ASSERT_TRUE(wh::unpackBleStatus(out, sizeof(out), d, x));
@@ -232,7 +253,7 @@ void test_status_fresh_and_stale() {
   wh::DecodedStatus d;
   wh::BleExtra x;
 
-  wh::buildSenderBleStatus(true, s, 12500, 30000, 3, 1, 2, out);
+  wh::buildSenderBleStatus(true, s, 12500, 30000, 3, 1, 2, false, out);
   TEST_ASSERT_TRUE(wh::unpackBleStatus(out, sizeof(out), d, x));
   TEST_ASSERT_FALSE(x.stale);
   TEST_ASSERT_EQUAL_UINT8(12, x.linkAgeS);
@@ -248,16 +269,16 @@ void test_status_fresh_and_stale() {
   TEST_ASSERT_EQUAL_UINT(43, sizeof(out));
   TEST_ASSERT_EQUAL_UINT8(2, out[ble::S_TX_DBM]);
 
-  wh::buildSenderBleStatus(true, s, 30000, 30000, 0, 0, 0, out);  // exactly at the limit: still fresh
+  wh::buildSenderBleStatus(true, s, 30000, 30000, 0, 0, 0, false, out);  // exactly at the limit: still fresh
   wh::unpackBleStatus(out, sizeof(out), d, x);
   TEST_ASSERT_FALSE(x.stale);
-  wh::buildSenderBleStatus(true, s, 30001, 30000, 0, 0, 0, out);
+  wh::buildSenderBleStatus(true, s, 30001, 30000, 0, 0, 0, false, out);
   wh::unpackBleStatus(out, sizeof(out), d, x);
   TEST_ASSERT_TRUE(x.stale);
   TEST_ASSERT_TRUE(d.phase == wh::HeaterPhase::Heating);  // values are kept
   TEST_ASSERT_EQUAL_UINT8(0x80, out[ble::S_ERR] & 0x80);
 
-  wh::buildSenderBleStatus(true, s, 4000000, 30000, 0, 0, 0, out);  // saturates
+  wh::buildSenderBleStatus(true, s, 4000000, 30000, 0, 0, 0, false, out);  // saturates
   wh::unpackBleStatus(out, sizeof(out), d, x);
   TEST_ASSERT_EQUAL_UINT8(255, x.linkAgeS);
 }
@@ -268,6 +289,7 @@ int main() {
   RUN_TEST(test_command_rejects);
   RUN_TEST(test_decode_to_payload_chain);
   RUN_TEST(test_tx_power_not_a_lora_command);
+  RUN_TEST(test_status_tx_auto_bit);
   RUN_TEST(test_status_34_byte_tolerance);
   RUN_TEST(test_status_vehicle_block);
   RUN_TEST(test_status_body_block);

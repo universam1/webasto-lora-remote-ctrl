@@ -81,13 +81,13 @@ void handleMenu(MenuItem item) {
     case MenuItem::QueryStatus: pushMenuCommand(rt::CmdType::Query); break;
     case MenuItem::BleClear: ctx().bleClearRequest.store(true); break;
     case MenuItem::TxPower: {
-      const int next = wh::nextMenuDbm(ctx().txDbm.load());
+      const int next = wh::nextMenuSetting(ctx().txAuto.load() ? 0 : ctx().txDbm.load());  // 0 = Auto
       rt::Command c{};
       c.src = rt::Source::Menu;
       c.type = rt::CmdType::TxPower;
       c.targetC = (uint8_t)next;
       char buf[24];
-      wh::txDbmLabel(next, buf, sizeof(buf));
+      wh::txSettingLabel(next == 0, next == 0 ? ctx().txDbm.load() : next, buf, sizeof(buf));
       if (ctx().txPowerQueue.push(c)) {
         g_toast = buf;
       } else {
@@ -100,13 +100,13 @@ void handleMenu(MenuItem item) {
   }
 }
 
-// Serial console: "txpower <2..20>|min|std|power". Non-blocking, one byte at a time into a small buffer.
+// Serial console: "txpower <2..20>|min|std|power|auto". Non-blocking, one byte at a time into a small buffer.
 // Only a radio request: it goes into the same txPowerQueue as the menu, loraTask applies it.
 void handleSerialLine(char* line) {
   char* cmd = strtok(line, " \t");
   if (cmd == nullptr) return;
   if (strcasecmp(cmd, "txpower") != 0) {
-    Serial.println("Commands: txpower <2..20>|min|std|power");
+    Serial.println("Commands: txpower <2..20>|min|std|power|auto");
     return;
   }
   const char* arg = strtok(nullptr, " \t");
@@ -115,9 +115,10 @@ void handleSerialLine(char* line) {
     if (strcasecmp(arg, "min") == 0) v = wh::kTxDbmMin;
     else if (strcasecmp(arg, "std") == 0) v = wh::kTxDbmDefault;
     else if (strcasecmp(arg, "power") == 0) v = wh::kTxDbmMax;
+    else if (strcasecmp(arg, "auto") == 0) v = 0;  // follow the sender
     else v = strtol(arg, nullptr, 10);
   }
-  if (!wh::validTxDbm((int)v)) {
+  if (v != 0 && !wh::validTxDbm((int)v)) {
     Serial.println("[ctrl] txpower: invalid value");
     return;
   }
@@ -165,7 +166,7 @@ void drawMenu() {
       String label = menuItemToStr(item);
       if (item == MenuItem::TxPower) {
         char buf[24];
-        wh::txDbmLabel(ctx().txDbm.load(), buf, sizeof(buf));
+        wh::txSettingLabel(ctx().txAuto.load(), ctx().txDbm.load(), buf, sizeof(buf));
         label = buf;
       }
       g_ui.setLine(1 + i, String(item == selected ? "> " : "  ") + label);
