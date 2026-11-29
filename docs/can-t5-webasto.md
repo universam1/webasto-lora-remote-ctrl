@@ -203,7 +203,17 @@ the `80` state, ignition off, engine warm; **roof unit 6E not recoded**, no VCDS
 | B, `radio_impulse("on", vent_bits=true)` | wake `5D3 80 00`, then 5× `3E5 89 01 00 40 00 76 00 01` | No effect: panel stayed `80` for 5 s, heater stayed off. |
 | C, `set_heater_mode("vent", radio_emulation=true)` | 10× `5D3 84 00`; after the heater confirmed ventilation (567 ms), 5× `3E5 89 09 00 40 00 75 00 01` between the heater's own frames | Not adopted, same as A. This was the "next test" planned above; it fails without the FERNBED coding. |
 | D, panel menu mode set to "Lüften" by the user, then `set_heater_mode("heat")` | `5D3 82 00` | Adopted after 3 frames, but the heater **heats** (dosing pump on, byte 6 `01`). `82` means heat regardless of the panel's selected mode. Switched off with `80` (adopted after 2 frames). |
-| E, heat first, then vent while running | `82 00` (adopted after 5 frames, 2.4 s), 3 s later 10× `84 00` | The panel **switched itself off**: it sent `80` 0.8 s after our first `84`, then overrode every further `84` with `80` as in A. While running, the panel treats `84` as a command but answers with off, not with ventilate. |
+| E, heat first, then vent while running | `82 00` (adopted after 5 frames, 2.4 s), 3 s later 10× `84 00` | The panel **switched itself off**: it sent `80` 0.8 s after our first `84`, then overrode every further `84` with `80` as in A. Before that, the heater had answered our `84` with ventilation, i.e. control LED off (`09`); see the next paragraph for why the panel probably followed the LED, not our `84`. |
+
+**Every roof-unit change of 0x5D3 in all captures** (read from the CSVs, `Dir` column; old
+captures did not log our Tx frames, so some show as "panel itself"): each adoption of our `82`
+happened while the heater reported the control LED (0x3E5 byte 1 b1, `0B`) in between, and
+each adoption of `80`, including the switch-off in E after our `84`, happened while the
+heater reported LED off (`08`, `09`). This supports the LED hypothesis above: the panel does
+not take a mode from 0x5D3 at all, it follows the heater's control LED (LED on → `82`, LED off
+→ `80`). Ventilation never sets the LED, so from the panel's view a ventilating heater is
+"off", and it pulls the heater back. A spoofed 0x3E5 with the LED bit set during our `84`
+would therefore most likely make the panel go to `82` (heat), not `84`; not tested.
 
 Conclusion: without recoding, ventilate cannot be started over CAN. The heater obeys 0x5D3
 immediately, but the roof unit is the master and rejects or turns off any external `84`. The
