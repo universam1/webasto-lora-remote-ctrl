@@ -126,11 +126,13 @@ void startBleTask() {
     Serial.println("[setup] BLE begin failed");
     return;  // bleOk stays false: the menu hides the BLE items
   }
+  rt::logHeap("BLE init + advertising");
   g_ble.setStatusProvider(provideStatus);
   g_ble.setHistorySource(historySource());
   ctx().bleOk.store(true);
   rt::TaskSpec spec = {"bleTask", bleTaskFn, rt::kStackBle, 2, 0, nullptr};
   rt::startTask(spec);
+  rt::logHeap("bleTask");
 }
 
 }  // namespace rx

@@ -117,6 +117,7 @@ private:
   uint32_t backoffMs_;
   bool discoveryPublished_;
   uint32_t discoveryRetryMs_;
+  size_t maxDiscoveryBytes_ = 0;  // largest discovery message so far (logged, sizes kBufferSize)
   bool rememberedPending_;
   uint32_t epoch_;
   uint8_t tagCounter_;

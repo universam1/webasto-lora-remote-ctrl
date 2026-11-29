@@ -22,6 +22,7 @@
 #include "history_store.h"
 #include "project_config.h"
 #include "receiver_ctx.h"
+#include "task_utils.h"
 
 #ifdef ENABLE_MQTT_CONTROL
 #include "net_task.h"
@@ -43,20 +44,26 @@ void setup() {
   Serial.println("  WEBASTO LORA RECEIVER (Phase D)");
   Serial.printf("  heater transport: %s\n", heater::instance().transport());
   Serial.println("==================================");
+  rt::logHeap("boot (heater/CAN started)");
 
   rx::Ctx& c = rx::ctx();
   if (!c.cmdQueue.valid() || !c.loraEvents.valid() || !c.bleEvents.valid() || !c.netEvents.valid()) {
     Serial.println("[setup] queue creation failed");
   }
 
+  rt::logHeap("queues");
   rx::startUiTask();       // OLED, LED, button
+  rt::logHeap("uiTask");
   rx::startLoraTask();     // radio + task (continues without the task if the radio is missing)
+  rt::logHeap("LoRa + loraTask");
   rx::startControlTask();  // snapshot producer: start before the readers matter
+  rt::logHeap("ctrlTask");
 #if defined(ENABLE_BLE) && ENABLE_BLE
-  rx::startBleTask();
+  rx::startBleTask();      // logs its own stages (init, advertising)
 #endif
 #ifdef ENABLE_MQTT_CONTROL
   netTaskStart(c.cmdQueue, c.netEvents, c.snapshot);
+  rt::logHeap("netTask (WiFi/MQTT objects)");
 #endif
   rx::historyBegin();  // mutex only; the buffers are allocated by ctrlTask after the first WiFi connect
   Serial.println("[setup] tasks started. Serial: txpower <2..20>|min|std|power|auto");

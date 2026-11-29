@@ -23,6 +23,9 @@ TaskHandle_t startTask(const TaskSpec& spec);
 // Logs uxTaskGetStackHighWaterMark of every task started via startTask().
 void logStackWatermarks();
 
+// Logs "[heap] <stage>: free=<8-bit heap> min=<minimum free since boot> largest=<largest block>" (boot breakdown).
+void logHeap(const char* stage);
+
 // Drift-free periodic loop helper. Use from inside one task only.
 class LoopTimer {
  public:
