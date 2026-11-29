@@ -84,7 +84,11 @@ void test_tx_power() {
   TEST_ASSERT_TRUE(dec({6, 9, 20}, c));
   TEST_ASSERT_EQUAL_UINT8(20, c.targetC);
   rt::Command before = c;
-  TEST_ASSERT_FALSE(dec({6, 9, 0}, c));      // below 2
+  TEST_ASSERT_TRUE(dec({6, 9, 0}, c));       // 0 = Auto
+  TEST_ASSERT_TRUE(c.type == rt::CmdType::TxPower);
+  TEST_ASSERT_EQUAL_UINT8(0, c.targetC);
+  before = c;
+  TEST_ASSERT_FALSE(dec({6, 9, 3, 0}, c));   // length still checked
   TEST_ASSERT_FALSE(dec({6, 9, 1}, c));
   TEST_ASSERT_FALSE(dec({6, 9, 21}, c));     // above 20
   TEST_ASSERT_FALSE(dec({6, 9, 255}, c));
@@ -117,6 +121,7 @@ void test_vectors() {
       {"0404", rt::CmdType::ClimateOff, 4, 0, 0},
       {"0505", rt::CmdType::Query, 5, 0, 0},
       {"06070a", rt::CmdType::TxPower, 7, 10, 0},
+      {"060800", rt::CmdType::TxPower, 8, 0, 0},
   };
   for (const V& x : v) {
     uint8_t b[8];

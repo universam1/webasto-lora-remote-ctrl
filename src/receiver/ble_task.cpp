@@ -63,6 +63,7 @@ bool provideStatus(uint8_t out[ble::kStatusLen]) {
   x.lastCmdResult = (uint8_t)s.lastCmdResult;
   x.kl30Lost = h.kl30Lost;
   x.txDbm = ctx().txDbm.load();
+  x.txAuto = ctx().txAuto.load();
   // Fast signals stop when the bus sleeps: only report them while fresh.
   const uint32_t now = millis();
   if (h.engineRpm.fresh(now, wh::kDriveMaxAgeMs)) x.rpm = h.engineRpm.v;

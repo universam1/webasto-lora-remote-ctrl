@@ -59,7 +59,8 @@ enum StatusOff : uint8_t {
                         // b4 engine running known, b5 pedals known
   S_BODY = 41,          // b0 driver door open, b1 low beam on, b2 reverse gear, b3 cabin blower on,
                         // b4 auxiliary heater (Zuheizer) run, b5 door / low beam / reverse known (0x470),
-                        // b6 blower known (0x5E1 with ignition on); b4 also on the sender (from LoRa)
+                        // b6 blower known (0x5E1 with ignition on); b4 also on the sender (from LoRa),
+                        // b7 TX power Auto is on (S_TX_DBM is then the current level), both devices
   S_GEAR = 42,          // u8 derived gear: 0 none (standing, clutch pressed, no match), 1..3, 4 higher (4th/5th),
                         // 0xFF unknown
 };
@@ -75,7 +76,7 @@ enum Op : uint8_t {
   OP_CLIMATE_SET = 3,  // [targetC u8][durationMin u16 LE], also enables the session
   OP_CLIMATE_OFF = 4,  // no args
   OP_QUERY = 5,        // no args
-  OP_TX_POWER = 6,     // [dbm u8 2..20] LoRa TX power of the device the PWA is connected to (local, not over the air)
+  OP_TX_POWER = 6,     // [dbm u8 2..20, 0 = Auto] LoRa TX power of the device the PWA is connected to (local, not over the air)
   // 0x20.. reserved: trip logger, battery control
 };
 
