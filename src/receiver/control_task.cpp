@@ -103,7 +103,7 @@ rt::CmdEvent txPowerEvent(const rt::Command& cmd, wh::CmdResult result, uint8_t 
 
 void forwardTxPower(const rt::Command& cmd) {
   Ctx& c = ctx();
-  if (!wh::validTxDbm(cmd.targetC)) {
+  if (cmd.targetC != 0 && !wh::validTxDbm(cmd.targetC)) {  // 0 = Auto
     g_sink.emit(txPowerEvent(cmd, wh::CmdResult::Unsupported, 4));
   } else if (!c.txPowerQueue.push(cmd)) {
     g_sink.emit(txPowerEvent(cmd, wh::CmdResult::Busy, 4));

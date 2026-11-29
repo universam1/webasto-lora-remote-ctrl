@@ -11,6 +11,7 @@
 #include "lora_airtime.h"
 #include "range_test.h"
 #include "sender_ble_map.h"
+#include "tx_auto.h"
 #include "tx_power.h"
 #if defined(ENABLE_BLE) && ENABLE_BLE
 #include "sender_ble.h"
@@ -66,8 +67,12 @@ static uint16_t gClimateMinutes = SENDER_DEFAULT_CLIMATE_MIN;  // last used clim
 // Last received status (decoded) and its receive time. gStatusRxMs == 0: none yet.
 // LoRa TX power of this device in dBm (run-time menu / serial / BLE). Main loop only. After every reset
 // LORA_TX_POWER_DBM (clamped to 2..20), not stored in flash. A request waits in gTxPending while a TX is on air.
-static int gTxDbm = wh::dbmFromBuildFlag(LORA_TX_POWER_DBM);
-static int8_t gTxPending = -1;          // requested dBm, -1 = none
+static int gTxDbm = wh::dbmFromBuildFlag(LORA_TX_POWER_DBM);  // level the radio uses now
+// TX power Auto (default after every reset): every command job starts at the remembered level and goes up
+// 5 dB with each retry without ACK (lib/webasto_core/tx_auto.h). A manual level switches it off.
+static bool gTxAuto = true;
+static wh::TxAutoSender gTxAutoSender(LORA_TX_POWER_AUTO_MAX);
+static int8_t gTxPending = -1;          // requested setting: 0 = Auto, 2..20 = fixed dBm, -1 = none
 static int16_t gTxPendingBleTag = -1;   // BLE cmdId waiting for the result, -1 = none
 
 static wh::DecodedStatus gStatus;
@@ -211,6 +216,8 @@ static void serviceJob(uint32_t now)
   // a wrapped 49-day age that failed the job at once with Timeout.
   if ((int32_t)(now - gJob.startMs) >= (int32_t)kSenderJobTimeoutMs)
   {
+    if (gTxAuto)
+      gTxAutoSender.onFailed();  // next job starts at the ceiling
     jobFinish(false, kResTimeout, "Timeout");
     return;
   }
@@ -220,8 +227,29 @@ static void serviceJob(uint32_t now)
 
   if (gJob.state == JobState::Sending && (int32_t)(now - gJob.nextTxMs) >= 0 && !loraLink.txBusy())
   {
+    // TX power Auto: apply the level of this (re)transmission right before it goes out. setTxPowerDbm()
+    // fails while the radio is on air (not the case here, txBusy() was checked) or is not configured: then
+    // nothing is sent and the next pass tries again, never at a stale level.
+    if (gTxAuto)
+    {
+      const int level = gTxAutoSender.levelForTx(gJob.txCount);
+      if (level != gTxDbm)
+      {
+        const int from = gTxDbm;
+        if (!loraLink.setTxPowerDbm(level))
+        {
+          gJob.nextTxMs = now + 100;
+          return;
+        }
+        gTxDbm = level;
+        if (gJob.txCount > 0)
+          Serial.printf("[LORA] auto: TX %d->%d dBm (retry %u)\n", from, level, (unsigned)gJob.txCount + 1);
+      }
+    }
     // Same sequence number on every retry. The ACK is the status with lastCmdSeq == seq.
-    if (loraLink.send(makeCommandPacket(gJob.cmd, gJob.seq)))
+    proto::CommandPayload payload = gJob.cmd;
+    payload.txDbm = (uint8_t)gTxDbm;  // the receiver answers at this level
+    if (loraLink.send(makeCommandPacket(payload, gJob.seq)))
     {
       statusLed.toggle();
       gJob.txCount++;
@@ -254,6 +282,11 @@ static void onStatusReceived(const wh::DecodedStatus &st)
   if (jobBusy() && gJob.txCount > 0 && st.lastCmdSeq == gJob.seq)
   {
     jobReport(kStageAcked, 0);
+    if (gTxAuto)
+    {
+      gTxAutoSender.onAcked(gJob.txCount);
+      Serial.printf("[LORA] auto: job ok at %d dBm\n", gTxDbm);
+    }
     switch (st.errorCode)
     {
     case wh::kErrNotAdopted: jobFinish(false, kResNotAdopted, "nicht uebernommen"); break;
@@ -478,7 +511,7 @@ static void renderOled(uint32_t now)
         else if (item == MenuItem::TxPower)
         {
           char buf[24];
-          wh::txDbmLabel(gTxDbm, buf, sizeof(buf));
+          wh::txSettingLabel(gTxAuto, gTxDbm, buf, sizeof(buf));
           label = buf;
         }
         ui.setLine(1 + i, String(item == selected ? "> " : "  ") + label);
@@ -601,7 +634,7 @@ static void serviceBleCommands()
     senderNoteUserActivity();
     if (c.type == rt::CmdType::TxPower)  // local radio setting, not a LoRa command and not a job
     {
-      if (!wh::validTxDbm(c.targetC))
+      if (c.targetC != 0 && !wh::validTxDbm(c.targetC))  // 0 = Auto
       {
         bleEmit(c.tag, ble::STAGE_FAILED, (uint8_t)wh::CmdResult::Unsupported);
         continue;
@@ -646,6 +679,7 @@ static void publishBleSnapshot(uint32_t now)
   s.lastCmdId = gBleLastCmdId;
   s.lastCmdResult = gBleLastCmdResult;
   s.txDbm = (uint8_t)gTxDbm;
+  s.txAuto = gTxAuto;
   sbl::shared().snap.write(s);
 }
 #endif
@@ -658,7 +692,7 @@ static void requestTxDbm(int dbm, int16_t bleTag)
   if (gTxPendingBleTag >= 0)  // an older BLE request is replaced
     bleEmit((uint8_t)gTxPendingBleTag, ble::STAGE_FAILED, (uint8_t)wh::CmdResult::Busy);
 #endif
-  gTxPending = (int8_t)wh::clampTxDbm(dbm);
+  gTxPending = dbm == 0 ? 0 : (int8_t)wh::clampTxDbm(dbm);  // 0 = Auto
   gTxPendingBleTag = bleTag;
 }
 
@@ -668,12 +702,21 @@ static void serviceTxPower(uint32_t now)
   if (gTxPending < 0)
     return;
   const int dbm = gTxPending;
-  if (!loraLink.setTxPowerDbm(dbm))
-    return;
-  gTxDbm = dbm;
+  if (dbm == 0)  // Auto: the radio keeps its level until the next job sets one
+  {
+    gTxAuto = true;
+    Serial.println("[LORA] auto: on");
+  }
+  else
+  {
+    if (!loraLink.setTxPowerDbm(dbm))
+      return;
+    gTxDbm = dbm;
+    gTxAuto = false;
+  }
   gTxPending = -1;
   char buf[24];
-  wh::txDbmLabel(dbm, buf, sizeof(buf));
+  wh::txSettingLabel(gTxAuto, gTxDbm, buf, sizeof(buf));
   gResultText = buf;
   gResultUntilMs = now + 5000;
 #if defined(ENABLE_BLE) && ENABLE_BLE
@@ -725,7 +768,7 @@ static void handleMenuSelection(MenuItem item)
   case MenuItem::ClimateOff: submit(proto::CommandKind::ClimateOff, 0, 0); break;
   case MenuItem::QueryStatus: submit(proto::CommandKind::QueryStatus, 0, 0); break;
   case MenuItem::TxPower:
-    requestTxDbm(wh::nextMenuDbm(gTxPending >= 0 ? gTxPending : gTxDbm), -1);
+    requestTxDbm(wh::nextMenuSetting(gTxPending >= 0 ? gTxPending : (gTxAuto ? 0 : gTxDbm)), -1);
     break;
   case MenuItem::RangeTest:
     // Toggle: a second activation ends the test and keeps the result on the display for 20 s.
@@ -826,16 +869,18 @@ static void handleSerialLine(const String &line)
       v = wh::kTxDbmDefault;
     else if (arg.equalsIgnoreCase("power"))
       v = wh::kTxDbmMax;
+    else if (arg.equalsIgnoreCase("auto"))
+      v = 0;
     else if (arg.length() > 0 && arg.toInt() != 0)
       v = arg.toInt();
-    if (wh::validTxDbm((int)v))
+    if (v == 0 || wh::validTxDbm((int)v))
       requestTxDbm((int)v, -1);
     else
-      Serial.printf("Usage: txpower <2..20> | min | std | power  (now: %d dBm)\n", gTxDbm);
+      Serial.printf("Usage: txpower <2..20> | min | std | power | auto  (now: %s%d dBm)\n", gTxAuto ? "auto " : "", gTxDbm);
   }
   else
   {
-    Serial.println("Unknown command. Use: start | stop | run <min> | climate <C> <min> | climateoff | query | ping [n] | pingstop | txpower <2..20>|min|std|power");
+    Serial.println("Unknown command. Use: start | stop | run <min> | climate <C> <min> | climateoff | query | ping [n] | pingstop | txpower <2..20>|min|std|power|auto");
   }
 }
 

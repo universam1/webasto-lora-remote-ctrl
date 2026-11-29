@@ -194,6 +194,12 @@ test('encodeCommand TX_POWER valid dBm', () => {
   for (const d of [2, 10, 14, 20]) assert.deepStrictEqual(Array.from(P.encodeCommand(P.OP.TX_POWER, 9, { dbm: d })), [6, 9, d]);
 });
 
+test('encodeCommand TX_POWER Auto is value 0', () => {
+  assert.deepStrictEqual(Array.from(P.encodeCommand(P.OP.TX_POWER, 9, { auto: true })), [6, 9, 0]);
+  assert.deepStrictEqual(Array.from(P.encodeCommand(P.OP.TX_POWER, 9, { auto: true, dbm: 14 })), [6, 9, 0]);
+  assert.deepStrictEqual(Array.from(P.encodeCommand(P.OP.TX_POWER, 9, { auto: false, dbm: 14 })), [6, 9, 14]);
+});
+
 test('encodeCommand TX_POWER rejects invalid dBm', () => {
   for (const d of [1, 21, 0, -1, 10.5, NaN, '10', Infinity, undefined, null]) assert.throws(() => P.encodeCommand(P.OP.TX_POWER, 1, { dbm: d }), String(d));
   assert.throws(() => P.encodeCommand(P.OP.TX_POWER, 1));
@@ -213,6 +219,35 @@ test('parseStatus 35 bytes: txDbm 2..20, others null', () => {
   for (const d of [2, 10, 20]) assert.strictEqual(P.parseStatus(statusBytes(35, d)).txDbm, d);
   for (const d of [0, 1, 21, 255]) assert.strictEqual(P.parseStatus(statusBytes(35, d)).txDbm, null, String(d));
   assert.strictEqual(P.parseStatus(statusBytes(36, 14)).txDbm, 14);
+});
+
+test('parseStatus txAuto: S_BODY bit 7 of the 43-byte layout, null for shorter ones', () => {
+  const b = statusBytes(43, 15);
+  assert.strictEqual(P.parseStatus(b).txAuto, false);
+  b[41] = 0x80;
+  const s = P.parseStatus(b);
+  assert.strictEqual(s.txAuto, true); assert.strictEqual(s.txDbm, 15);
+  assert.strictEqual(s.auxHeater, false); assert.strictEqual(s.reverseGear, null);  // no other body flag
+  assert.strictEqual(P.parseStatus(statusBytes(41, 15)).txAuto, null);
+  assert.strictEqual(P.parseStatus(statusBytes(35, 15)).txAuto, null);
+  assert.strictEqual(P.parseStatus(statusBytes(34)).txAuto, null);
+});
+
+test('txSettingText', () => {
+  assert.strictEqual(P.txSettingText(10, true), 'Auto, gerade 10 dBm');
+  assert.strictEqual(P.txSettingText(15, false), '15 dBm');
+});
+
+test('txControlState with Auto', () => {
+  const a = P.txControlState(10, null, true, false, true);
+  assert.ok(a.auto && a.autoChip.pressed && !a.autoChip.disabled);
+  assert.ok(a.chips.every((c) => !c.pressed));  // 10 dBm is the current level but not the setting
+  assert.strictEqual(a.canSet, true);           // a fixed level can be set at once, also the current one
+  const f = P.txControlState(10, null, true, false, false);
+  assert.ok(!f.auto && !f.autoChip.pressed && f.chips[1].pressed);
+  assert.ok(P.txControlState(10, null, true, false).chips[1].pressed);  // argument omitted = fixed
+  const off = P.txControlState(10, null, false, false, true);
+  assert.ok(off.autoChip.disabled && !off.autoChip.pressed);
 });
 
 test('parseStatus rejects fewer than 34 bytes', () => {

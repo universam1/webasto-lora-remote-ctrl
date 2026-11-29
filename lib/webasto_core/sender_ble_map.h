@@ -78,9 +78,10 @@ inline rt::CmdEvent makeBleJobEvent(uint8_t cmdId, uint8_t stage, uint8_t result
 //  have == false (nothing received yet): all values unknown (sentinels), stale flag set, link age 255.
 //  ageMs > staleAfterMs: values kept, stale flag set. S_LINK_AGE_S saturates at 255.
 //  lastCmdId / lastCmdResult: the last BLE command of this sender and its final result.
-//  txDbm: the sender's own LoRa TX power in dBm (2..20).
+//  txDbm: the sender's own LoRa TX power in dBm (2..20); txAuto: Auto mode is on.
 inline void buildSenderBleStatus(bool have, const DecodedStatus& last, uint32_t ageMs, uint32_t staleAfterMs,
-                                 uint8_t lastCmdId, uint8_t lastCmdResult, uint8_t txDbm, uint8_t out[ble::kStatusLen]) {
+                                 uint8_t lastCmdId, uint8_t lastCmdResult, uint8_t txDbm, bool txAuto,
+                                 uint8_t out[ble::kStatusLen]) {
   const DecodedStatus d = have ? last : DecodedStatus();
   BleExtra x;
   x.stale = !have || ageMs > staleAfterMs;
@@ -88,6 +89,7 @@ inline void buildSenderBleStatus(bool have, const DecodedStatus& last, uint32_t 
   x.lastCmdId = lastCmdId;
   x.lastCmdResult = lastCmdResult;
   x.txDbm = txDbm;
+  x.txAuto = txAuto;
   packBleStatus(d, x, out);
 }
 

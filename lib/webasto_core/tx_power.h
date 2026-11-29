@@ -36,6 +36,22 @@ inline void txDbmLabel(int dbm, char* buf, size_t n) {
   snprintf(buf, n, "TX: %d dBm%s", dbm, dbm > kTxDbmLegal ? " !" : "");
 }
 
+// Menu cycle with Auto in front: setting 0 = Auto, otherwise the fixed dBm. Auto -> 2 -> 5 -> ... -> 20 -> Auto.
+inline int nextMenuSetting(int setting) {
+  if (setting <= 0) return kTxMenuSteps[0];
+  if (setting >= kTxMenuSteps[kTxMenuStepCount - 1]) return 0;
+  return nextMenuDbm(setting);
+}
+
+// Menu text with the Auto mode: "TX: Auto 10 dBm" (current level), otherwise like txDbmLabel.
+inline void txSettingLabel(bool autoMode, int dbm, char* buf, size_t n) {
+  if (!autoMode) {
+    txDbmLabel(dbm, buf, n);
+    return;
+  }
+  snprintf(buf, n, "TX: Auto %d dBm%s", dbm, dbm > kTxDbmLegal ? " !" : "");
+}
+
 // Radiated power in 0.1 mW units, rounded (2 dBm = 16, 10 dBm = 100, 20 dBm = 1000).
 inline uint32_t dbmToMilliwattX10(int dbm) {
   // 10^(dbm/10) * 10 by repeated multiplication of the 10^(1/10) steps would drift, use a table.

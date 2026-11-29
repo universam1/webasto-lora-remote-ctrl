@@ -59,7 +59,7 @@ void setup() {
   netTaskStart(c.cmdQueue, c.netEvents, c.snapshot);
 #endif
   rx::historyBegin();  // last: measures the heap after the other tasks have taken theirs
-  Serial.println("[setup] tasks started. Serial: txpower <2..20>|min|std|power");
+  Serial.println("[setup] tasks started. Serial: txpower <2..20>|min|std|power|auto");
 }
 
 void loop() {
