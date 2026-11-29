@@ -5,7 +5,7 @@
 }(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var VERSION = '2.3.0';
+  var VERSION = '2.4.0';
   var STALE_MS = 30000;
 
   var PRESETS = [

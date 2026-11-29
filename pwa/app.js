@@ -85,8 +85,9 @@
   function renderStatus(s) {
     var phaseChanged = !lastStatus || lastStatus.phase !== s.phase;
     lastStatus = s; lastStatusAt = Date.now();
-    if (!txDragging && s.txDbm !== txSeen) txPending = null;  // device reported a new value: the slider follows
-    txSeen = s.txDbm;
+    var seen = s.txDbm + (s.txAuto ? 'a' : '');
+    if (!txDragging && seen !== txSeen) txPending = null;  // device reported a new value: the slider follows
+    txSeen = seen;
     renderInfoLine(); updateTx();
     $('stateTile').classList.remove('loading'); $('values').classList.remove('loading'); $('conn').classList.remove('loading');
     var sum = U.stateSummary(s, { now: Date.now(), hour12: !settings.clock24 });
@@ -226,29 +227,35 @@
     var d = lastStatus ? lastStatus.txDbm : null;
     $('devInfo').textContent = U.roleLabel(lastInfo.role) + (lastInfo.role === 1 ? ', Status über Funk vom Fahrzeug' : '');
     $('devTech').textContent = (devLabel || U.roleLabel(lastInfo.role)) + ': ' + U.roleLabel(lastInfo.role) + ', ' +
-      U.transportLabel(lastInfo.transport) + ', Firmware ' + (lastInfo.fw || '?') + (d ? ', Sendeleistung ' + d + ' dBm' : '');
+      U.transportLabel(lastInfo.transport) + ', Firmware ' + (lastInfo.fw || '?') + (d ? ', Sendeleistung ' + P.txSettingText(d, lastStatus.txAuto) : '');
   }
   // Renders the control. The slider follows the device unless the user is dragging it or has a
   // pending value of their own. Event listeners are added once in bindTx(), never here.
   function updateTx() {
     var cur = lastStatus ? lastStatus.txDbm : null;
-    var st = P.txControlState(cur, txPending, connected, busy);
+    var st = P.txControlState(cur, txPending, connected, busy, lastStatus ? lastStatus.txAuto === true : false);
     var sl = $('txSlider');
     sl.disabled = st.disabled;
     if (!txDragging) sl.value = st.value;
-    $('txVal').textContent = st.value + ' dBm · ' + P.txMilliwattText(st.value) + ' mW';
+    $('txVal').textContent = (st.auto && txPending === null ? P.txSettingText(st.value, true) : st.value + ' dBm') + ' · ' + P.txMilliwattText(st.value) + ' mW';
     $('txOver').hidden = !st.aboveLegal;
     $('txSet').disabled = !st.canSet;
     Array.prototype.forEach.call($('txChips').querySelectorAll('button'), function (b) {
-      var c = st.chips.filter(function (x) { return x.dbm === +b.dataset.dbm; })[0];
+      var c = +b.dataset.dbm === 0 ? { disabled: st.autoChip.disabled, pressed: st.autoChip.pressed }
+        : st.chips.filter(function (x) { return x.dbm === +b.dataset.dbm; })[0];
       b.disabled = !c || c.disabled;
       b.setAttribute('aria-pressed', c && c.pressed ? 'true' : 'false');
     });
     $('txDevice').textContent = 'Verbundenes Gerät: ' + (connected ? (devLabel || (lastInfo ? lastInfo.roleText : '?')) : '–');
     $('txHint').textContent = (connected && st.current === null ? 'Anzeige erst ab neuer Firmware. ' : '') +
-      'Gilt nur für das verbundene Gerät, nichts geht über Funk. Nach einem Neustart gilt wieder Standard.';
+      'Gilt nur für das verbundene Gerät, nichts geht über Funk. Auto beginnt mit 5 dBm und geht bei fehlender Antwort in 5-dB-Schritten bis 20 dBm; das Fahrzeug folgt der Fernbedienung. Nach einem Neustart gilt wieder Auto.';
   }
   async function setTxPower(dbm) {
+    if (dbm === 0) {  // Auto: no confirmation, the level is chosen by the device
+      txPending = null; updateTx();
+      await run(P.OP.TX_POWER, { auto: true }, 'Sendeleistung Auto');
+      return;
+    }
     if (P.txNeedsConfirm(dbm)) {
       var ok = await confirmSheet({
         title: 'Sendeleistung ' + dbm + ' dBm?',

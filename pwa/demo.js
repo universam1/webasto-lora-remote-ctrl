@@ -43,7 +43,7 @@
       errorCode: o.errorCode || 0, errorStored: !!o.errorCode, kl30Lost: false, assumed: !!o.stale, stale: !!o.stale,
       climateStatus: o.climateStatus, powerW: Math.round(o.powerW), fuelUsedMl: Math.round(o.fuelUsedMl), fuelRate_mlph: Math.round(o.powerW * 0.104),
       targetC: o.targetC, durationMin: o.durationMin, remainingMin: o.remainingMin, rssi: -71, snr: 8, linkAgeS: 2, linkAgeSaturated: false,
-      lastCmdId: o.lastCmdId || 0, lastCmdResult: 1, raw: {}, txDbm: o.txDbm === undefined ? 10 : o.txDbm,
+      lastCmdId: o.lastCmdId || 0, lastCmdResult: 1, raw: {}, txDbm: o.txDbm === undefined ? 10 : o.txDbm, txAuto: !!o.txAuto,
       interior: o.interiorValid === false ? null : Math.round(o.interior * 10) / 10, outside: Math.round(o.outside * 10) / 10, coolant: Math.round(o.coolant * 10) / 10,
       engineCoolant: v === REMOTE ? null : Math.round((o.coolant - (v.engineRunning ? 3 : 0)) * 10) / 10,
       voltage: Math.round((o.voltage + (v.engineRunning ? 1.9 : 0)) * 100) / 100, odometer: ODO, fuelRateLph: o.powerW * 0.104 / 1000,
@@ -60,7 +60,7 @@
       t: start, runs: [{ s: start + 45 * MIN - sh, e: start + 75 * MIN - sh }, { s: start + 125 * MIN - sh, e: start + 155 * MIN - sh }, { s: start + 205 * MIN - sh, e: start + 235 * MIN - sh }],
       vents: [{ s: start + 158 * MIN - sh, e: start + 168 * MIN - sh }],
       session: { s: start + 125 * MIN - sh, dur: 240, target: 21 }, errorCode: 0,
-      txDbm: 10, cmdId: 1, coolant: 14, interior: 9.5, voltage: 12.62, fuel: 0, power: 0, phase: 1, prevPhase: 1
+      txDbm: 10, txAuto: true, cmdId: 1, coolant: 14, interior: 9.5, voltage: 12.62, fuel: 0, power: 0, phase: 1, prevPhase: 1
     };
     m.outside = 3.2;
     function phaseAt(t) {
@@ -103,7 +103,7 @@
         // as the firmware reports it: running, target reached (Idle) or the wait after a run (Pause)
         climateStatus: !active ? 0 : (m.phase === 2 || m.phase === 3) ? 3 : m.interior >= s.target ? 1 : 4,
         powerW: m.power, fuelUsedMl: m.fuel, coolant: m.coolant, interior: m.interior, outside: m.outside, voltage: m.voltage,
-        targetC: active ? s.target : 21, durationMin: active ? s.dur : 0, remainingMin: rem, errorCode: m.errorCode, txDbm: m.txDbm,
+        targetC: active ? s.target : 21, durationMin: active ? s.dur : 0, remainingMin: rem, errorCode: m.errorCode, txDbm: m.txDbm, txAuto: m.txAuto,
         interiorValid: !m.noSensor, busAwake: !m.stale, stale: m.stale,
         vehicle: m.vehicle, auxHeater: m.aux, lastCmdId: m.cmdId
       });
@@ -167,7 +167,7 @@
         else if (op === P.OP.STOP) model.runs.forEach(function (r) { if (now >= r.s && now < r.e) r.e = now; });
         else if (op === P.OP.CLIMATE_SET) model.session = { s: now, dur: args.durationMin, target: args.targetC };
         else if (op === P.OP.CLIMATE_OFF) model.session = null;
-        else if (op === P.OP.TX_POWER) model.txDbm = args.dbm;
+        else if (op === P.OP.TX_POWER) { model.txAuto = !args.dbm; if (args.dbm) model.txDbm = args.dbm; }
         return new Promise(function (resolve) {
           var i = 0;
           (function step() {
