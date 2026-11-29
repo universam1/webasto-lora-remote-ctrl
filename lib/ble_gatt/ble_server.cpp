@@ -126,7 +126,9 @@ bool BleServer::begin(CommandQueue& cmdQueue, uint8_t role, uint8_t transport, c
                                 NIMBLE_PROPERTY::WRITE_AUTHEN);
   chrResult_ = svc->createCharacteristic(
       BLE_CHR_RESULT_UUID, NIMBLE_PROPERTY::NOTIFY | NIMBLE_PROPERTY::READ_ENC);
-  if (!info || !chrStatus_ || !cmd || !chrResult_) return false;
+  chrHistory_ = svc->createCharacteristic(BLE_CHR_HISTORY_UUID,
+                                          NIMBLE_PROPERTY::NOTIFY | NIMBLE_PROPERTY::READ_ENC);
+  if (!info || !chrStatus_ || !cmd || !chrResult_ || !chrHistory_) return false;
 
   uint8_t infoVal[3 + 16];
   infoVal[0] = ble::kInfoVersion;
@@ -225,6 +227,22 @@ void BleServer::onCommandWrite(const uint8_t* data, size_t len) {
   rt::CmdEvent ev{};
   ev.src = rt::Source::Ble;
   ev.stage = ble::STAGE_FAILED;
+  if (len >= 2 && data[0] == ble::OP_HISTORY_GET && data[1] != 0) {
+    ev.tag = data[1];
+    uint8_t id;
+    uint16_t maxAge;
+    if (!history_) {
+      ev.result = (uint8_t)wh::CmdResult::Unsupported;  // sender: no history
+    } else if (!wh::hist::decodeHistoryRequest(data, len, ble::OP_HISTORY_GET, id, maxAge)) {
+      ev.result = (uint8_t)wh::CmdResult::Unsupported;  // wrong length
+    } else {
+      uint32_t expect = 0;
+      if (histReq_.compare_exchange_strong(expect, (1UL << 24) | ((uint32_t)id << 16) | maxAge)) return;
+      ev.result = (uint8_t)wh::CmdResult::Busy;  // a request is waiting already
+    }
+    pushPending(ev);
+    return;
+  }
   if (decodeBleCommand(data, len, cmd)) {
     if (queue_ && queue_->push(cmd)) return;
     ev.tag = cmd.tag;
@@ -247,11 +265,71 @@ void BleServer::notifyResult(const rt::CmdEvent& ev) {
   chrResult_->notify(b, n);
 }
 
+void BleServer::historyEvent(uint8_t id, uint8_t stage, uint8_t result) {
+  rt::CmdEvent ev{};
+  ev.src = rt::Source::Ble;
+  ev.tag = id;
+  ev.stage = stage;
+  ev.result = result;
+  notifyResult(ev);
+}
+
+// Smallest negotiated MTU of all connections, minus the 3 byte ATT header.
+size_t BleServer::historyMtuPayload() const {
+  size_t best = wh::hist::kMaxChunk;
+  if (server_) {
+    for (uint16_t h : server_->getPeerDevices()) {
+      const size_t m = server_->getPeerMTU(h);
+      if (m >= 23 && m - 3 < best) best = m - 3;
+    }
+  }
+  return best < wh::hist::kHeaderLen ? wh::hist::kHeaderLen : best;
+}
+
+namespace {
+bool sendHistoryChunk(void* ctx, const uint8_t* d, size_t n) {
+  // notify() with a value allocates one mbuf and hands it to the host; false = no buffer, retry later
+  return static_cast<NimBLECharacteristic*>(ctx)->notify(d, n);
+}
+}  // namespace
+
+void BleServer::serviceHistory(uint32_t now) {
+  if (!history_ || !chrHistory_) return;
+  using namespace wh::hist;
+  if (dl_.active() && !connected()) dl_.abort();
+  if (!dl_.active()) {
+    const uint32_t req = histReq_.load();
+    if (!req) return;
+    histReq_.store(0);
+    const uint8_t id = (uint8_t)(req >> 16);
+    const uint32_t maxAgeMs = (uint32_t)(req & 0xFFFF) * 60000UL;
+    if (!connected()) return;
+    if (!history_->allowed()) {
+      historyEvent(id, ble::STAGE_FAILED, (uint8_t)wh::CmdResult::LowMemory);
+      return;
+    }
+    historyEvent(id, ble::STAGE_QUEUED, (uint8_t)wh::CmdResult::Pending);
+    dl_.start(id, history_->plan(now, maxAgeMs), historyMtuPayload(), now);
+    return;
+  }
+  // A request that arrives while a download runs gets Busy.
+  const uint32_t req = histReq_.load();
+  if (req) {
+    histReq_.store(0);
+    historyEvent((uint8_t)(req >> 16), ble::STAGE_FAILED, (uint8_t)wh::CmdResult::Busy);
+  }
+  const uint8_t id = dl_.cmdId();
+  const Download::Outcome o = dl_.step(*history_, now, sendHistoryChunk, chrHistory_);
+  if (o == Download::Finished) historyEvent(id, ble::STAGE_DONE, (uint8_t)wh::CmdResult::Ok);
+  else if (o == Download::Stalled) historyEvent(id, ble::STAGE_FAILED, (uint8_t)wh::CmdResult::Timeout);
+}
+
 void BleServer::service(uint32_t now) {
   if (!chrStatus_) return;
 
   rt::CmdEvent ev;
   while (popPending(ev)) notifyResult(ev);
+  serviceHistory(now);
 
   if (!provider_) return;
   uint8_t cur[ble::kStatusLen];

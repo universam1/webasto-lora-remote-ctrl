@@ -20,6 +20,7 @@
 #include "../webasto_core/ble_profile.h"
 #include "../rt/command_queue.h"
 #include "../rt/commands.h"
+#include "../webasto_core/history_download.h"
 #include "ble_cmd.h"
 
 #ifndef BLE_STATUS_MIN_INTERVAL_MS
@@ -44,6 +45,8 @@ class BleServer {
              const char* deviceName, uint32_t passkey);
 
   void setStatusProvider(StatusProvider p) { provider_ = p; }
+  // Receiver only: source of OP_HISTORY_GET. Without it (sender) the op is answered with Unsupported.
+  void setHistorySource(wh::hist::Source* s) { history_ = s; }
 
   // Owner task, about every 100 ms. Non blocking. now = millis().
   void service(uint32_t now);
@@ -78,6 +81,7 @@ class BleServer {
   NimBLEServer* server_ = nullptr;
   NimBLECharacteristic* chrStatus_ = nullptr;
   NimBLECharacteristic* chrResult_ = nullptr;
+  NimBLECharacteristic* chrHistory_ = nullptr;
   CommandQueue* queue_ = nullptr;
   StatusProvider provider_ = nullptr;
   uint32_t passkey_ = 0;  // set by begin(); the caller must pass the secret BLE_PASSKEY
@@ -95,6 +99,15 @@ class BleServer {
   rt::CmdEvent ring_[kRing];
   std::atomic<uint8_t> ringHead_{0};  // written by consumer
   std::atomic<uint8_t> ringTail_{0};  // written by producer
+
+  // History download. onCommandWrite (host task) only stores the request, service() runs everything.
+  // histReq_: 0 = none, else bit 24 set | cmdId << 16 | maxAgeMin.
+  wh::hist::Source* history_ = nullptr;
+  std::atomic<uint32_t> histReq_{0};
+  wh::hist::Download dl_;  // owner task only
+  void serviceHistory(uint32_t now);
+  void historyEvent(uint8_t id, uint8_t stage, uint8_t result);
+  size_t historyMtuPayload() const;
 
   // Owner-task state only.
   uint8_t last_[ble::kStatusLen] = {0};

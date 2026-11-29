@@ -6,12 +6,20 @@
 
 namespace ble {
 
-// Service 7e5a0001-..., characteristics 0002..0005
+// Service 7e5a0001-..., characteristics 0002..0006
 #define BLE_SERVICE_UUID "7e5a0001-4b1d-4c5e-9a3f-2f6d0c1b8a10"
 #define BLE_CHR_INFO_UUID "7e5a0002-4b1d-4c5e-9a3f-2f6d0c1b8a10"    // read, encrypted
 #define BLE_CHR_STATUS_UUID "7e5a0003-4b1d-4c5e-9a3f-2f6d0c1b8a10"  // read + notify, encrypted
 #define BLE_CHR_COMMAND_UUID "7e5a0004-4b1d-4c5e-9a3f-2f6d0c1b8a10" // write with response, encrypted + authenticated
 #define BLE_CHR_RESULT_UUID "7e5a0005-4b1d-4c5e-9a3f-2f6d0c1b8a10"  // notify, encrypted
+// History download (receiver only, see OP_HISTORY_GET and history_ble.h): notify, encrypted.
+// Design: a separate notify characteristic, so that chunks never mix with the 4-byte results. The PWA
+// subscribes first, then writes OP_HISTORY_GET. The result characteristic carries only the usual stages:
+// QUEUED when the download starts, DONE + Ok at the end, FAILED + Busy (a download is running),
+// FAILED + Unsupported (sender: no history), FAILED + LowMemory (heap guard) or FAILED + Timeout (no
+// chunk could be sent for 10 s). Chunks go to the requesting connection only, at most a few per 100 ms
+// service tick, and a chunk the stack cannot take is retried on the next tick (never blocks the host task).
+#define BLE_CHR_HISTORY_UUID "7e5a0006-4b1d-4c5e-9a3f-2f6d0c1b8a10"
 
 constexpr uint8_t kStatusVersion = 1;
 constexpr uint8_t kInfoVersion = 1;
@@ -76,6 +84,7 @@ enum Op : uint8_t {
   OP_CLIMATE_OFF = 4,  // no args
   OP_QUERY = 5,        // no args
   OP_TX_POWER = 6,     // [dbm u8 2..20] LoRa TX power of the device the PWA is connected to (local, not over the air)
+  OP_HISTORY_GET = 7,  // [maxAgeMin u16 LE, 0 = everything] receiver only; the data arrives on BLE_CHR_HISTORY_UUID
   // 0x20.. reserved: trip logger, battery control
 };
 

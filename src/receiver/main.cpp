@@ -19,6 +19,7 @@
 #include <Arduino.h>
 
 #include "heater_iface.h"
+#include "history_store.h"
 #include "project_config.h"
 #include "receiver_ctx.h"
 
@@ -57,6 +58,7 @@ void setup() {
 #ifdef ENABLE_MQTT_CONTROL
   netTaskStart(c.cmdQueue, c.netEvents, c.snapshot);
 #endif
+  rx::historyBegin();  // last: measures the heap after the other tasks have taken theirs
   Serial.println("[setup] tasks started. Serial: txpower <2..20>|min|std|power");
 }
 
