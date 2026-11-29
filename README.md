@@ -14,7 +14,7 @@ Two TTGO LoRa32 SX1276 OLED boards:
 
 ## Phase D: CAN transport, climate control, BLE and PWA
 
-Branch `worktree-phase-d`. Protocol is **v5 (magic 0x35)**: flash sender and receiver together.
+Branch `worktree-phase-d`. Protocol is **v6 (magic 0x36)**: flash sender and receiver together.
 
 - **Heater transport**: CAN (TWAI, 100 kbit/s, SN65HVD230) is the default. `pio run -e receiver_wbus` builds the former W-BUS transport (`HEATER_TRANSPORT_WBUS=1`). Ventilation is not implemented over CAN and is ignored (result `Unsupported`).
 - **Listen-only first test**: add `-D CAN_ALLOW_TX=0` to the receiver build flags. Nothing is transmitted then.
