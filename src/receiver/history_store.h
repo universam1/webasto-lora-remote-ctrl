@@ -17,6 +17,9 @@ namespace rx {
 // same peak still has that much left. Samples before the allocation are not recorded.
 // Below kHeapLowBytes at runtime downloads are refused until the free heap is back over kHeapRecoverBytes.
 // Build with -D HISTORY_DISABLE=1 to switch the history off completely (no allocation, downloads Unsupported).
+// Measured after the heap cuts (loopTask deleted, NimBLE 2 links, smaller task stacks): minimum free heap after
+// PEAP + MQTT about 33 KB, enough for the full 8400 bytes with this margin. If a boot comes out lower,
+// chooseSizes() falls back to half or quarter size (logged as REDUCED).
 constexpr size_t kHeapAllocMarginBytes = 24 * 1024;
 constexpr uint32_t kAllocWaitMs = 60000;
 constexpr uint32_t kAllocSettleMs = 10000;

@@ -356,6 +356,7 @@ void test_ble_header_and_chunks() {
 void test_full_download_chunk_count() {
   const size_t per = recordsPerChunk(244);
   const size_t chunks = (size_t)(kT1Slots + kT2Slots + per - 1) / per;
+  TEST_ASSERT_EQUAL((kT1Slots + kT2Slots + 29) / 30, chunks);
   TEST_ASSERT_EQUAL(35, chunks);  // 1050 records / 30
 }
 
@@ -375,6 +376,7 @@ void test_choose_sizes() {
   q.t1 = kT1Slots / 4;
   q.t2 = kT2Slots / 4;
   const size_t full = f.bytes(), half = h.bytes(), quarter = q.bytes();
+  TEST_ASSERT_EQUAL((kT1Slots + kT2Slots) * kRecordBytes, full);
   TEST_ASSERT_EQUAL(8400, full);
   TEST_ASSERT_TRUE(half < full && quarter < half && quarter > 0);
   const size_t m = 24 * 1024;

@@ -147,10 +147,10 @@
       return kept;
     }
 
-    // What the receiver would deliver: the last 30 min every 10 s, the rest of the 3 h as 4-minute buckets.
+    // What the receiver would deliver: the last 1 h every 10 s, the rest of the 3 h as 2-minute buckets.
     function receiverDownload() {
       ensure();
-      var now = Date.now(), recs = [], H10 = 10000, T1 = 30 * MIN, B = 24, all = [], t;
+      var now = Date.now(), recs = [], H10 = 10000, T1 = 60 * MIN, B = 12, all = [], t;
       model.t = now - HISTORY; model.phase = 1; model.prevPhase = 1;
       for (t = now - HISTORY + H10; t <= now; t += H10) { model.step(t); all.push({ t: t, s: model.status() }); }
       function rec(group, aggregate) {
