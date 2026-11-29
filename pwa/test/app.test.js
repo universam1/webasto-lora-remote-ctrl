@@ -30,7 +30,7 @@ function makeEl(id) {
   };
 }
 
-function load(search) {
+function load(search, beforeApp) {
   const els = {};
   ids.forEach((id) => { els[id] = makeEl(id); });
   const doc = {
@@ -55,7 +55,10 @@ function load(search) {
   };
   win.window = win; win.self = win; win.globalThis = win;
   const ctx = vm.createContext(win);
-  scripts.forEach((s) => vm.runInContext(fs.readFileSync(path.join(root, s), 'utf8'), ctx, { filename: s }));
+  scripts.forEach((s) => {
+    if (s === 'app.js' && beforeApp) beforeApp(win);
+    vm.runInContext(fs.readFileSync(path.join(root, s), 'utf8'), ctx, { filename: s });
+  });
   return { els, win };
 }
 
@@ -83,4 +86,36 @@ test('every tab named in TABS has a view in index.html', () => {
   const m = /TABS\s*=\s*\[([^\]]*)\]/.exec(app);
   assert.ok(m, 'TABS not found');
   Array.from(m[1].matchAll(/'([^']+)'/g), (x) => x[1]).forEach((n) => assert.ok(ids.has('view-' + n), 'view-' + n));
+});
+
+// The timers are stubbed, so the demo never delivers a status by itself. Capture the callbacks the app
+// hands to the device and feed statuses through them: a removed or renamed element id then throws here.
+function withCallbacks() {
+  let cb = null;
+  const { els, win } = load('?demo=1', (w) => {
+    const orig = w.Demo.create;
+    w.Demo.create = (c) => { cb = c; return orig(c); };
+  });
+  assert.ok(cb, 'app.js did not create the device');
+  return { cb, els, win };
+}
+
+test('renderStatus handles a full status from the demo model', () => {
+  const { cb, win } = withCallbacks();
+  const status = win.Demo.createModel(Date.now(), 0).status();
+  cb.onInfo({ role: 0, roleText: 'Receiver', transport: 0, transportText: 'CAN', fw: 'x' }, 'Webasto-RX-TEST');
+  assert.doesNotThrow(() => cb.onStatus(status));
+  assert.doesNotThrow(() => cb.onStatus(Object.assign({}, status, { phase: 2, powerW: 4200, climateActive: true, climateStatus: 3, remainingMin: 40 })));
+});
+
+test('renderStatus handles a sender status with missing values', () => {
+  const { cb, els, win } = withCallbacks();
+  const status = Object.assign(win.Demo.createModel(Date.now(), 0).status(), {
+    interior: null, interiorValid: false, outside: null, coolant: null, voltage: null, odometer: null,
+    fuelUsedMl: 0, fuelRateLph: 0, stale: true, busAwake: false, errorCode: 0,
+  });
+  cb.onInfo({ role: 1, roleText: 'Sender', transport: 2, transportText: 'kein', fw: 'x' }, 'Webasto-TX-TEST');
+  assert.doesNotThrow(() => cb.onStatus(status));
+  assert.strictEqual(els.heroTemps.hidden, true, 'hero temperature must hide without a sensor value');
+  assert.match(els.stateSub.textContent, /veraltet/);
 });
