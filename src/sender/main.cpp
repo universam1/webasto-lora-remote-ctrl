@@ -314,7 +314,6 @@ static const char *menuLabel(MenuItem item)
   case MenuItem::ClimateOn: return "Klima an";
   case MenuItem::ClimateOff: return "Klima aus";
   case MenuItem::QueryStatus: return "Abfrage";
-  case MenuItem::BlePair: return "BLE koppeln";
   case MenuItem::BleClear: return "Bindungen loesch.";
   case MenuItem::RangeTest: return "Ping-Pong";
   case MenuItem::TxPower: return "TX-Leistung";
@@ -735,7 +734,6 @@ static void handleMenuSelection(MenuItem item)
       rangeStart(0);
     break;
 #if defined(ENABLE_BLE) && ENABLE_BLE
-  case MenuItem::BlePair: sbl::shared().pairRequest.store(true); break;
   case MenuItem::BleClear: sbl::shared().clearRequest.store(true); break;
 #endif
   default: break;

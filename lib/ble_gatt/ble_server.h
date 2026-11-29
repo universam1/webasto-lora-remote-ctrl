@@ -9,7 +9,7 @@
 //  * service(now) and notifyResult() are the ONLY places that call notify() / setValue().
 //    The coordinator must call them from one single task (service() about every 100 ms).
 //    They never block. Do not call them from any other context.
-//  * openPairingWindow(), clearBonds(), pairingWindowOpen(), the getters are safe from any task.
+//  * clearBonds() and the getters are safe from any task.
 #if defined(ENABLE_BLE) && ENABLE_BLE
 
 #include <stddef.h>
@@ -22,12 +22,6 @@
 #include "../rt/commands.h"
 #include "ble_cmd.h"
 
-#ifndef BLE_DEFAULT_PASSKEY
-#define BLE_DEFAULT_PASSKEY 123456u
-#endif
-#ifndef BLE_PAIRING_WINDOW_MS
-#define BLE_PAIRING_WINDOW_MS 120000u
-#endif
 #ifndef BLE_STATUS_MIN_INTERVAL_MS
 #define BLE_STATUS_MIN_INTERVAL_MS 1000u  // plain value changes
 #endif
@@ -56,11 +50,9 @@ class BleServer {
   // Owner task (same one as service()). Encodes and notifies on the Result characteristic.
   void notifyResult(const rt::CmdEvent& ev);
 
-  // Pairing control (any task).
-  void openPairingWindow(uint32_t now);
-  bool pairingWindowOpen(uint32_t now) const;
+  // Removes all bonds and drops the connections (any task). Pairing itself needs no menu step:
+  // every central that knows the passkey can bond at any time.
   void clearBonds();
-  bool defaultPasskeyInUse() const { return passkey_ == BLE_DEFAULT_PASSKEY; }
 
   bool connected() const { return connCount_.load() > 0; }
   uint8_t connectionCount() const { return connCount_.load(); }
@@ -74,7 +66,6 @@ class BleServer {
   void onCommandWrite(const uint8_t* data, size_t len);
   void onSubscribed(bool on);
   void touch();
-  bool windowOpenNow() const;
   int bondsAtConnect(uint16_t handle) const;
 
  private:
@@ -89,13 +80,11 @@ class BleServer {
   NimBLECharacteristic* chrResult_ = nullptr;
   CommandQueue* queue_ = nullptr;
   StatusProvider provider_ = nullptr;
-  uint32_t passkey_ = BLE_DEFAULT_PASSKEY;
+  uint32_t passkey_ = 0;  // set by begin(); the caller must pass the secret BLE_PASSKEY
 
   std::atomic<uint8_t> connCount_{0};
   std::atomic<uint32_t> lastActivity_{0};
   std::atomic<bool> subscribed_{false};
-  std::atomic<bool> windowOpen_{false};
-  std::atomic<uint32_t> windowStart_{0};
   struct ConnSlot {
     std::atomic<int32_t> handle{-1};
     std::atomic<int32_t> bonds{0};

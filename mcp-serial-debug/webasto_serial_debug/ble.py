@@ -21,7 +21,6 @@ from . import profile as P
 logger = logging.getLogger("webasto-serial-debug")
 
 NAME_PREFIX = "Webasto-"
-DEFAULT_PASSKEY = 123456  # BLE_DEFAULT_PASSKEY in lib/ble_gatt/ble_server.h
 AGENT_PATH = "/webasto/debug_agent"
 MAC_RE = re.compile(r"^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$")
 CREDENTIALS_H = Path(__file__).resolve().parents[2] / "include" / "credentials.h"
@@ -43,7 +42,8 @@ class BleError(RuntimeError):
 
 def resolve_passkey(passkey: int | str | None, credentials_path: Path = CREDENTIALS_H) -> tuple[int, str]:
     """Return (passkey, source). Order: parameter, env WEBASTO_BLE_PASSKEY, BLE_PASSKEY define in
-    include/credentials.h (only that line is read), firmware default 123456."""
+    include/credentials.h (only that line is read). The firmware has no default passkey, so without
+    a source this raises BleError."""
     if passkey not in (None, ""):
         return int(passkey), "parameter"
     env = os.environ.get("WEBASTO_BLE_PASSKEY", "").strip()
@@ -57,7 +57,8 @@ def resolve_passkey(passkey: int | str | None, credentials_path: Path = CREDENTI
                     return int(m.group(1)), f"BLE_PASSKEY in {credentials_path}"
     except OSError:
         pass
-    return DEFAULT_PASSKEY, "firmware default (BLE_DEFAULT_PASSKEY)"
+    raise BleError(f"no BLE passkey: pass `passkey`, set env WEBASTO_BLE_PASSKEY or define BLE_PASSKEY in "
+                   f"{credentials_path} (the firmware has no default passkey)")
 
 
 def is_webasto(name: str | None, service_uuids: Iterable[str] | None = None) -> bool:
@@ -335,13 +336,13 @@ class BleTool:
             return bytes(await asyncio.wait_for(client.read_gatt_char(uuid), timeout_s))
         except asyncio.TimeoutError:
             raise BleError(f"read {uuid[4:8]} timed out after {timeout_s:.0f} s (no bond? an encrypted read "
-                           "without a bond hangs; run ble_pair with the pairing window open)") from None
+                           "without a bond hangs; run ble_pair first)") from None
 
     async def _require_bond(self, addr: str) -> dict[str, Any] | None:
         bonded = await self._bonded_map()
         d = bonded.get(addr)
         if d is not None and not d["paired"]:
-            raise BleError(f"{addr} is not bonded with this PC; run ble_pair first (open 'BLE koppeln' on the device)")
+            raise BleError(f"{addr} is not bonded with this PC; run ble_pair first")
         return d
 
     # -- tools
@@ -382,15 +383,15 @@ class BleTool:
                 step = "verify (read info)"
                 await asyncio.sleep(0.5)
                 if not client.is_connected:
-                    raise BleError("device dropped the connection right after pairing: its pairing window is "
-                                   "probably closed (menu 'BLE koppeln', 120 s) or the passkey is wrong")
+                    raise BleError("device dropped the connection right after pairing: the passkey is "
+                                   "probably wrong (it must match BLE_PASSKEY in the firmware's credentials.h)")
                 info = P.decode_info(await self._read(client, P.INFO_UUID, 10))
                 return {"ok": True, "address": addr, "name": name, "passkey_source": source, "agent": agent_note,
                         "agent_log": list(self.bluez.agent_log), "info": info}
             except Exception as e:
                 reason = f"{step}: {type(e).__name__}: {e}"
                 if step == "verify (read info)" and client is not None and not client.is_connected:
-                    reason += " (device disconnected: pairing window closed?)"
+                    reason += " (device disconnected: wrong passkey?)"
                 removed = False
                 post = (await self._bonded_map()).get(addr)
                 if post and post["paired"]:  # half bond on our side only: drop it, it would not work
@@ -403,7 +404,8 @@ class BleTool:
                         reason += f"; removing stale bond failed: {e2}"
                 return {"ok": False, "address": addr, "name": name, "reason": reason, "passkey_source": source,
                         "agent_log": list(self.bluez.agent_log), "stale_bond_removed": removed,
-                        "hint": "open the pairing window on the device (menu 'BLE koppeln', 120 s), then retry"}
+                        "hint": "check that the passkey equals BLE_PASSKEY of the flashed firmware, remove stale "
+                                "bonds with ble_unpair (and 'Bindungen loeschen' on the device), then retry"}
             finally:
                 await self._disconnect(client)
 

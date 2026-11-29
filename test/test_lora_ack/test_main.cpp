@@ -85,7 +85,7 @@ void test_menu_clamp() {
   TEST_ASSERT_EQUAL(2, rt::menuClampSelected(2, 5));
 }
 
-// Item numbers as in MenuItem: 0 Start .. 4 QueryStatus, 5 BlePair, 6 BleClear, 7 RangeTest, 8 TxPower.
+// Example numbering (the mask helpers know no names): 0 Start .. 4 QueryStatus, 5 BLE, 6 BLE, 7 RangeTest, 8 TxPower.
 void test_menu_mask() {
   const uint8_t kMax = 9;
   const uint16_t common = 0x1F, ble = 0x60, range = 0x80, txp = 0x100;

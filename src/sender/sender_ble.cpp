@@ -16,9 +16,7 @@
 #ifndef FW_VERSION
 #define FW_VERSION "phase-d"
 #endif
-#ifndef BLE_PASSKEY
-#define BLE_PASSKEY BLE_DEFAULT_PASSKEY
-#endif
+// BLE_PASSKEY comes from include/credentials.h (project_config.h stops the build without it).
 
 namespace sbl {
 namespace {
@@ -43,7 +41,6 @@ void bleTaskFn(void*) {
   rt::LoopTimer timer(kPeriodMs);
   for (;;) {
     const uint32_t now = millis();
-    if (c.pairRequest.exchange(false)) g_ble.openPairingWindow(now);
     if (c.clearRequest.exchange(false)) g_ble.clearBonds();
     g_ble.service(now);
     rt::CmdEvent ev;
@@ -68,7 +65,6 @@ bool start(uint32_t staleAfterMs) {
     Serial.println("[setup] BLE queues failed");
     return false;
   }
-  c.defaultPasskey.store((uint32_t)BLE_PASSKEY == (uint32_t)BLE_DEFAULT_PASSKEY);
   uint8_t mac[6] = {0};
   esp_read_mac(mac, ESP_MAC_BT);
   if (!ble::makeBleName(c.name, sizeof(c.name), ble::RoleSender, mac)) {
@@ -76,7 +72,6 @@ bool start(uint32_t staleAfterMs) {
     return false;
   }
   Serial.printf("[setup] BLE name: %s\n", c.name);
-  if (c.defaultPasskey.load()) Serial.println("[setup] BLE: default passkey in use, set -D BLE_PASSKEY=...");
   // Transport "none": the sender has no heater transport, it relays over LoRa.
   if (!g_ble.begin(c.cmdQueue, ble::RoleSender, ble::TransportNone, FW_VERSION, c.name,
                    (uint32_t)BLE_PASSKEY)) {

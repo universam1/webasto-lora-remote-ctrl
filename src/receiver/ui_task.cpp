@@ -79,7 +79,6 @@ void handleMenu(MenuItem item) {
     case MenuItem::ClimateOn: pushMenuCommand(rt::CmdType::ClimateSet); break;  // stored target and duration
     case MenuItem::ClimateOff: pushMenuCommand(rt::CmdType::ClimateOff); break;
     case MenuItem::QueryStatus: pushMenuCommand(rt::CmdType::Query); break;
-    case MenuItem::BlePair: ctx().blePairRequest.store(true); break;
     case MenuItem::BleClear: ctx().bleClearRequest.store(true); break;
     case MenuItem::TxPower: {
       const int next = wh::nextMenuDbm(ctx().txDbm.load());
@@ -214,9 +213,6 @@ void drawNormal(uint32_t now, const wh::SystemSnapshot& s, bool haveSnap) {
 #endif
   g_ui.setLine(4, l4);
   String l5;
-#if defined(ENABLE_BLE) && ENABLE_BLE
-  if (ctx().bleDefaultPasskey.load() && ((now / 3000) & 1)) l5 = "BLE: Standard-Passkey!";
-#endif
 #ifdef ENABLE_MQTT_CONTROL
   if (l5.length() == 0) {
     const uint8_t st = netTaskLinkState();
@@ -225,8 +221,7 @@ void drawNormal(uint32_t now, const wh::SystemSnapshot& s, bool haveSnap) {
 #endif
 #if defined(ENABLE_BLE) && ENABLE_BLE
   // Every third 3 s slot shows the BLE name (so it is visible even while WiFi/MQTT text occupies the line).
-  if (ctx().bleOk.load() && (now / 3000) % 3 == 2 && !(ctx().bleDefaultPasskey.load() && ((now / 3000) & 1)))
-    l5 = ctx().bleName;
+  if (ctx().bleOk.load() && (now / 3000) % 3 == 2) l5 = ctx().bleName;
 #endif
   if (!h.healthy) l5 = h.healthDetail == 4 ? "W-BUS gestoert" : "CAN gestoert";
   g_ui.setLine(5, l5);
