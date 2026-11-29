@@ -46,9 +46,7 @@ struct Ctx {
   std::atomic<uint32_t> stopEventsDropped{0};  // subset of eventsDropped: events of Stop commands
   std::atomic<uint32_t> eventsUnrouted{0};     // source without a consumer (menu, climate)
   // uiTask -> bleTask requests (the BLE owner task executes them).
-  std::atomic<bool> blePairRequest{false};
   std::atomic<bool> bleClearRequest{false};
-  std::atomic<bool> bleDefaultPasskey{false};
   std::atomic<bool> bleConnected{false};
   char bleName[ble::kNameLen] = {0};  // written once by startBleTask before bleOk is set
   std::atomic<bool> bleOk{false};  // BLE stack started (set by startBleTask); the BLE menu items need it

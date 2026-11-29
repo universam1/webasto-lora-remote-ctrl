@@ -90,12 +90,12 @@ advertising, so it will not show up in a scan.
 
 ### Pairing
 
-- **Pairing window:** the boards only accept a new bond while their pairing window is open (menu
-  "BLE koppeln", 120 s). Outside it they drop the connection right after pairing, and `ble_pair`
-  reports that and removes the half-made bond on the PC.
+- **No pairing window:** a central that knows the passkey can bond at any time, there is no menu
+  step on the device. With a wrong passkey the device drops the connection right after pairing, and
+  `ble_pair` reports that and removes the half-made bond on the PC.
 - **Passkey source, in this order:** the `passkey` parameter, env `WEBASTO_BLE_PASSKEY`, the
-  `BLE_PASSKEY` define in `../include/credentials.h` (the server reads only that line), and finally
-  the firmware default 123456.
+  `BLE_PASSKEY` define in `../include/credentials.h` (the server reads only that line). The
+  firmware has no default passkey; without a source `ble_pair` fails.
 - A BlueZ agent (KeyboardOnly) on the system D-Bus answers the passkey request. It is registered once
   per server process and becomes the default agent if no other one is.
 

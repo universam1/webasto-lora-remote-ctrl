@@ -61,12 +61,11 @@
       <details id="pairHelp" class="pair-help">
         <summary>Erste Kopplung – so geht’s</summary>
         <ol>
-          <li>Am Gerät (Sender oder Receiver) im Menü <b>„BLE koppeln“</b> wählen. Das Fenster ist 2 Minuten offen.</li>
-          <li>Hier auf <b>„Verbinden“</b> tippen und das Gerät <b>Webasto-RX-…</b> oder <b>Webasto-TX-…</b> wählen.</li>
-          <li>Android fragt nach einem Code: den <b>BLE-Passkey</b> aus <code>credentials.h</code> eingeben (Standard <code>123456</code>, wenn keiner gesetzt ist).</li>
-          <li>Danach verbindet die App künftig von selbst, ohne Fenster und ohne Code.</li>
+          <li>Hier auf <b>„Verbinden“</b> tippen und das Gerät <b>Webasto-RX-…</b> oder <b>Webasto-TX-…</b> wählen. Am Gerät ist nichts zu tun.</li>
+          <li>Android fragt nach einem Code: den <b>BLE-Passkey</b> aus <code>include/credentials.h</code> (<code>BLE_PASSKEY</code>) eingeben.</li>
+          <li>Danach verbindet die App künftig von selbst, ohne Code.</li>
         </ol>
-        <p>Klappt es nicht: in den Android-Bluetooth-Einstellungen das Gerät „Webasto-…“ <b>entfernen</b> und die Schritte wiederholen. Ist das Fenster am Gerät schon zu, verwirft das Gerät die neue Kopplung.</p>
+        <p>Klappt es nicht: in den Android-Bluetooth-Einstellungen das Gerät „Webasto-…“ <b>entfernen</b>, am Gerät im Menü <b>„Bindungen löschen“</b> wählen und die Schritte wiederholen. Ein falscher Code lässt das Gerät die Verbindung sofort trennen. Ein Gerät speichert höchstens 3 Kopplungen.</p>
       </details>
     </div>
 

@@ -7,7 +7,7 @@
 //   main loop (core 1)  --snap (SnapshotBuffer, single writer)-->  bleTask (core 0): status characteristic
 //   NimBLE host task    --cmdQueue (push, timeout 0)------------->  main loop: startJob()
 //   main loop           --events (push, timeout 0)--------------->  bleTask: result characteristic
-//   main loop (menu)    --pairRequest / clearRequest (atomics)--->  bleTask
+//   main loop (menu)    --clearRequest (atomic)------------------>  bleTask
 // bleTask is the only caller of BleServer::service() and notifyResult().
 #include <atomic>
 #include <stdint.h>
@@ -33,12 +33,10 @@ struct Shared {
   rt::CommandQueue<rt::Command, 8> cmdQueue;   // NimBLE host -> main loop
   rt::CommandQueue<rt::CmdEvent, 8> events;    // main loop -> bleTask
   rt::SnapshotBuffer<Snap> snap;               // main loop -> bleTask
-  std::atomic<bool> pairRequest{false};
   std::atomic<bool> clearRequest{false};
   std::atomic<bool> connected{false};
   std::atomic<uint32_t> lastActivityMs{0};     // BLE connect/subscribe/command, for the keep-alive
   std::atomic<bool> ok{false};                 // stack started (menu items need it)
-  std::atomic<bool> defaultPasskey{false};
   char name[ble::kNameLen] = {0};              // written once before ok is set
 };
 

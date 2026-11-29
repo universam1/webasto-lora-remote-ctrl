@@ -38,7 +38,8 @@ def test_passkey_sources(tmp_path, monkeypatch):
     monkeypatch.setenv("WEBASTO_BLE_PASSKEY", "424242")
     assert B.resolve_passkey(None, creds) == (424242, "env WEBASTO_BLE_PASSKEY")
     monkeypatch.delenv("WEBASTO_BLE_PASSKEY")
-    assert B.resolve_passkey(None, tmp_path / "missing.h")[0] == 123456
+    with pytest.raises(B.BleError):  # no default passkey any more
+        B.resolve_passkey(None, tmp_path / "missing.h")
 
 
 def _feed(q, items, delay=0.01):

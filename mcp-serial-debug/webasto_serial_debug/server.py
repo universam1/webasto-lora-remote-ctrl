@@ -33,7 +33,7 @@ mcp = FastMCP(
         "Debug the Webasto ESP32 boards (receiver, sender, simulator). Serial: attach opens WITHOUT "
         "resetting the board; read_log/send_command/health work on a background buffer. Call detach_all "
         "before flashing with PlatformIO or opening a port elsewhere. BLE: ble_scan, ble_pair (needs the "
-        "device's pairing window open: menu 'BLE koppeln'), ble_read, ble_command, ble_watch. The CAN "
+        "BLE passkey, no menu step on the device), ble_read, ble_command, ble_watch. The CAN "
         "sniffer is handled by the webasto-can-capture server."
     ),
 )
@@ -222,11 +222,10 @@ async def ble_scan(timeout_s: float = 8) -> str:
 
 @mcp.tool()
 async def ble_pair(name_or_address: str, passkey: int | None = None) -> str:
-    """Pair (bond) this PC with a board. The device only accepts a NEW bond while its pairing window is
-    open: on the device, open the menu 'BLE koppeln' (120 s) first, otherwise it drops the link right
-    after pairing. `name_or_address`: receiver | sender, a BLE name (Webasto-RX-89CA), a unique part of
+    """Pair (bond) this PC with a board. No menu step on the device: the passkey is enough.
+    `name_or_address`: receiver | sender, a BLE name (Webasto-RX-89CA), a unique part of
     it, or a MAC. Passkey: parameter, else env WEBASTO_BLE_PASSKEY, else BLE_PASSKEY from
-    include/credentials.h, else the firmware default 123456. A BlueZ agent (KeyboardOnly) answers the
+    include/credentials.h (the firmware has no default passkey). A BlueZ agent (KeyboardOnly) answers the
     passkey request; it is registered once per server process. Returns ok or the failure reason; a
     half-made bond is removed again."""
     return _j(await B.guarded(ble_tool.pair(name_or_address, passkey), 90))

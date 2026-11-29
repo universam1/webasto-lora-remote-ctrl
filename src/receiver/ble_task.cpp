@@ -18,9 +18,7 @@
 #ifndef FW_VERSION
 #define FW_VERSION "phase-d"
 #endif
-#ifndef BLE_PASSKEY
-#define BLE_PASSKEY BLE_DEFAULT_PASSKEY
-#endif
+// BLE_PASSKEY comes from include/credentials.h (project_config.h stops the build without it).
 
 namespace rx {
 namespace {
@@ -73,7 +71,6 @@ void bleTaskFn(void*) {
   rt::LoopTimer timer(kPeriodMs);
   for (;;) {
     const uint32_t now = millis();
-    if (c.blePairRequest.exchange(false)) g_ble.openPairingWindow(now);
     if (c.bleClearRequest.exchange(false)) g_ble.clearBonds();
     g_ble.service(now);
     rt::CmdEvent ev;
@@ -91,7 +88,6 @@ void startBleTask() {
 #else
   const uint8_t transport = ble::TransportCan;
 #endif
-  ctx().bleDefaultPasskey.store((uint32_t)BLE_PASSKEY == (uint32_t)BLE_DEFAULT_PASSKEY);
   uint8_t mac[6] = {0};
   esp_read_mac(mac, ESP_MAC_BT);
   char* name = ctx().bleName;

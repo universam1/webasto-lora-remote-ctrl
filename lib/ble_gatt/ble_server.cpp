@@ -46,17 +46,10 @@ class ServerCb : public NimBLEServerCallbacks {
       server->disconnect(info.getConnHandle());
       return;
     }
-    // A bond was added by this pairing when the bond count grew since the connect.
-    const bool newBond = NimBLEDevice::getNumBonds() > s_->bondsAtConnect(info.getConnHandle());
-    if (newBond && !s_->windowOpenNow()) {
-      NimBLEDevice::deleteBond(info.getIdAddress());
-      server->disconnect(info.getConnHandle());
-      return;
-    }
     s_->touch();
   }
 
-  uint32_t passkey_ = BLE_DEFAULT_PASSKEY;
+  uint32_t passkey_ = 0;
 
  private:
   BleServer* s_;
@@ -164,19 +157,7 @@ bool BleServer::begin(CommandQueue& cmdQueue, uint8_t role, uint8_t transport, c
   return adv->start();
 }
 
-void BleServer::openPairingWindow(uint32_t now) {
-  windowStart_.store(now);
-  windowOpen_.store(true);
-}
-
-bool BleServer::pairingWindowOpen(uint32_t now) const {
-  return windowOpen_.load() && (uint32_t)(now - windowStart_.load()) < BLE_PAIRING_WINDOW_MS;
-}
-
-bool BleServer::windowOpenNow() const { return pairingWindowOpen(millis()); }
-
 void BleServer::clearBonds() {
-  windowOpen_.store(false);
   NimBLEDevice::deleteAllBonds();
   if (server_) {
     for (uint16_t h : server_->getPeerDevices()) server_->disconnect(h);

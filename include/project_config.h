@@ -1,9 +1,24 @@
 #pragma once
 
 // Local secrets (not in git): WiFi, MQTT, OTA and the BLE passkey. Included for every role,
-// so the sender (no MQTT) also gets BLE_PASSKEY. Optional: without the file the defaults apply.
-#if __has_include("credentials.h")
+// so the sender (no MQTT) also gets BLE_PASSKEY. MANDATORY: there are no defaults, the build
+// stops when the file or the BLE passkey is missing (in a git worktree: symlink the file from
+// the main checkout, see README).
+#if !__has_include("credentials.h")
+#error "include/credentials.h is missing. Copy 'credentials.h copy.template' to include/credentials.h and fill it in (in a git worktree: ln -s <main checkout>/include/credentials.h include/credentials.h)."
+#endif
 #include "credentials.h"
+
+#if defined(ENABLE_BLE) && ENABLE_BLE
+#ifndef BLE_PASSKEY
+#error "include/credentials.h: BLE_PASSKEY is not defined. Add a line '#define BLE_PASSKEY <six digits>u' with your own code (000000..999999, not 123456)."
+#endif
+#if (BLE_PASSKEY) > 999999
+#error "include/credentials.h: BLE_PASSKEY must be a 6-digit number (0..999999)."
+#endif
+#if (BLE_PASSKEY) == 123456
+#error "include/credentials.h: BLE_PASSKEY 123456 is the old public default. Choose your own code."
+#endif
 #endif
 
 // -------------------------
