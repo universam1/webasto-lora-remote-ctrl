@@ -7,6 +7,8 @@ with `tools/overrun_marker.py` in `fahrt_2026-11-29.overrun.jsonl`). **Speed is 
 an engine load or accelerator signal is not.** The heater frames (0x3E5, 0x5D3, 0x3E3) are
 documented in `can-t5-webasto.md`.
 
+All known IDs in one place: `can-t5-id-reference.md`.
+
 ## Setup facts
 
 - Our sniffer sits at the radio Quadlock (A9 CAN-H, A10 CAN-L), Komfort-CAN, 100 kbit/s.
