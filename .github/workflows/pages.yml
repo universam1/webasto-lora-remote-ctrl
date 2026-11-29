@@ -1,0 +1,54 @@
+name: Publish PWA to GitHub Pages
+
+# Publishes the folder pwa/ (without the tests) as a static site:
+#   https://universam1.github.io/webasto-lora-remote-ctrl/
+# Runs on every push to main that touches pwa/, and by hand.
+# Needs Settings > Pages > Source = "GitHub Actions" once (see README, section PWA).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'pwa/**'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test pwa/test/
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assemble the site (no tests)
+        run: |
+          mkdir _site
+          cp -r pwa/. _site/
+          rm -rf _site/test
+          touch _site/.nojekyll
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
