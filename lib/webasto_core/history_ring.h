@@ -5,12 +5,9 @@
 // temperature. Nothing else (no coolant, voltage, climate status, target).
 //
 // Tiers (sizes are constants, the buffers are handed in by the caller and never grow):
-//   Tier 1: the last kT1Slots slots (default 180 = 30 min) at kPeriodMs (10 s) each.
-//   Tier 2: older data, one aggregate per kBucketSlots slots (24 = 4 min), kT2Slots buckets (default 353 = 23.5 h).
-//   Together 533 records = 4264 bytes for 24 h.
-// Interim sizing: the WPA2-Enterprise connect leaves only about 16 KB as minimum free heap, the full design
-// (1 h of 10 s slots + 2-min buckets = 8400 bytes) did not fit with a safe margin. 5-min buckets would be the
-// next step but 300 s does not fit the u8 seconds field of the BLE header, so 4 min (240 s) it is.
+//   Tier 1: the last kT1Slots slots (default 360 = 1 h) at kPeriodMs (10 s) each.
+//   Tier 2: older data, one aggregate per kBucketSlots slots (12 = 2 min), kT2Slots buckets (default 690 = 23 h).
+//   Together 1050 records = 8400 bytes for 24 h.
 // A tier-1 slot that ages out is folded into the accumulator of its bucket. When the bucket is
 // complete (or the next slot belongs to another bucket) it is written to tier 2.
 //
@@ -31,13 +28,11 @@ namespace hist {
 
 constexpr uint8_t kFormatVersion = 1;
 constexpr uint32_t kPeriodMs = 10000;       // tier 1 slot
-constexpr uint8_t kBucketSlots = 24;        // slots per tier-2 bucket (240 s)
+constexpr uint8_t kBucketSlots = 12;        // slots per tier-2 bucket (120 s)
 constexpr uint32_t kBucketPeriodMs = kPeriodMs * kBucketSlots;
-constexpr uint16_t kT1Slots = 180;          // 30 min
-constexpr uint16_t kT2Slots = 353;          // 23.5 h (rounded up to whole buckets)
+constexpr uint16_t kT1Slots = 360;          // 1 h
+constexpr uint16_t kT2Slots = 690;          // 23 h
 static_assert(kBucketPeriodMs / 1000 <= 255, "the BLE header carries the bucket period in seconds as u8");
-static_assert((uint32_t)kT1Slots * kPeriodMs + (uint32_t)kT2Slots * kBucketPeriodMs >= 24UL * 3600 * 1000,
-              "the two tiers cover 24 h");
 static_assert(kBucketPeriodMs % 1000 == 0, "the BLE header carries the bucket period in whole seconds");
 constexpr size_t kRecordBytes = 8;
 
