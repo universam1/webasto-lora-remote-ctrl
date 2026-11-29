@@ -27,6 +27,7 @@ enum class CmdResult : uint8_t {
   NoBus = 6,
   BusOff = 7,
   Timeout = 8,
+  LowMemory = 9,  // history download refused: free heap under the safety margin
 };
 
 enum class ClimateStatus : uint8_t {

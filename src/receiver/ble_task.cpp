@@ -10,6 +10,7 @@
 #include "ble_name.h"
 #include "ble_server.h"
 #include "can_monitor.h"
+#include "history_store.h"
 #include "project_config.h"
 #include "status_codec.h"
 #include "task_stacks.h"
@@ -125,6 +126,7 @@ void startBleTask() {
     return;  // bleOk stays false: the menu hides the BLE items
   }
   g_ble.setStatusProvider(provideStatus);
+  g_ble.setHistorySource(historySource());
   ctx().bleOk.store(true);
   rt::TaskSpec spec = {"bleTask", bleTaskFn, rt::kStackBle, 2, 0, nullptr};
   rt::startTask(spec);

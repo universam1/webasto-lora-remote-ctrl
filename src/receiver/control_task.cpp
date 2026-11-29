@@ -8,6 +8,7 @@
 #include "climate_controller.h"
 #include "ds18b20_sensor.h"
 #include "heater_iface.h"
+#include "history_store.h"
 #include "project_config.h"
 #include "receiver_ctx.h"
 #include "task_stacks.h"
@@ -191,6 +192,7 @@ void controlTaskFn(void*) {
                      (uint32_t)(now - c.lastSenderRequestMs.load()) < (uint32_t)LORA_SENDER_ACTIVE_MS;
     s.nowMs = now;
     c.snapshot.write(s);
+    historyService(now, s);  // RAM history + heap guard
 
     timer.waitNext();
   }
