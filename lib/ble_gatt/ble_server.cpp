@@ -30,7 +30,7 @@ class ServerCb : public NimBLEServerCallbacks {
     s_->onConnected(info.getConnHandle(), NimBLEDevice::getNumBonds());
     server->updateConnParams(info.getConnHandle(), kConnMin, kConnMax, kConnLatency, kConnTimeout);
     // NimBLE stops advertising on connect; keep it up for further bonded devices.
-    if (server->getConnectedCount() < 3) NimBLEDevice::getAdvertising()->start();
+    if (server->getConnectedCount() < CONFIG_BT_NIMBLE_MAX_CONNECTIONS) NimBLEDevice::getAdvertising()->start();
   }
 
   void onDisconnect(NimBLEServer*, NimBLEConnInfo& info, int) override {
