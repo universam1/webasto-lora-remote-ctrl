@@ -1,6 +1,6 @@
 // Webasto LoRa receiver, Phase D task architecture.
 //
-// setup() only initialises hardware and starts the tasks; loop() is empty. Deep sleep is NOT
+// setup() only initialises hardware and starts the tasks, then deletes the loopTask. Deep sleep is NOT
 // supported any more (DISABLE_SLEEP semantics: the receiver never sleeps), because the LoRa,
 // CAN and BLE tasks have to run continuously.
 //
@@ -67,8 +67,13 @@ void setup() {
 #endif
   rx::historyBegin();  // mutex only; the buffers are allocated by ctrlTask after the first WiFi connect
   Serial.println("[setup] tasks started. Serial: txpower <2..20>|min|std|power|auto");
+  // The Arduino loopTask (8 KB stack, CONFIG_ARDUINO_LOOP_STACK_SIZE) only ran setup(): loop() has no work, the
+  // serial console is read by uiTask and serialEvent() is not used. Deleting it returns its stack and TCB to the
+  // heap before the WPA2-Enterprise connect peak. The idle task frees the memory.
+  rt::logHeap("setup done (loopTask still alive)");
+  vTaskDelete(nullptr);
 }
 
 void loop() {
-  vTaskDelay(pdMS_TO_TICKS(1000));
+  vTaskDelay(pdMS_TO_TICKS(1000));  // never reached: setup() deletes the loopTask
 }
