@@ -3,8 +3,11 @@
 Vehicle: VW T5.2, built 2013, factory water heater (WWZH, Webasto Thermo Top),
 roof control unit 7E7906453C (heat, ventilate, timer).
 
-**Status 2026-11-22 (evening): heat on and off work over CAN; ventilate-on currently does
-not.** The ESP32 sends 0x5D3 at the radio connector, with the ignition on or off and with
+**Status 2026-11-29: heat on and off work over CAN; ventilate-on does not without recoding
+the roof unit** (tests A–E below, under 0x5D3).
+
+Status 2026-11-22 (evening): heat on and off work over CAN; ventilate-on currently does
+not. The ESP32 sends 0x5D3 at the radio connector, with the ignition on or off and with
 the bus asleep. Since about 22:30 the roof unit sets bit 7 in 0x5D3 byte 0 (`80/82/84`).
 Commands must mirror that bit and be repeated until the roof unit echoes them. In this
 `8x` state the roof unit never adopts ventilate (`84`) from CAN. Verified in the car; the
@@ -190,6 +193,23 @@ value, then stop. The device stays in normal mode only for the burst.
   2. As soon as the heater reports ventilation, send 5× 0x3E5 with byte 0 = `09` (b0 + b3,
      optionally + b7), byte 1 = `09`, byte 7 = `01`. Copy bytes 2–6 from the real frame.
      Space the frames 100 ms apart, between the heater's own 200 ms frames.
+
+**Vent tests on 2026-11-29** (capture `vent_tests_2026-11-29`, 51 Tx frames, roof unit in
+the `80` state, ignition off, engine warm; **roof unit 6E not recoded**, no VCDS at hand):
+
+| Test | Sent | Result |
+|---|---|---|
+| A, `set_heater_mode("vent")` | 10× `5D3 84 00`, 500 ms | Not adopted. The heater answers every frame with ventilation (`00 09 … 01`) for about 0.3 s, then the panel's `80` wins. The user heard the blower switch on and off many times. |
+| B, `radio_impulse("on", vent_bits=true)` | wake `5D3 80 00`, then 5× `3E5 89 01 00 40 00 76 00 01` | No effect: panel stayed `80` for 5 s, heater stayed off. |
+| C, `set_heater_mode("vent", radio_emulation=true)` | 10× `5D3 84 00`; after the heater confirmed ventilation (567 ms), 5× `3E5 89 09 00 40 00 75 00 01` between the heater's own frames | Not adopted, same as A. This was the "next test" planned above; it fails without the FERNBED coding. |
+| D, panel menu mode set to "Lüften" by the user, then `set_heater_mode("heat")` | `5D3 82 00` | Adopted after 3 frames, but the heater **heats** (dosing pump on, byte 6 `01`). `82` means heat regardless of the panel's selected mode. Switched off with `80` (adopted after 2 frames). |
+| E, heat first, then vent while running | `82 00` (adopted after 5 frames, 2.4 s), 3 s later 10× `84 00` | The panel **switched itself off**: it sent `80` 0.8 s after our first `84`, then overrode every further `84` with `80` as in A. While running, the panel treats `84` as a command but answers with off, not with ventilate. |
+
+Conclusion: without recoding, ventilate cannot be started over CAN. The heater obeys 0x5D3
+immediately, but the roof unit is the master and rejects or turns off any external `84`. The
+remaining CAN option is the FERNBED coding (6E `…02` → `…03`) with tests B, C and E repeated;
+otherwise ventilation needs W-Bus. Sending `84` faster than the panel to drown it out is not
+an option: the heater flaps on and off (as heard in A) and it fights the panel on the bus.
 
 **Ventilation from the panel** (`panel_vent`): another ECU woke the bus (first frame 0x438).
 The roof unit sent `80`, then `84` 0.5 s later. 0x3E5 showed ventilation 0.17 s after that,
@@ -395,6 +415,9 @@ Order of work; each block ends with a decision or a result for this document.
   from the cluster for every block.
 
 **1. Heater: CAN or W-Bus (decides the transport)**
+Status 2026-11-29: tests B, C and a variant of E ran **without** step 2 (no VCDS) and failed,
+see "Vent tests on 2026-11-29". Steps 1–2 and 7 are still open; repeat B, C, E after step 2.
+
 1. VCDS: read and write down the coding of control unit 18 and of the roof unit (6E); read the
    fault memory of 18 as the starting point. Do **not** change 18 yet (DTC 02245).
 2. Roof unit 6E: `…02` to `…03`, then set mode "Lüften" and a run time under FERNBED.
@@ -447,7 +470,9 @@ Order of work; each block ends with a decision or a result for this document.
 1. **0x5D3 bit 7:** what it means, what set it, and how to get back to `00`. Candidates:
    ignition on/off, the panel menu, a long sleep.
 2. **Ventilate in the `8x` state:** why the roof unit rejects `84` from CAN while it
-   accepts `82` and `80`.
+   accepts `82` and `80`. 2026-11-29: also rejected with a spoofed radio start (B, C), and
+   while running `84` makes the panel switch off (E). Untested: the same with 6E coded
+   `…03` (FERNBED), and in the `00` state.
 3. **Off not adopted once** (`bit7_tests`, `tx_off_bit7_10x`, 10× `80` during full load);
    72 s later the same command worked. Cause unknown.
 4. **Long sleep:** does one frame still wake the bus after hours or overnight? The gateway may
