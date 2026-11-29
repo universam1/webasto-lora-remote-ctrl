@@ -1,44 +1,41 @@
 #!/usr/bin/env python3
-"""Generate the PWA icons (stdlib only). Usage: python3 tools/make_icons.py [outdir]"""
-import struct, sys, zlib, os
+"""Render the PWA icons from pwa/icons/logo.svg (needs rsvg-convert, from librsvg).
 
-BG = (11, 92, 171)
-FG = (255, 255, 255)
-FLAME = (255, 150, 40)
+Usage: python3 tools/make_icons.py [outdir]
 
+Writes icon-192.png, icon-512.png, icon-maskable-512.png and favicon.svg.
+The maskable icon is the same artwork scaled into the central safe zone
+(80 % circle) on a full-bleed background; favicon.svg has rounded corners.
+"""
+import os
+import re
+import subprocess
+import sys
 
-def png(path, size, safe):
-    # safe = fraction of the canvas used by the glyph (maskable needs the glyph inside ~60 %)
-    px = bytearray()
-    cx = size / 2
-    r = size * safe / 2
-    for y in range(size):
-        px.append(0)
-        for x in range(size):
-            dx, dy = (x - cx) / r, (y - cx) / r
-            col = BG
-            # house-like heater glyph: rounded box with flame
-            if abs(dx) < 0.8 and abs(dy) < 0.8 and (abs(dx) > 0.62 or abs(dy) > 0.62):
-                col = FG
-            # flame: teardrop approximated by a width that shrinks upward
-            if -0.45 < dy < 0.45:
-                w = 0.32 * (1 - ((dy + 0.45) / 0.9) ** 1.5) if dy < 0.25 else 0.32 * (1 - (dy - 0.25) / 0.2) ** 0.5
-                if abs(dx) < w:
-                    col = FLAME
-            px.extend(col)
-
-    def chunk(t, d):
-        c = struct.pack('>I', len(d)) + t + d
-        return c + struct.pack('>I', zlib.crc32(t + d) & 0xFFFFFFFF)
-
-    data = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', size, size, 8, 2, 0, 0, 0)) \
-        + chunk(b'IDAT', zlib.compress(bytes(px), 9)) + chunk(b'IEND', b'')
-    with open(path, 'wb') as f:
-        f.write(data)
-
-
-out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), '..', 'pwa', 'icons')
+here = os.path.dirname(os.path.abspath(__file__))
+out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(here, '..', 'pwa', 'icons')
+src = os.path.join(here, '..', 'pwa', 'icons', 'logo.svg')
 os.makedirs(out, exist_ok=True)
-png(os.path.join(out, 'icon-192.png'), 192, 0.92)
-png(os.path.join(out, 'icon-512.png'), 512, 0.92)
-png(os.path.join(out, 'icon-maskable-512.png'), 512, 0.62)
+
+svg = open(src, encoding='utf-8').read()
+if '<g id="art">' not in svg:
+    sys.exit('logo.svg must contain <g id="art"> around the artwork')
+
+# Farthest artwork point from the centre is ~242 px (van corners) of 512; the maskable safe circle
+# has radius 205 px, so scale by 0.8 -> ~194 px.
+MASK_SCALE = 0.8
+maskable = svg.replace('<g id="art">', '<g id="art" transform="translate(256 256) scale(%s) translate(-256 -256)">' % MASK_SCALE)
+
+favicon = svg.replace('<rect id="bg" width="512" height="512"', '<rect id="bg" width="512" height="512" rx="112"')
+
+
+def render(text, name, size):
+    subprocess.run(['rsvg-convert', '-w', str(size), '-h', str(size), '-o', os.path.join(out, name)],
+                   input=text.encode('utf-8'), check=True)
+
+
+render(svg, 'icon-192.png', 192)
+render(svg, 'icon-512.png', 512)
+render(maskable, 'icon-maskable-512.png', 512)
+with open(os.path.join(out, 'favicon.svg'), 'w', encoding='utf-8') as f:
+    f.write(favicon)

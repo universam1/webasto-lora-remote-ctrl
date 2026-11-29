@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- Standheizung: Camper-Van (Seitenansicht) mit Flamme und Waermewellen auf dem Dach. Quelle fuer tools/make_icons.py -->
+  <rect id="bg" width="512" height="512" fill="#0b5cab"/>
+  <g id="art">
+    <!-- Waermewellen -->
+    <g fill="none" stroke="#ffd166" stroke-width="15" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M120 128 q-22 28 0 56 q22 28 0 56"/>
+      <path d="M392 128 q22 28 0 56 q-22 28 0 56"/>
+    </g>
+    <!-- Flamme -->
+    <path fill="#ff8a1f" d="M258 52 C262 112 332 146 332 220 C332 258 300 284 256 284 C212 284 180 258 180 220 C180 186 198 166 208 140 C226 156 232 168 234 182 C250 150 256 106 258 52 Z"/>
+    <path fill="#ffd166" d="M256 160 C262 192 294 210 294 240 C294 262 278 282 256 282 C234 282 218 262 218 240 C218 218 238 208 244 188 C250 194 254 180 256 160 Z"/>
+    <!-- Van -->
+    <path fill="#ffffff" d="M78 280 H338 C352 280 358 284 366 294 L420 340 C434 342 450 350 450 366 V398 H78 Z"/>
+    <path fill="#ffffff" d="M78 280 Q60 280 60 298 V398 H78 Z"/>
+    <!-- Fenster -->
+    <path fill="#0b5cab" d="M338 298 H350 L394 338 H338 Z"/>
+    <path fill="#0b5cab" d="M104 298 H196 V338 H104 Z"/>
+    <path fill="#0b5cab" d="M214 298 H322 V338 H214 Z"/>
+    <!-- Raeder -->
+    <circle cx="150" cy="398" r="56" fill="#0b5cab"/>
+    <circle cx="372" cy="398" r="56" fill="#0b5cab"/>
+    <circle cx="150" cy="398" r="40" fill="#0a2f5a"/>
+    <circle cx="372" cy="398" r="40" fill="#0a2f5a"/>
+    <circle cx="150" cy="398" r="15" fill="#ffffff"/>
+    <circle cx="372" cy="398" r="15" fill="#ffffff"/>
+  </g>
+</svg>
