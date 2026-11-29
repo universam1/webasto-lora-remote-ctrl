@@ -5,7 +5,7 @@
 }(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var VERSION = '2.2.0';
+  var VERSION = '2.3.0';
   var STALE_MS = 30000;
 
   var PRESETS = [
@@ -70,7 +70,8 @@
   // Status summary for navigator.share. opts: {phaseText, hour12, now}
   function shareText(s, opts) {
     opts = opts || {};
-    var parts = ['Standheizung: ' + ((opts.phaseText && opts.phaseText[s.phase]) || 'Unbekannt')];
+    var phase = isAux(s) ? 'Zuheizer läuft' : (opts.phaseText && opts.phaseText[s.phase]) || 'Unbekannt';
+    var parts = ['Standheizung: ' + phase];
     if (s.errorCode) parts.push('Fehler: ' + errorInfo(s.errorCode).title);
     if (s.interior !== null) parts.push('Innen ' + fmtNum(s.interior) + ' °C');
     if (s.outside !== null) parts.push('Außen ' + fmtNum(s.outside) + ' °C');
@@ -83,14 +84,27 @@
   }
 
   // Vehicle values from the Komfort-CAN (receiver only; null = unknown, '–' on screen).
+  // Evidence is thin for some of them: fuel level, driver door, low beam and reverse gear were each
+  // seen in one test only, and the speed scale rests on one reading at about 30 km/h (gear too).
+  function known(v) { return v !== null && v !== undefined; }
+  function yesNo(v, yes, no) { return known(v) ? (v ? yes : no) : '–'; }
+  function gearText(s) {
+    if (s.reverseGear === true) return 'Rückwärtsgang';
+    if (!known(s.gear)) return '–';
+    if (s.gear >= 1 && s.gear <= 3) return s.gear + '. Gang';
+    if (s.gear === 4) return 'höherer Gang (4./5.)';
+    if (known(s.speedKmh) && s.speedKmh <= 5) return 'steht';
+    if (s.clutchPressed === true) return 'ausgekuppelt';
+    return 'nicht erkannt';
+  }
   function vehicleText(s) {
     var engine = '–';
-    var rpm = s.rpm === null || s.rpm === undefined ? null : Math.round(s.rpm) + ' U/min';
+    var rpm = known(s.rpm) ? Math.round(s.rpm) + ' U/min' : null;
     if (s.engineRunning === true) engine = rpm ? 'läuft, ' + rpm : 'läuft';
     else if (s.engineRunning === false) engine = 'aus';
     else if (rpm) engine = rpm;
     var pedals = '–';
-    if (s.clutchPressed !== null && s.clutchPressed !== undefined) {
+    if (known(s.clutchPressed)) {
       var p = [];
       if (s.clutchPressed) p.push('Kupplung');
       if (s.brakePressed) p.push('Bremse');
@@ -98,9 +112,16 @@
     }
     return {
       engine: engine,
-      speed: s.speedKmh === null || s.speedKmh === undefined ? '–' : fmtNum(s.speedKmh, 0) + ' km/h',
-      fuel: s.fuelLevelL === null || s.fuelLevelL === undefined ? '–' : s.fuelLevelL + ' l',
-      pedals: pedals
+      speed: known(s.speedKmh) ? fmtNum(s.speedKmh, 0) + ' km/h' : '–',
+      fuel: known(s.fuelLevelL) ? s.fuelLevelL + ' l' : '–',
+      pedals: pedals,
+      gear: gearText(s),
+      reverse: yesNo(s.reverseGear, 'eingelegt', 'nicht eingelegt'),
+      door: yesNo(s.driverDoorOpen, 'offen', 'zu'),
+      lowBeam: yesNo(s.lowBeam, 'an', 'aus'),
+      // the firmware reports the blower only with the ignition on (0x5E1 reads "on" with the key off too)
+      blower: known(s.cabinBlowerOn) ? (s.cabinBlowerOn ? 'an' : 'aus') : known(s.driverDoorOpen) && s.ignitionOn === false ? 'nur mit Zündung' : '–',
+      engineCoolant: known(s.engineCoolant) ? fmtNum(s.engineCoolant, 1) + ' °C' : '–'
     };
   }
 
@@ -116,6 +137,9 @@
   var CLIMATE_IDLE = { 1: 'Ziel erreicht', 2: 'Startet', 3: 'Startet', 4: 'Klima pausiert', 5: 'Fühlerfehler', 6: 'Spannung zu niedrig', 7: 'Start fehlgeschlagen' };
   var CLIMATE_HINT = { 4: 'Wartet nach dem letzten Heizlauf', 5: 'Der Innenfühler liefert keinen Wert', 6: 'Startet erst wieder bei mehr Bordspannung', 7: 'Klima-Sitzung neu starten' };
   var KIND = ['unknown', 'off', 'heating', 'runon', 'vent', 'error'];
+  // Zuheizer: the heater burns (phase Heizt), but the vehicle started it with the engine running,
+  // not the roof unit or this app.
+  function isAux(s) { return s.phase === 2 && !!s.auxHeater; }
 
   // One consistent description of the state for the overview and the climate tab.
   // s: parsed status. opts: {now, hour12}. Returns {kind, title, sub, flags, interior, target}.
@@ -129,12 +153,13 @@
     var target = climate && isFinite(s.targetC) ? s.targetC : null;
     var title, sub = [];
     if (hasErr) title = errorInfo(s.errorCode).title;
-    else if (kind === 'heating') title = 'Heizt';
+    else if (kind === 'heating') title = isAux(s) ? 'Zuheizer läuft' : 'Heizt';
     else if (kind === 'runon') title = 'Nachlauf';
     else if (kind === 'vent') title = 'Lüftet';
     else if (kind === 'off') title = climate ? (CLIMATE_IDLE[s.climateStatus] || 'Klima wartet') : 'Aus';
     else title = 'Unbekannt';
     if (kind === 'runon') sub.push('Wasserpumpe läuft nach');
+    if (kind === 'heating' && isAux(s)) sub.push('Vom Fahrzeug gestartet, Motor läuft');
     if (climate) {
       if (kind === 'off' && CLIMATE_HINT[s.climateStatus]) sub.push(CLIMATE_HINT[s.climateStatus]);
       // Idle: at or above the target, the next run starts once the cabin drops below it (hysteresis 0).
@@ -166,6 +191,6 @@
     ROLE_PREFIX: ROLE_PREFIX, pickDevice: pickDevice, roleLabel: roleLabel, transportLabel: transportLabel, stateSummary: stateSummary,
     VERSION: VERSION, STALE_MS: STALE_MS, PRESETS: PRESETS, DURATIONS: DURATIONS, ERR_HELP: ERR_HELP,
     errorInfo: errorInfo, agoText: agoText, isStale: isStale, clock: clock, fmtNum: fmtNum, clamp: clamp,
-    hm: hm, presetLabel: presetLabel, matchPreset: matchPreset, shareText: shareText, vehicleText: vehicleText
+    hm: hm, presetLabel: presetLabel, matchPreset: matchPreset, shareText: shareText, vehicleText: vehicleText, isAux: isAux
   };
 }));

@@ -122,11 +122,21 @@
       $('vFuelSub').textContent = rate;
     }
     $('vOdo').textContent = s.odometer === null ? '–' : nf(s.odometer) + ' km';
+    $('vTransport').textContent = s.transportHealthy ? 'in Ordnung' : 'gestört';
+    $('vLastCmd').textContent = s.lastCmdId ? 'Nr. ' + s.lastCmdId + ', ' + P.resultText(s.lastCmdResult) : '–';
+    $('vIgnition').textContent = s.ignitionOn ? 'an' : 'aus';
     var veh = U.vehicleText(s);
     $('vEngine').textContent = veh.engine;
+    $('vEngineCoolant').textContent = veh.engineCoolant;
     $('vSpeed').textContent = veh.speed;
-    $('vTank').textContent = veh.fuel;
+    $('vGear').textContent = veh.gear;
+    $('vReverse').textContent = veh.reverse;
     $('vPedals').textContent = veh.pedals;
+    $('vDoor').textContent = veh.door;
+    $('vLowBeam').textContent = veh.lowBeam;
+    $('vBlower').textContent = veh.blower;
+    $('vTank').textContent = veh.fuel;
+    applyRole();
 
     var eb = $('errBox');
     if (hasErr) {
@@ -155,7 +165,7 @@
     var la = $('linkAge');
     if (roleOfDevice === 1) {
       la.hidden = false;
-      la.textContent = 'Funkkontakt zum Fahrzeug ' + (s.linkAgeSaturated ? 'vor mehr als 4 min' : 'vor ' + s.linkAgeS + ' s') + ', Empfang ' + (s.rssi > -100 ? 'gut' : s.rssi > -115 ? 'schwach' : 'sehr schwach') + ' (' + String(s.rssi).replace('-', '−') + ' dBm)';
+      la.textContent = 'Funkkontakt zum Fahrzeug ' + (s.linkAgeSaturated ? 'vor mehr als 4 min' : 'vor ' + s.linkAgeS + ' s') + ', Empfang ' + (s.rssi > -100 ? 'gut' : s.rssi > -115 ? 'schwach' : 'sehr schwach') + ' (' + String(s.rssi).replace('-', '−') + ' dBm, Rauschabstand ' + String(s.snr).replace('-', '−') + ' dB)';
     } else la.hidden = true;
     $('btnShare').hidden = !navigator.share;
 
@@ -163,6 +173,13 @@
     if (smp && hist.add(smp)) dirty = true;
     if (phaseChanged) updateSparks();
     updateAge();
+  }
+
+  // The remote (sender) gets no engine, body or tank values over LoRa: hide those rows there.
+  function applyRole() {
+    var sender = roleOfDevice === 1;
+    $('moreGrid').classList.toggle('is-sender', sender);
+    $('rxHint').hidden = !sender;
   }
 
   function updateAge() {
@@ -264,7 +281,7 @@
     onInfo: function (info, name) {
       roleOfDevice = info.role; devLabel = name || ''; lastInfo = info;
       $('devName').textContent = name || info.roleText;
-      renderInfoLine(); updateTx();
+      renderInfoLine(); updateTx(); applyRole();
     },
     onStatus: renderStatus,
     onError: function (m) { setCmdLine(m, 'err'); toast(m, 'err'); if (/^Verbindung fehlgeschlagen/.test(m)) openPairHelp(); },

@@ -97,14 +97,52 @@ test('roleLabel and transportLabel use plain words', () => {
   assert.strictEqual(U.transportLabel(0), 'Heizung über CAN');
 });
 
+const DASHES = { engine: '–', speed: '–', fuel: '–', pedals: '–', gear: '–', reverse: '–', door: '–', lowBeam: '–',
+  blower: '–', engineCoolant: '–' };
+
 test('vehicleText', () => {
-  const unk = { rpm: null, speedKmh: null, fuelLevelL: null, engineRunning: null, clutchPressed: null, brakePressed: null };
-  assert.deepStrictEqual(U.vehicleText(unk), { engine: '–', speed: '–', fuel: '–', pedals: '–' });
-  assert.deepStrictEqual(U.vehicleText({}), { engine: '–', speed: '–', fuel: '–', pedals: '–' });
-  const drive = { rpm: 1547, speedKmh: 31.5, fuelLevelL: 33, engineRunning: true, clutchPressed: false, brakePressed: true };
-  assert.deepStrictEqual(U.vehicleText(drive), { engine: 'läuft, 1547 U/min', speed: '32 km/h', fuel: '33 l', pedals: 'Bremse getreten' });
+  const unk = { rpm: null, speedKmh: null, fuelLevelL: null, engineRunning: null, clutchPressed: null, brakePressed: null,
+    driverDoorOpen: null, lowBeam: null, reverseGear: null, cabinBlowerOn: null, gear: null, engineCoolant: null };
+  assert.deepStrictEqual(U.vehicleText(unk), DASHES);
+  assert.deepStrictEqual(U.vehicleText({}), DASHES);
+  const drive = { rpm: 1547, speedKmh: 31.5, fuelLevelL: 33, engineRunning: true, clutchPressed: false, brakePressed: true,
+    driverDoorOpen: false, lowBeam: true, reverseGear: false, cabinBlowerOn: true, gear: 0, engineCoolant: 59.2, ignitionOn: true };
+  assert.deepStrictEqual(U.vehicleText(drive), { engine: 'läuft, 1547 U/min', speed: '32 km/h', fuel: '33 l', pedals: 'Bremse getreten',
+    gear: 'nicht erkannt', reverse: 'nicht eingelegt', door: 'zu', lowBeam: 'an', blower: 'an', engineCoolant: '59,2 °C' });
   assert.strictEqual(U.vehicleText({ engineRunning: false, rpm: 0 }).engine, 'aus');
   assert.strictEqual(U.vehicleText({ rpm: 900 }).engine, '900 U/min');
   assert.strictEqual(U.vehicleText({ clutchPressed: true, brakePressed: true }).pedals, 'Kupplung, Bremse getreten');
   assert.strictEqual(U.vehicleText({ clutchPressed: false, brakePressed: false }).pedals, 'nicht getreten');
+  assert.strictEqual(U.vehicleText({ driverDoorOpen: true }).door, 'offen');
+  assert.strictEqual(U.vehicleText({ lowBeam: false }).lowBeam, 'aus');
+  assert.strictEqual(U.vehicleText({ reverseGear: true }).reverse, 'eingelegt');
+  assert.strictEqual(U.vehicleText({ cabinBlowerOn: false }).blower, 'aus');
+  // blower unknown with the key off while the bus data is there: say why
+  assert.strictEqual(U.vehicleText({ cabinBlowerOn: null, driverDoorOpen: false, ignitionOn: false }).blower, 'nur mit Zündung');
+  assert.strictEqual(U.vehicleText({ cabinBlowerOn: null, driverDoorOpen: null, ignitionOn: false }).blower, '–');
+});
+
+test('vehicleText gear', () => {
+  const g = (o) => U.vehicleText(o).gear;
+  assert.strictEqual(g({ gear: 1 }), '1. Gang');
+  assert.strictEqual(g({ gear: 3 }), '3. Gang');
+  assert.strictEqual(g({ gear: 4 }), 'höherer Gang (4./5.)');
+  assert.strictEqual(g({ gear: 0, speedKmh: 0 }), 'steht');
+  assert.strictEqual(g({ gear: 0, speedKmh: 30, clutchPressed: true }), 'ausgekuppelt');
+  assert.strictEqual(g({ gear: 0, speedKmh: 30, clutchPressed: false }), 'nicht erkannt');
+  assert.strictEqual(g({ gear: 0, speedKmh: 4, reverseGear: true }), 'Rückwärtsgang');
+  assert.strictEqual(g({ gear: null }), '–');
+});
+
+test('stateSummary and shareText: Zuheizer run is not remote heating', () => {
+  const aux = st({ phase: 2, auxHeater: true, powerW: 1677 });
+  const r = U.stateSummary(aux, { now });
+  assert.strictEqual(r.kind, 'heating');
+  assert.strictEqual(r.title, 'Zuheizer läuft');
+  assert.match(r.sub, /Vom Fahrzeug gestartet/);
+  assert.strictEqual(U.stateSummary(st({ phase: 2 }), { now }).title, 'Heizt');
+  assert.strictEqual(U.stateSummary(st({ phase: 3, auxHeater: true }), { now }).title, 'Nachlauf');  // flag only counts while heating
+  assert.strictEqual(U.isAux(aux), true);
+  assert.match(U.shareText(aux, { phaseText: ['Unbekannt', 'Aus', 'Heizt'] }), /^Standheizung: Zuheizer läuft/);
+  assert.match(U.shareText(st({ phase: 2 }), { phaseText: ['Unbekannt', 'Aus', 'Heizt'] }), /^Standheizung: Heizt/);
 });
