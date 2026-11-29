@@ -33,6 +33,8 @@ constexpr uint32_t kBucketPeriodMs = kPeriodMs * kBucketSlots;
 constexpr uint16_t kT1Slots = 360;          // 1 h
 constexpr uint16_t kT2Slots = 690;          // 23 h
 static_assert(kBucketPeriodMs / 1000 <= 255, "the BLE header carries the bucket period in seconds as u8");
+static_assert((uint32_t)kT1Slots * kPeriodMs + (uint32_t)kT2Slots * kBucketPeriodMs >= 24UL * 3600 * 1000,
+              "the two tiers cover 24 h");
 static_assert(kBucketPeriodMs % 1000 == 0, "the BLE header carries the bucket period in whole seconds");
 constexpr size_t kRecordBytes = 8;
 
