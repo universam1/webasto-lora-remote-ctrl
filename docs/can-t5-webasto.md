@@ -23,6 +23,8 @@ open points are listed below.
 | Heater status | 0x3E5 | 8 bytes | every 200 ms while the bus is awake, see layout |
 | Heater active echo | 0x3E3 | byte 4 `01`/`00` | about 40–120 ms after 0x3E5 |
 
+All known IDs in one place: `can-t5-id-reference.md`.
+
 The bus runs at 100 kbit/s. Tap point: radio Quadlock **A9 = CAN-H, A10 = CAN-L**, plus GND.
 **No terminating resistor**: the vehicle bus is already terminated.
 
