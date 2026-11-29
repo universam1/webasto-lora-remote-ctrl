@@ -9,12 +9,12 @@ const MIN = 60000, T0 = Date.UTC(2026, 0, 1, 12, 0, 0);
 const hex = (s) => P.hexToBytes(s.replace(/\s+/g, ''));
 const mk = (t, o) => Object.assign({ t, phase: 1, powerW: 0, fuelUsedMl: 0, coolant: 20, interior: 18, outside: 5, voltage: 12.6, climateStatus: 0, targetC: null }, o || {});
 const rrec = (o) => Object.assign({ valid: true, phase: 1, aggregate: false, powerW: 0, fuelUsedMl: 0, interior: 18, outside: 5, weight: 1 }, o || {});
-const dl = (recvAt, records, n2) => ({ recvAt, records, n2: n2 || 0, ageT1Ms: 4000, ageT2Ms: 120000, periodT1Ms: 10000, periodT2Ms: 60000 });
+const dl = (recvAt, records, n2) => ({ recvAt, records, n2: n2 || 0, ageT1Ms: 4000, ageT2Ms: 240000, periodT1Ms: 10000, periodT2Ms: 120000 });
 const remoteOf = (t, o) => Object.assign(H.norm(mk(t, o)), { r: 1 });
 
-// header: ver 1, cmd 9, total 3, n2 1, ageT1 4000 ms, ageT2 125000 ms, 10 s, 60 s, 8 bytes
-const HDR = '00 00 01 09 0300 0100 a00f0000 48e80100 0a 3c 08';
-// heating aggregate (raw 4, 12 ml, 21.5 C, -1.5 C, weight 6) | invalid | off, -3.2 C, outside unknown
+// header: ver 1, cmd 9, total 3, n2 1, ageT1 4000 ms, ageT2 125000 ms, 10 s, 120 s (2-min buckets), 8 bytes
+const HDR = '00 00 01 09 0300 0100 a00f0000 48e80100 0a 78 08';
+// heating aggregate (raw 4, 12 ml, 21.5 C, -1.5 C, weight 6 of 12) | invalid | off, -3.2 C, outside unknown
 const DATA = '01 01 1a 04 0c00 d700 4d 06   00 00 0000 0080 ff 00   09 00 0000 e0ff ff 01';
 const END = '02 02 0200 0300 00';
 
@@ -32,7 +32,7 @@ test('history reader reassembles header, data and end', () => {
   assert.strictEqual(r.feed(hex(DATA), 1001).state, 'more');
   assert.strictEqual(r.feed(hex(END), 1002).state, 'done');
   const d = r.result();
-  assert.deepStrictEqual([d.total, d.n2, d.ageT1Ms, d.ageT2Ms, d.periodT1Ms, d.periodT2Ms, d.recvAt], [3, 1, 4000, 125000, 10000, 60000, 1000]);
+  assert.deepStrictEqual([d.total, d.n2, d.ageT1Ms, d.ageT2Ms, d.periodT1Ms, d.periodT2Ms, d.recvAt], [3, 1, 4000, 125000, 10000, 120000, 1000]);
   const [a, b, c] = d.records;
   assert.deepStrictEqual([a.valid, a.phase, a.aggregate, a.powerRaw, a.fuelUsedMl, a.interior, a.outside, a.weight], [true, 2, true, 4, 12, 21.5, -1.5, 6]);
   assert.strictEqual(a.powerW, 83);
@@ -72,10 +72,13 @@ test('fromReceiver: times from the age, g at the start and after invalid slots, 
 
 test('fromReceiver: tier 2 buckets are centred, weight becomes n, unknown phase hides power', () => {
   const NOW = T0 + 60 * MIN;
-  const s = H.fromReceiver(dl(NOW, [rrec({ aggregate: true, weight: 6 }), rrec({ aggregate: true, weight: 6, phase: 0, powerW: 50, fuelUsedMl: 9 }), rrec()], 2));
-  assert.strictEqual(s[1].t, NOW - 120000 + 25000);  // bucket began 120 s ago, centre = start + (60 s - 10 s) / 2
-  assert.strictEqual(s[0].t, s[1].t - 60000);
-  assert.strictEqual(s[0].n, 6);
+  const s = H.fromReceiver(dl(NOW, [rrec({ aggregate: true, weight: 12 }), rrec({ aggregate: true, weight: 12, phase: 0, powerW: 50, fuelUsedMl: 9 }), rrec()], 2));
+  assert.strictEqual(s[1].t, NOW - 240000 + 55000);  // bucket began 240 s ago, centre = start + (120 s - 10 s) / 2
+  assert.strictEqual(s[0].t, s[1].t - 120000);
+  assert.strictEqual(s[0].n, 12);
+  const h = H.create();  // 2-min buckets are closer than the 150 s line break: fill keeps them one line
+  assert.strictEqual(h.fill(s.slice(0, 2), NOW), 2);
+  assert.deepStrictEqual(h.samples().map((x) => x.g), [1, 0]);
   assert.strictEqual(s[1].powerW, null);
   assert.strictEqual(s[1].fuelUsedMl, null);
 });

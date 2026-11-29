@@ -5,9 +5,10 @@
 // temperature. Nothing else (no coolant, voltage, climate status, target).
 //
 // Tiers (sizes are constants, the buffers are handed in by the caller and never grow):
-//   Tier 1: the last kT1Slots slots (default 720 = 2 h) at kPeriodMs (10 s) each.
-//   Tier 2: older data, one aggregate per kBucketSlots slots (6 = 1 min), kT2Slots buckets (default 1320 = 22 h).
-// A tier-1 slot that ages out is folded into the accumulator of its minute bucket. When the bucket is
+//   Tier 1: the last kT1Slots slots (default 360 = 1 h) at kPeriodMs (10 s) each.
+//   Tier 2: older data, one aggregate per kBucketSlots slots (12 = 2 min), kT2Slots buckets (default 690 = 23 h).
+//   Together 1050 records = 8400 bytes for 24 h.
+// A tier-1 slot that ages out is folded into the accumulator of its bucket. When the bucket is
 // complete (or the next slot belongs to another bucket) it is written to tier 2.
 //
 // There is no real-time clock: a slot has a sequence number (uint32, counts slots since boot) and only the
@@ -16,7 +17,7 @@
 //
 // Aggregation rules (mirror pwa/history.js merge()): interior, outside and power are weighted means over
 // the valid slots with a known value, the fuel counter is the maximum, the phase is Heating if any slot
-// heated (a heating minute stays a heating minute), otherwise the most frequent phase (ties: the latest).
+// heated (a heating bucket stays a heating bucket), otherwise the most frequent phase (ties: the latest).
 // A bucket without any valid slot is invalid (the PWA breaks the line there).
 #include <stddef.h>
 #include <stdint.h>
@@ -27,9 +28,12 @@ namespace hist {
 
 constexpr uint8_t kFormatVersion = 1;
 constexpr uint32_t kPeriodMs = 10000;       // tier 1 slot
-constexpr uint8_t kBucketSlots = 6;         // slots per tier-2 bucket (60 s)
-constexpr uint16_t kT1Slots = 720;          // 2 h
-constexpr uint16_t kT2Slots = 1320;         // 22 h
+constexpr uint8_t kBucketSlots = 12;        // slots per tier-2 bucket (120 s)
+constexpr uint32_t kBucketPeriodMs = kPeriodMs * kBucketSlots;
+constexpr uint16_t kT1Slots = 360;          // 1 h
+constexpr uint16_t kT2Slots = 690;          // 23 h
+static_assert(kBucketPeriodMs / 1000 <= 255, "the BLE header carries the bucket period in seconds as u8");
+static_assert(kBucketPeriodMs % 1000 == 0, "the BLE header carries the bucket period in whole seconds");
 constexpr size_t kRecordBytes = 8;
 
 constexpr int16_t kUnknownDC = INT16_MIN;   // same sentinel as the status
@@ -119,7 +123,7 @@ inline Record unpackRecord(const uint8_t* i) {
   return r;
 }
 
-// Accumulates the slots of one minute bucket.
+// Accumulates the slots of one tier-2 bucket.
 struct Acc {
   uint32_t bucket = 0;
   uint8_t slots = 0;   // slots folded in (valid or not); 0 = empty
@@ -279,7 +283,7 @@ class Ring {
       if (maxAgeMs != 0) {
         if (p.ageT2Ms > maxAgeMs) any2 = false;
         else {
-          const uint32_t back = (maxAgeMs - p.ageT2Ms) / (kPeriodMs * kBucketSlots);
+          const uint32_t back = (maxAgeMs - p.ageT2Ms) / kBucketPeriodMs;
           if (back < newestB - oldestB) firstB = newestB - back;
         }
       }
@@ -357,7 +361,8 @@ struct Sizes {
 };
 
 // Chooses the largest of full, half, quarter size whose allocation leaves at least marginBytes free and fits
-// into the largest free block. t1 == 0 means: history disabled.
+// into the largest free block. The firmware passes the minimum free heap seen so far (incl. the WiFi peak) as
+// freeBytes, so that the same peak still leaves marginBytes after the allocation. t1 == 0 means: history disabled.
 inline Sizes chooseSizes(size_t freeBytes, size_t largestBlock, size_t marginBytes) {
   for (uint8_t shift = 0; shift < 3; shift++) {
     Sizes s;
@@ -368,6 +373,44 @@ inline Sizes chooseSizes(size_t freeBytes, size_t largestBlock, size_t marginByt
   }
   return Sizes();
 }
+
+// When to allocate the buffers. A WPA2-Enterprise (PEAP) connect needs a large transient heap peak (about
+// 110 KB on the receiver), so the free heap at boot says little. The buffers are allocated once that peak has
+// happened and esp_get_minimum_free_heap_size() has seen it:
+//   - settleMs after MQTT connected for the first time (WiFi + MQTT are up, discovery published), or
+//   - waitMs after WiFi connected for the first time (broker unreachable), or
+//   - waitMs after boot if WiFi never connected (no WiFi configured or out of reach; the min free heap
+//     then includes the failed connect attempts so far).
+// linkState: 0 = no WiFi, 1 = WiFi only, 2 = WiFi and MQTT (netTaskLinkState()).
+class AllocTrigger {
+ public:
+  enum Reason : uint8_t { NotYet = 0, Mqtt, WifiOnly, NoWifi };
+  AllocTrigger(uint32_t waitMs, uint32_t settleMs) : wait_(waitMs), settle_(settleMs) {}
+  // Call regularly with millis() and the link state. Returns the reason once due (and from then on).
+  Reason update(uint32_t nowMs, uint8_t linkState) {
+    if (!started_) {
+      started_ = true;
+      bootMs_ = nowMs;
+    }
+    if (linkState >= 1 && !wifi_) {
+      wifi_ = true;
+      wifiMs_ = nowMs;
+    }
+    if (linkState >= 2 && !mqtt_) {
+      mqtt_ = true;
+      mqttMs_ = nowMs;
+    }
+    if (mqtt_ && (uint32_t)(nowMs - mqttMs_) >= settle_) return Mqtt;
+    if (wifi_ && (uint32_t)(nowMs - wifiMs_) >= wait_) return WifiOnly;
+    if (!wifi_ && (uint32_t)(nowMs - bootMs_) >= wait_) return NoWifi;
+    return NotYet;
+  }
+
+ private:
+  uint32_t wait_, settle_;
+  bool started_ = false, wifi_ = false, mqtt_ = false;
+  uint32_t bootMs_ = 0, wifiMs_ = 0, mqttMs_ = 0;
+};
 
 // Refuse downloads while the heap is low. Hysteresis so that it does not flap around the limit.
 class HeapGate {

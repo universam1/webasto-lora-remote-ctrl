@@ -1,4 +1,5 @@
-// History store of the receiver: one allocation at boot, sampling from ctrlTask, reading from bleTask.
+// History store of the receiver: one allocation after the first WiFi connect (see history_store.h), sampling
+// from ctrlTask, reading from bleTask.
 // The ring is shared by those two tasks: a mutex protects advance() / makePlan() / read(); every critical
 // section is a few microseconds (one slot, or at most 30 records of a chunk).
 #include "history_store.h"
@@ -8,7 +9,12 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 
+#include <atomic>
+
 #include "history_ring.h"
+#ifdef ENABLE_MQTT_CONTROL
+#include "net_task.h"
+#endif
 
 namespace rx {
 namespace {
@@ -18,7 +24,9 @@ using namespace wh::hist;
 Ring g_ring;
 Record* g_mem = nullptr;
 SemaphoreHandle_t g_mutex = nullptr;
-bool g_on = false;
+std::atomic<bool> g_on{false};  // written by ctrlTask after the ring is ready, read by bleTask
+bool g_allocDone = false;     // allocation attempted (ctrlTask only)
+AllocTrigger g_trigger(kAllocWaitMs, kAllocSettleMs);
 HeapGate g_gate(kHeapLowBytes, kHeapRecoverBytes);
 uint32_t g_unhealthySince = 0;
 bool g_unhealthy = false;
@@ -34,7 +42,7 @@ struct Lock {
 
 class RingSource : public Source {
  public:
-  bool allowed() override { return g_on && !g_gate.refusing(); }
+  bool allowed() override { return g_on.load() && !g_gate.refusing(); }
   Plan plan(uint32_t nowMs, uint32_t maxAgeMs) override {
     Lock l;
     return g_ring.makePlan(nowMs, maxAgeMs);
@@ -50,28 +58,66 @@ class RingSource : public Source {
 };
 RingSource g_source;
 
-}  // namespace
+uint8_t linkState() {
+#ifdef ENABLE_MQTT_CONTROL
+  return netTaskLinkState();
+#else
+  return 0;
+#endif
+}
 
-void historyBegin() {
-  g_mutex = xSemaphoreCreateMutex();
+const char* reasonText(AllocTrigger::Reason r) {
+  switch (r) {
+    case AllocTrigger::Mqtt: return "MQTT connected";
+    case AllocTrigger::WifiOnly: return "WiFi connected, no MQTT";
+    case AllocTrigger::NoWifi: return "no WiFi";
+    default: return "?";
+  }
+}
+
+// ctrlTask. One attempt, the decision is logged either way.
+void allocate(AllocTrigger::Reason why) {
+  g_allocDone = true;
   const size_t freeB = esp_get_free_heap_size();
+  const size_t minB = esp_get_minimum_free_heap_size();
   const size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
-  const Sizes sz = chooseSizes(freeB, largest, kHeapMarginBytes);
+  const size_t base = minB < freeB ? minB : freeB;
+  const Sizes sz = chooseSizes(base, largest, kHeapAllocMarginBytes);
   if (!g_mutex || sz.t1 == 0) {
-    Serial.printf("[hist] DISABLED: free heap %u, largest block %u, margin %u\n", (unsigned)freeB,
-                  (unsigned)largest, (unsigned)kHeapMarginBytes);
+    Serial.printf("[hist] DISABLED (%s): min free heap %u, free %u, largest block %u, margin %u\n", reasonText(why),
+                  (unsigned)minB, (unsigned)freeB, (unsigned)largest, (unsigned)kHeapAllocMarginBytes);
     return;
   }
   g_mem = static_cast<Record*>(heap_caps_malloc(sz.bytes(), MALLOC_CAP_8BIT));
-  if (!g_mem || !g_ring.init(g_mem, sz.t1, g_mem + sz.t1, sz.t2)) {
+  bool ok = false;
+  if (g_mem) {
+    Lock l;
+    ok = g_ring.init(g_mem, sz.t1, g_mem + sz.t1, sz.t2);
+  }
+  if (!ok) {
     Serial.println("[hist] DISABLED: allocation failed");
     return;
   }
-  g_on = true;
-  Serial.printf("[hist] buffers %u B (tier1 %u x 10 s, tier2 %u x 60 s)%s, free heap %u, min free %u\n",
-                (unsigned)sz.bytes(), (unsigned)sz.t1, (unsigned)sz.t2,
-                sz.t1 < kT1Slots ? " REDUCED" : "", (unsigned)esp_get_free_heap_size(),
+  g_on.store(true);
+  Serial.printf("[hist] buffers %u B (tier1 %u x %u s, tier2 %u x %u s)%s after %s at %u s: min free heap %u, "
+                "margin %u, free heap now %u, largest block %u\n",
+                (unsigned)sz.bytes(), (unsigned)sz.t1, (unsigned)(kPeriodMs / 1000), (unsigned)sz.t2,
+                (unsigned)(kBucketPeriodMs / 1000), sz.t1 < kT1Slots ? " REDUCED" : "", reasonText(why),
+                (unsigned)(millis() / 1000), (unsigned)minB, (unsigned)kHeapAllocMarginBytes,
+                (unsigned)esp_get_free_heap_size(), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
+}
+
+}  // namespace
+
+void historyBegin() {
+#if defined(HISTORY_DISABLE) && HISTORY_DISABLE
+  Serial.println("[hist] DISABLED by build flag HISTORY_DISABLE");
+#else
+  g_mutex = xSemaphoreCreateMutex();
+  Serial.printf("[hist] allocation deferred until WiFi/MQTT is up (or %u s without WiFi): free heap %u, min free %u\n",
+                (unsigned)(kAllocWaitMs / 1000), (unsigned)esp_get_free_heap_size(),
                 (unsigned)esp_get_minimum_free_heap_size());
+#endif
 }
 
 void historyService(uint32_t nowMs, const wh::SystemSnapshot& s) {
@@ -85,13 +131,19 @@ void historyService(uint32_t nowMs, const wh::SystemSnapshot& s) {
     Serial.printf("[diag] heap free=%u min=%u largest=%u\n", (unsigned)freeB,
                   (unsigned)esp_get_minimum_free_heap_size(),
                   (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
-    if (esp_get_minimum_free_heap_size() < kHeapMarginBytes && !g_lowWarned) {
+    if (esp_get_minimum_free_heap_size() < kHeapAllocMarginBytes && !g_lowWarned) {
       g_lowWarned = true;
       Serial.printf("[diag] WARNING minimum free heap %u is under the margin %u\n",
-                    (unsigned)esp_get_minimum_free_heap_size(), (unsigned)kHeapMarginBytes);
+                    (unsigned)esp_get_minimum_free_heap_size(), (unsigned)kHeapAllocMarginBytes);
     }
   }
-  if (!g_on) return;
+#if !(defined(HISTORY_DISABLE) && HISTORY_DISABLE)
+  if (!g_allocDone) {
+    const AllocTrigger::Reason why = g_trigger.update(nowMs, linkState());
+    if (why != AllocTrigger::NotYet) allocate(why);
+  }
+#endif
+  if (!g_on.load()) return;
 
   const wh::HeaterSnapshot& h = s.heater;
   if (h.healthy) g_unhealthy = false;
@@ -110,6 +162,12 @@ void historyService(uint32_t nowMs, const wh::SystemSnapshot& s) {
   g_ring.advance(nowMs, smp);
 }
 
-wh::hist::Source* historySource() { return &g_source; }
+wh::hist::Source* historySource() {
+#if defined(HISTORY_DISABLE) && HISTORY_DISABLE
+  return nullptr;
+#else
+  return &g_source;
+#endif
+}
 
 }  // namespace rx
