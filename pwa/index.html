@@ -112,13 +112,25 @@
       <div class="kv"><span class="lbl" id="fuelLbl">Kraftstoff</span><span class="val" id="vFuel">–</span><span class="sub" id="vFuelSub"></span></div>
       <details class="more">
         <summary>Weitere Werte</summary>
-        <div class="more-grid">
-          <div class="kv"><span class="lbl">Kühlmittel</span><span class="val" id="vCoolant">–</span></div>
+        <div class="more-grid" id="moreGrid">
+          <h3 class="more-h">Heizung</h3>
+          <div class="kv"><span class="lbl">Kühlmittel Heizung</span><span class="val" id="vCoolant">–</span></div>
+          <div class="kv"><span class="lbl">Verbindung zur Heizung</span><span class="val" id="vTransport">–</span></div>
+          <div class="kv"><span class="lbl">Letzter Befehl</span><span class="val" id="vLastCmd">–</span></div>
+          <h3 class="more-h">Fahrzeug</h3>
+          <div class="kv"><span class="lbl">Zündung</span><span class="val" id="vIgnition">–</span></div>
           <div class="kv"><span class="lbl">Kilometerstand</span><span class="val" id="vOdo">–</span></div>
-          <div class="kv"><span class="lbl">Motor</span><span class="val" id="vEngine">–</span></div>
-          <div class="kv"><span class="lbl">Geschwindigkeit</span><span class="val" id="vSpeed">–</span></div>
-          <div class="kv"><span class="lbl">Tankinhalt</span><span class="val" id="vTank">–</span></div>
-          <div class="kv"><span class="lbl">Pedale</span><span class="val" id="vPedals">–</span></div>
+          <p class="hint rx-hint" id="rxHint" hidden>Motor, Türen, Licht und Tank sieht nur das Gerät im Fahrzeug. Über Funk kommen sie nicht an.</p>
+          <div class="kv rx-only"><span class="lbl">Motor</span><span class="val" id="vEngine">–</span></div>
+          <div class="kv rx-only"><span class="lbl">Kühlmittel Motor</span><span class="val" id="vEngineCoolant">–</span></div>
+          <div class="kv rx-only"><span class="lbl">Geschwindigkeit</span><span class="val" id="vSpeed">–</span></div>
+          <div class="kv rx-only"><span class="lbl">Gang</span><span class="val" id="vGear">–</span></div>
+          <div class="kv rx-only"><span class="lbl">Rückwärtsgang</span><span class="val" id="vReverse">–</span></div>
+          <div class="kv rx-only"><span class="lbl">Pedale</span><span class="val" id="vPedals">–</span></div>
+          <div class="kv rx-only"><span class="lbl">Fahrertür</span><span class="val" id="vDoor">–</span></div>
+          <div class="kv rx-only"><span class="lbl">Abblendlicht</span><span class="val" id="vLowBeam">–</span></div>
+          <div class="kv rx-only"><span class="lbl">Gebläse</span><span class="val" id="vBlower">–</span></div>
+          <div class="kv rx-only"><span class="lbl">Tankinhalt</span><span class="val" id="vTank">–</span></div>
         </div>
       </details>
     </div>

@@ -1,6 +1,7 @@
 // Fake device for ?demo=1: same interface as Ble.create(). Simulates a believable 3 h history
 // (backfill()) and keeps generating live samples afterwards.
 // Scenarios: &scn=heat|vent|err|nosensor (no interior sensor)|stale (bus asleep, old data)|sender (remote)
+//            |aux (Zuheizer: the vehicle started the heater while driving, every vehicle row filled)
 (function (root) {
   'use strict';
   var P = root.Parser;
@@ -21,18 +22,34 @@
     return m ? m[1] : '';
   }
 
+  // Vehicle rows: parked (default), driving with the Zuheizer (aux) or nothing (sender: not over LoRa).
+  var PARKED = {
+    ignitionOn: false, rpm: 0, speedKmh: 0, fuelLevelL: 33, engineRunning: false, clutchPressed: false, brakePressed: false,
+    driverDoorOpen: false, lowBeam: false, reverseGear: false, cabinBlowerOn: null /* only known with the ignition on */, gear: 0
+  };
+  var DRIVING = {
+    ignitionOn: true, rpm: 1800, speedKmh: 25, fuelLevelL: 32, engineRunning: true, clutchPressed: false, brakePressed: false,
+    driverDoorOpen: false, lowBeam: true, reverseGear: false, cabinBlowerOn: true, gear: 2
+  };
+  var REMOTE = {
+    ignitionOn: false, rpm: null, speedKmh: null, fuelLevelL: null, engineRunning: null, clutchPressed: null, brakePressed: null,
+    driverDoorOpen: null, lowBeam: null, reverseGear: null, cabinBlowerOn: null, gear: null
+  };
+
   function mkStatus(o) {
-    var phase = o.phase;
+    var phase = o.phase, v = o.vehicle || PARKED;
     return {
-      version: 1, phase: phase, busAwake: o.busAwake !== false, climateActive: o.climateActive, interiorValid: o.interiorValid !== false, transportHealthy: true, ignitionOn: false,
+      version: 1, phase: phase, busAwake: o.busAwake !== false, climateActive: o.climateActive, interiorValid: o.interiorValid !== false, transportHealthy: true, ignitionOn: v.ignitionOn,
       errorCode: o.errorCode || 0, errorStored: !!o.errorCode, kl30Lost: false, assumed: !!o.stale, stale: !!o.stale,
       climateStatus: o.climateStatus, powerW: Math.round(o.powerW), fuelUsedMl: Math.round(o.fuelUsedMl), fuelRate_mlph: Math.round(o.powerW * 0.104),
       targetC: o.targetC, durationMin: o.durationMin, remainingMin: o.remainingMin, rssi: -71, snr: 8, linkAgeS: 2, linkAgeSaturated: false,
-      lastCmdId: 0, lastCmdResult: 1, raw: {}, txDbm: o.txDbm === undefined ? 10 : o.txDbm,
+      lastCmdId: o.lastCmdId || 0, lastCmdResult: 1, raw: {}, txDbm: o.txDbm === undefined ? 10 : o.txDbm,
       interior: o.interiorValid === false ? null : Math.round(o.interior * 10) / 10, outside: Math.round(o.outside * 10) / 10, coolant: Math.round(o.coolant * 10) / 10,
-      engineCoolant: Math.round(o.coolant * 10) / 10, voltage: Math.round(o.voltage * 100) / 100, odometer: ODO, fuelRateLph: o.powerW * 0.104 / 1000,
-      // parked car: engine off, standing, pedals released
-      rpm: 0, speedKmh: 0, fuelLevelL: 33, engineRunning: false, clutchPressed: false, brakePressed: false
+      engineCoolant: v === REMOTE ? null : Math.round((o.coolant - (v.engineRunning ? 3 : 0)) * 10) / 10,
+      voltage: Math.round((o.voltage + (v.engineRunning ? 1.9 : 0)) * 100) / 100, odometer: ODO, fuelRateLph: o.powerW * 0.104 / 1000,
+      rpm: v.rpm, speedKmh: v.speedKmh, fuelLevelL: v.fuelLevelL, engineRunning: v.engineRunning, clutchPressed: v.clutchPressed,
+      brakePressed: v.brakePressed, driverDoorOpen: v.driverDoorOpen, lowBeam: v.lowBeam, reverseGear: v.reverseGear,
+      cabinBlowerOn: v.cabinBlowerOn, gear: v.gear, auxHeater: !!o.auxHeater && phase === 2
     };
   }
 
@@ -43,7 +60,7 @@
       t: start, runs: [{ s: start + 45 * MIN - sh, e: start + 75 * MIN - sh }, { s: start + 125 * MIN - sh, e: start + 155 * MIN - sh }, { s: start + 205 * MIN - sh, e: start + 235 * MIN - sh }],
       vents: [{ s: start + 158 * MIN - sh, e: start + 168 * MIN - sh }],
       session: { s: start + 125 * MIN - sh, dur: 240, target: 21 }, errorCode: 0,
-      txDbm: 10, coolant: 14, interior: 9.5, voltage: 12.62, fuel: 0, power: 0, phase: 1, prevPhase: 1
+      txDbm: 10, cmdId: 1, coolant: 14, interior: 9.5, voltage: 12.62, fuel: 0, power: 0, phase: 1, prevPhase: 1
     };
     m.outside = 3.2;
     function phaseAt(t) {
@@ -87,17 +104,18 @@
         climateStatus: !active ? 0 : (m.phase === 2 || m.phase === 3) ? 3 : m.interior >= s.target ? 1 : 4,
         powerW: m.power, fuelUsedMl: m.fuel, coolant: m.coolant, interior: m.interior, outside: m.outside, voltage: m.voltage,
         targetC: active ? s.target : 21, durationMin: active ? s.dur : 0, remainingMin: rem, errorCode: m.errorCode, txDbm: m.txDbm,
-        interiorValid: !m.noSensor, busAwake: !m.stale, stale: m.stale
+        interiorValid: !m.noSensor, busAwake: !m.stale, stale: m.stale,
+        vehicle: m.vehicle, auxHeater: m.aux, lastCmdId: m.cmdId
       });
     };
     return m;
   }
 
   function create(cb) {
-    var timer = null, connected = false, busy = false, cmdId = 0, model = null;
+    var timer = null, connected = false, busy = false, cmdId = 1, model = null;
     var scn = scenario();
     // Shifts the schedule so that "now" lands inside a heating run (heat) or a ventilation phase (vent).
-    var shift = scn === 'heat' ? 37 : scn === 'vent' ? -17 : 0;
+    var shift = scn === 'heat' || scn === 'aux' ? 37 : scn === 'vent' ? -17 : 0;
 
     function ensure() {
       if (model) return;
@@ -106,6 +124,8 @@
       if (scn === 'err') model.errorCode = 6;
       if (scn === 'nosensor') model.noSensor = true;
       if (scn === 'stale') model.stale = true;
+      if (scn === 'sender') model.vehicle = REMOTE;
+      if (scn === 'aux') { model.vehicle = DRIVING; model.aux = true; }
     }
 
     function history() {
@@ -141,7 +161,7 @@
       isBusy: function () { return busy; },
       send: function (op, args) {
         if (busy) return Promise.resolve({ ok: false, text: 'Befehl läuft noch' });
-        cmdId = P.nextCmdId(cmdId); busy = true; cb.onBusy(true);
+        cmdId = P.nextCmdId(cmdId); model.cmdId = cmdId; busy = true; cb.onBusy(true);
         var stages = ['Eingereiht', 'Gesendet', 'Bestätigt'], now = Date.now();
         if (op === P.OP.HEAT) model.runs.push({ s: now, e: now + RUN_LEN });
         else if (op === P.OP.STOP) model.runs.forEach(function (r) { if (now >= r.s && now < r.e) r.e = now; });

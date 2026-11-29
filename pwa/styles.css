@@ -201,6 +201,10 @@ input[type=range]:disabled { opacity: .45; }
 .more { padding: 4px 0 6px; }
 .more summary { cursor: pointer; color: var(--muted); min-height: 44px; display: flex; align-items: center; font-size: .9rem; }
 .more-grid .kv:last-child { border-bottom: 0; }
+.more-h { margin: 14px 0 0; font-size: .75rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.more-h:first-child { margin-top: 2px; }
+.more-grid .rx-hint { margin: 8px 0 2px; }
+.more-grid.is-sender .rx-only { display: none; }
 .val { font-size: 1.5rem; font-weight: 700; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .spark-host { height: 26px; margin-top: 4px; }
 .spark { display: block; width: 100%; height: 26px; }
