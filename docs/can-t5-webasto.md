@@ -3,8 +3,10 @@
 Vehicle: VW T5.2, built 2013, factory water heater (WWZH, Webasto Thermo Top),
 roof control unit 7E7906453C (heat, ventilate, timer).
 
-**Status 2026-11-29: heat on and off work over CAN; ventilate-on does not without recoding
-the roof unit** (tests A–E below, under 0x5D3).
+**Status 2026-11-29 (evening): heat on and off work over CAN; ventilate-on does not work
+over CAN at all**, also not with the roof unit coded for a radio remote and the heater coded
+"radio installed" (tests A–G and B2–B4 below, under 0x5D3). Ventilation needs W-Bus.
+**0x5D3 bit 7 = fault stored in the roof unit** (6E); see below.
 
 Status 2026-11-22 (evening): heat on and off work over CAN; ventilate-on currently does
 not. The ESP32 sends 0x5D3 at the radio connector, with the ignition on or off and with
@@ -135,7 +137,12 @@ and ventilate on/off, 8 of 8 transitions.
 - No other ID changed with these events.
 - Captures: `roof_panel_actions`, `roof_panel_actions_2`.
 
-**Byte 0 bit 7 (`0x80`).** Meaning unknown.
+**Byte 0 bit 7 (`0x80`) = a fault is stored in the roof unit (6E).** Settled on 2026-11-29
+(capture `vcds_6e_2026-11-29`): 6E had "unplausibles Signal" stored since 2026-11-22 (3×).
+Clearing it with VCDS at 17:24:56 switched 0x5D3 from `80 00` to `00 00` within one frame.
+Test G (three `04 00` from us) set it again 1.1 s after our first frame, i.e. the roof unit
+logs a foreign ventilate command as an implausible signal at once. A foreign `02`/`00` that it
+adopts does not set it. Older notes:
 - Until `heat_2min` (ends 22:16) the roof unit sent `00/02/04`. From `vent_manual`
   (22:30) on it sends `80/82/84`. In between came several rapid dashboard commands
   (vent, vent, heat, off within about 50 s), not captured.
@@ -206,6 +213,31 @@ the `80` state, ignition off, engine warm; **roof unit 6E not recoded**, no VCDS
 | C, `set_heater_mode("vent", radio_emulation=true)` | 10× `5D3 84 00`; after the heater confirmed ventilation (567 ms), 5× `3E5 89 09 00 40 00 75 00 01` between the heater's own frames | Not adopted, same as A. This was the "next test" planned above; it fails without the FERNBED coding. |
 | D, panel menu mode set to "Lüften" by the user, then `set_heater_mode("heat")` | `5D3 82 00` | Adopted after 3 frames, but the heater **heats** (dosing pump on, byte 6 `01`). `82` means heat regardless of the panel's selected mode. Switched off with `80` (adopted after 2 frames). |
 | E, heat first, then vent while running | `82 00` (adopted after 5 frames, 2.4 s), 3 s later 10× `84 00` | The panel **switched itself off**: it sent `80` 0.8 s after our first `84`, then overrode every further `84` with `80` as in A. Before that, the heater had answered our `84` with ventilation, i.e. control LED off (`09`); see the next paragraph for why the panel probably followed the LED, not our `84`. |
+
+**Tests on 2026-11-29 evening with VCDS** (capture `vcds_6e_2026-11-29`, ignition off).
+Codings: 18 `0000322` (part 7E0 819 008 F, J737 Standheizung SW 0605, no faults), 6E long
+coding `000202` (Dachdisplay 7E5 919 037 G, H15 0185; byte 2 is a list: `02` "Standheizung mit
+Zeitschaltuhr (PR-7VE)", `03` "Standheizung mit Funkfernbedienung (PR-7VL)").
+
+| Test | Coding | Sent | Result |
+|---|---|---|---|
+| G, vent in the `00` state (fault just cleared) | 6E `000203` | 10× `5D3 04 00` | not adopted; heater ventilates briefly per frame; roof unit sets bit 7 (fault) after 1.1 s |
+| B2, radio impulse | 6E `000203` | 5× `3E5 81 00 …` | no effect |
+| B3, radio impulse with vent bits | 6E `000203` | 5× `3E5 89 01 … 01` | no effect |
+| B4, radio impulse | 6E `000203`, 18 `0001322` ("Funkfernbedienung verbaut") | 5× `3E5 81 D0 …` | no effect |
+
+- The FERNBED menu did not appear on this Dachdisplay with either coding, also not after an
+  ignition cycle. The forum reports refer to another roof unit.
+- 18 coded `0001322` logs DTC **02245** at once and the heater reports it on CAN: 0x3E5 byte 1
+  `D0` (b7 fault stored, error code 5 "other"). Do not leave it coded like that without a
+  W-Bus radio receiver.
+- Teaching a Telestart transmitter (adaptation in 18) needs the W-Bus receiver; not useful.
+- Everything was reverted (18 `0000322`, 6E `000202`) and both fault memories cleared; 0x3E5
+  byte 1 is `00` and 0x5D3 `00 00` again.
+
+**Conclusion:** the factory radio path is W-Bus (receiver at address 2 → heater), and the roof
+unit evaluates neither the radio bits in 0x3E5 nor a foreign `04`. Ventilation can only be
+started over W-Bus.
 
 **Every roof-unit change of 0x5D3 in all captures** (read from the CSVs, `Dir` column; old
 captures did not log our Tx frames, so some show as "panel itself"): each adoption of our `82`
@@ -487,9 +519,9 @@ see "Vent tests on 2026-11-29". Steps 1–2 and 7 are still open; repeat B, C, E
 
 ## Open
 
-1. **0x5D3 bit 7:** what it means, what set it, and how to get back to `00`. Candidates:
-   ignition on/off, the panel menu, a long sleep.
-2. **Ventilate in the `8x` state:** why the roof unit rejects `84` from CAN while it
+1. ~~0x5D3 bit 7~~ settled 2026-11-29: fault stored in 6E; clear it with VCDS. Our vent
+   attempts set it.
+2. **Ventilate** (settled 2026-11-29: not possible over CAN, see the VCDS tests). Old note, `8x` state: why the roof unit rejects `84` from CAN while it
    accepts `82` and `80`. 2026-11-29: also rejected with a spoofed radio start (B, C), and
    while running `84` makes the panel switch off (E). Untested: the same with 6E coded
    `…03` (FERNBED), and in the `00` state.
@@ -500,7 +532,8 @@ see "Vent tests on 2026-11-29". Steps 1–2 and 7 are still open; repeat B, C, E
    (`systemd-inhibit --what=sleep:idle sleep infinity`).
 5. **Run time per mode and timer:** where the roof unit takes 30/20/120 min from, and whether
    they can be changed in the panel menu. Not in 0x5D3.
-6. **Fault memory**, address 18 (Standheizung): read it with VCDS after the tests.
+6. ~~Fault memory~~ read 2026-11-29: 18 had none, 6E had "unplausibles Signal" from our vent
+   tests; both cleared.
 7. Who sends 0x5D3: roof unit or J533? This matters only if the sender behaves differently
    with the ignition on or off.
 
