@@ -11,7 +11,7 @@
   var ble = null, connected = false, busy = false, lastStatus = null, lastStatusAt = 0, roleOfDevice = null;
   var hist = H.create(), recorder = H.createRecorder(), db = demo ? null : H.openStore('standheizung'), storageOk = null;
   var settings = {
-    theme: (/[?&]theme=(light|dark)\b/.exec(location.search) || [0, store('theme')])[1] || 'auto', fuelUnit: store('fuelUnit') || 'ml', clock24: store('clock24') !== '0', wake: store('wake') === '1'
+    theme: (/[?&]theme=(light|dark|night)\b/.exec(location.search) || [0, store('theme')])[1] || 'auto', fuelUnit: store('fuelUnit') || 'ml', clock24: store('clock24') !== '0', wake: store('wake') === '1'
   };
   var rangeMin = +store('range') || 120, hidden = {}, dirty = false;
   var target = +store('target') || 20, duration = +store('duration') || 120;
@@ -83,6 +83,7 @@
   var fmtC = function (v) { return U.fmtNum(v, 1) + ' °C'; };
 
   function renderStatus(s) {
+    var phaseChanged = !lastStatus || lastStatus.phase !== s.phase;
     lastStatus = s; lastStatusAt = Date.now();
     if (!txDragging && s.txDbm !== txSeen) txPending = null;  // device reported a new value: the slider follows
     txSeen = s.txDbm;
@@ -155,6 +156,7 @@
 
     var smp = recorder.offer(s, lastStatusAt);
     if (smp && hist.add(smp)) dirty = true;
+    if (phaseChanged) updateSparks();
     updateAge();
   }
 
@@ -437,7 +439,8 @@
 
   function updateSparks() {
     var now = Date.now(), t0 = now - 30 * MIN, s = hist.since(t0);
-    [['spInterior', 'interior', 1, 'var(--s1)'], ['spPower', 'powerW', 0.001, 'var(--s2)'], ['spVoltage', 'voltage', 1, 'var(--s1)']].forEach(function (d) {
+    var warm = lastStatus && lastStatus.phase === 2;  // the cabin curve glows with the burner
+    [['spInterior', 'interior', 1, warm ? 'var(--ember)' : 'var(--s1)'], ['spPower', 'powerW', 0.001, 'var(--s2)'], ['spVoltage', 'voltage', 1, 'var(--s1)']].forEach(function (d) {
       var host = $(d[0]); host.style.color = d[3];
       C.spark(host, pts(s, d[1], d[2]), { t0: t0, t1: now, color: d[3], w: Math.max(60, host.clientWidth || 100), h: 26 });
     });
@@ -467,7 +470,14 @@
   }
 
   // ---------- settings ----------
-  function applyTheme() { if (settings.theme === 'light' || settings.theme === 'dark') document.documentElement.dataset.theme = settings.theme; else delete document.documentElement.dataset.theme; }
+  // The browser bar follows the theme: navy by day and in the dark theme, black in Nachtlicht.
+  var THEME_BAR = { light: '#0a2f5a', dark: '#08182a', night: '#0a0705' };
+  function applyTheme() {
+    var t = settings.theme;
+    if (THEME_BAR[t]) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta && meta.setAttribute) meta.setAttribute('content', THEME_BAR[t] || THEME_BAR.light);
+  }
 
   var wl = null;
   async function applyWake() {

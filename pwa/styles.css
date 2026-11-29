@@ -1,35 +1,53 @@
+/* Palette from the app logo: night blue #0b5cab / navy #0a2f5a for the frame and the controls,
+   flame #ff8a1f and glow #ffd166 only while the heater burns. Three themes:
+   Tag (light), Nacht (dark, deep navy instead of neutral black) and Nachtlicht (amber on black,
+   no white, keeps the eyes dark-adapted in the van at night). */
 :root {
-  --bg: #f3f5f8; --card: #ffffff; --text: #14181f; --muted: #566171; --border: #d5dbe4; --grid: #e6eaf0;
+  --bg: #eef2f6; --card: #ffffff; --text: #10233a; --muted: #55657a; --border: #d2dbe5; --grid: #e3e9f0;
   --accent: #0b5cab; --accent-text: #ffffff; --ok: #1b7f3b; --warn: #8a5300; --warn-bg: #fff0d1; --err: #c62828;
-  --tile-off: #e3e8ef; --tile-heat: #ffd9ae; --tile-run: #fff1c2; --tile-vent: #cfe8ff; --tile-err: #c62828;
-  --tile-text: #14181f; --tile-err-text: #ffffff; --tile-icon: #14181f;
-  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --band: rgba(235, 104, 52, .14);
-  --shadow: 0 1px 2px rgba(20, 24, 31, .06), 0 4px 14px rgba(20, 24, 31, .05);
-  --ember: #d9480f;
+  --tile-off: #dde6f0; --tile-heat: #ffe4c4; --tile-run: #fff0cc; --tile-vent: #d5ebf3; --tile-err: #c62828;
+  --tile-text: #10233a; --tile-err-text: #ffffff; --tile-icon: #10233a;
+  --glow: rgba(255, 138, 31, .45); --glow-2: rgba(255, 209, 102, .55);
+  --s1: #0b5cab; --s2: #e8630a; --s3: #1b9a7a; --band: rgba(255, 138, 31, .16);
+  --shadow: 0 1px 2px rgba(16, 35, 58, .06), 0 4px 14px rgba(16, 35, 58, .05);
+  --ember: #e8630a; --knob: #ffffff; --on-err: #ffffff; --toast-ok: #7bdc98; --toast-err: #ff8a8a; --toast-info: #8fc2ff;
   --tab-h: 62px; --ease: cubic-bezier(.2, .8, .2, 1);
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #0e1116; --card: #181d25; --text: #e8ecf2; --muted: #9aa5b5; --border: #2b3340; --grid: #262d38;
-    --accent: #4d9bf0; --accent-text: #08121f; --ok: #5fcf80; --warn: #f0b04d; --warn-bg: #3a2a0c; --err: #ff6b6b;
-    --tile-off: #232a35; --tile-heat: #5a3512; --tile-run: #504410; --tile-vent: #17405f; --tile-err: #b3261e;
-    --tile-text: #e8ecf2; --tile-err-text: #ffffff; --tile-icon: #e8ecf2;
-    --s1: #3987e5; --s2: #d95926; --s3: #199e70; --band: rgba(217, 89, 38, .22);
+  :root:not([data-theme="light"]):not([data-theme="night"]) {
+    --bg: #08182a; --card: #0f2238; --text: #e7eef6; --muted: #93a6bb; --border: #1f3550; --grid: #1a2d44;
+    --accent: #6aa8ec; --accent-text: #061423; --ok: #5fcf80; --warn: #f0b04d; --warn-bg: #3a2a0c; --err: #ff6b6b;
+    --tile-off: #12293f; --tile-heat: #3a2410; --tile-run: #3a3012; --tile-vent: #10354a; --tile-err: #b3261e;
+    --tile-text: #e7eef6; --tile-err-text: #ffffff; --tile-icon: #e7eef6;
+    --glow: rgba(255, 138, 31, .42); --glow-2: rgba(255, 209, 102, .22);
+    --s1: #6aa8ec; --s2: #ff8a1f; --s3: #3cc29a; --band: rgba(255, 138, 31, .2);
     --shadow: 0 1px 2px rgba(0, 0, 0, .4);
-    --ember: #ff9a52;
+    --ember: #ff8a1f;
   }
 }
 :root[data-theme="dark"] {
-  --bg: #0e1116; --card: #181d25; --text: #e8ecf2; --muted: #9aa5b5; --border: #2b3340; --grid: #262d38;
-  --accent: #4d9bf0; --accent-text: #08121f; --ok: #5fcf80; --warn: #f0b04d; --warn-bg: #3a2a0c; --err: #ff6b6b;
-  --tile-off: #232a35; --tile-heat: #5a3512; --tile-run: #504410; --tile-vent: #17405f; --tile-err: #b3261e;
-  --tile-text: #e8ecf2; --tile-err-text: #ffffff; --tile-icon: #e8ecf2;
-  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --band: rgba(217, 89, 38, .22);
+  --bg: #08182a; --card: #0f2238; --text: #e7eef6; --muted: #93a6bb; --border: #1f3550; --grid: #1a2d44;
+  --accent: #6aa8ec; --accent-text: #061423; --ok: #5fcf80; --warn: #f0b04d; --warn-bg: #3a2a0c; --err: #ff6b6b;
+  --tile-off: #12293f; --tile-heat: #3a2410; --tile-run: #3a3012; --tile-vent: #10354a; --tile-err: #b3261e;
+  --tile-text: #e7eef6; --tile-err-text: #ffffff; --tile-icon: #e7eef6;
+  --glow: rgba(255, 138, 31, .42); --glow-2: rgba(255, 209, 102, .22);
+  --s1: #6aa8ec; --s2: #ff8a1f; --s3: #3cc29a; --band: rgba(255, 138, 31, .2);
   --shadow: 0 1px 2px rgba(0, 0, 0, .4);
-  --ember: #ff9a52;
+  --ember: #ff8a1f;
+}
+/* Nachtlicht: everything in dim amber, nothing white or blue. */
+:root[data-theme="night"] {
+  --bg: #0a0705; --card: #130e0a; --text: #d9a36a; --muted: #8f6b48; --border: #2b2016; --grid: #21180f;
+  --accent: #b8692e; --accent-text: #0a0705; --ok: #a88a3c; --warn: #c98a3a; --warn-bg: #24180c; --err: #c4553a;
+  --tile-off: #17110c; --tile-heat: #2a170b; --tile-run: #241a0b; --tile-vent: #18140e; --tile-err: #5a1f12;
+  --tile-text: #d9a36a; --tile-err-text: #e8b27a; --tile-icon: #d9a36a;
+  --glow: rgba(201, 105, 40, .32); --glow-2: rgba(201, 138, 58, .12);
+  --s1: #c98a3a; --s2: #c4553a; --s3: #8f8a48; --band: rgba(196, 85, 58, .18);
+  --shadow: none;
+  --ember: #d0682a; --knob: #d9a36a; --on-err: #e8b27a; --toast-ok: #c9a24a; --toast-err: #d06a4a; --toast-info: #c98a3a;
 }
 :root[data-theme="light"] { color-scheme: light; }
-:root[data-theme="dark"] { color-scheme: dark; }
+:root[data-theme="dark"], :root[data-theme="night"] { color-scheme: dark; }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html { color-scheme: light dark; }
@@ -72,7 +90,7 @@ main { max-width: 720px; margin: 0 auto; padding: 8px 16px 16px; display: flex; 
 /* banners */
 .banner { border-radius: 14px; padding: 12px 14px; display: flex; gap: 10px; align-items: flex-start; }
 .banner[hidden] { display: none; }
-.banner.err { background: var(--err); color: #fff; }
+.banner.err { background: var(--err); color: var(--on-err); }
 .banner.warn { background: var(--warn-bg); color: var(--warn); border: 1px solid var(--warn); align-items: center; }
 .errbox b { display: block; font-size: 1.05rem; }
 .errbox { animation: pop .3s var(--ease); }
@@ -94,7 +112,7 @@ button.ghost { background: transparent; border-color: transparent; color: var(--
 button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
 button.danger { color: var(--err); border-color: var(--err); }
 button.danger-o { color: var(--err); border-color: var(--err); }
-button.danger-f { background: var(--err); color: #fff; border-color: var(--err); }
+button.danger-f { background: var(--err); color: var(--on-err); border-color: var(--err); }
 button:disabled { opacity: .45; cursor: not-allowed; }
 button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible, svg[tabindex]:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .rip { position: absolute; border-radius: 50%; background: currentColor; opacity: .22; transform: scale(0); animation: rip .5s ease-out forwards; pointer-events: none; }
@@ -108,7 +126,7 @@ input[type=range] { width: 100%; margin-top: 6px; height: 44px; accent-color: va
 .switch { display: flex; align-items: center; gap: 12px; min-height: 48px; margin-top: 6px; cursor: pointer; }
 .switch input { position: absolute; opacity: 0; width: 44px; height: 44px; margin: 0; }
 .switch .track { width: 46px; height: 28px; border-radius: 14px; background: var(--border); position: relative; flex: none; transition: background-color .2s; }
-.switch .track::after { content: ""; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .2s var(--ease); box-shadow: 0 1px 3px rgba(0, 0, 0, .3); }
+.switch .track::after { content: ""; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: var(--knob); transition: transform .2s var(--ease); box-shadow: 0 1px 3px rgba(0, 0, 0, .3); }
 .switch input:checked + .track { background: var(--accent); }
 .switch input:checked + .track::after { transform: translateX(18px); }
 .switch input:focus-visible + .track { outline: 3px solid var(--accent); outline-offset: 2px; }
@@ -125,7 +143,8 @@ input[type=range] { width: 100%; margin-top: 6px; height: 44px; accent-color: va
   --tile-bg: var(--tile-off); border-radius: 24px; padding: 18px 18px 16px; background: var(--tile-bg); color: var(--tile-text);
   transition: background-color .6s ease, color .6s ease; position: relative; overflow: hidden;
 }
-.hero[data-kind=heating] { --tile-bg: var(--tile-heat); }
+.hero[data-kind=heating] { --tile-bg: var(--tile-heat); background:
+  radial-gradient(140% 85% at 50% 135%, var(--glow) 0%, var(--glow-2) 38%, transparent 70%), var(--tile-bg); }
 .hero[data-kind=runon] { --tile-bg: var(--tile-run); }
 .hero[data-kind=vent] { --tile-bg: var(--tile-vent); }
 .hero[data-kind=error] { --tile-bg: var(--tile-err); color: var(--tile-err-text); }
@@ -255,10 +274,9 @@ input[type=range] { width: 100%; margin-top: 6px; height: 44px; accent-color: va
 .toasts { position: fixed; left: 16px; right: 16px; bottom: calc(var(--tab-h) + env(safe-area-inset-bottom, 0px) + 12px); z-index: 40; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
 .toast { display: flex; align-items: center; gap: 10px; max-width: 480px; padding: 12px 16px; border-radius: 14px; background: var(--text); color: var(--bg); box-shadow: 0 6px 20px rgba(0, 0, 0, .3); animation: toast-in .3s var(--ease); font-weight: 600; }
 .toast.out { opacity: 0; transform: translateY(10px); transition: opacity .3s, transform .3s; }
-.toast .ico { color: var(--ok-t, #7bdc98); }
-.toast[data-kind=err] .ico { color: #ff8a8a; }
-.toast[data-kind=info] .ico { color: #8fc2ff; }
-:root:not([data-theme="dark"]) .toast .ico { --ok-t: #7bdc98; }
+.toast .ico { color: var(--toast-ok); }
+.toast[data-kind=err] .ico { color: var(--toast-err); }
+.toast[data-kind=info] .ico { color: var(--toast-info); }
 @keyframes toast-in { from { opacity: 0; transform: translateY(14px) scale(.96); } to { opacity: 1; transform: none; } }
 
 /* sheet */

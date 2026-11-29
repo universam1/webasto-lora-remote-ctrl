@@ -37,22 +37,31 @@ Branch `worktree-phase-d`. Protocol is **v5 (magic 0x35)**: flash sender and rec
 
 ### PWA screenshot
 
-![PWA overview in demo mode](docs/img/pwa-demo.png)
+<img src="docs/img/pwa-demo.png" alt="PWA overview while heating, day theme" width="300"> <img src="docs/img/pwa-demo-night.png" alt="PWA overview while heating, Nachtlicht theme" width="300">
 
-The overview tab of the Standheizung PWA, taken in demo mode (`?demo=1`), so all values are
-sample data and not measurements. From top to bottom:
+The overview tab while the heater runs, in the day theme (left) and the Nachtlicht theme (right).
+Both are taken in demo mode (`?demo=1&scn=heat`), so all values are sample data and not
+measurements. From top to bottom:
 
-- **Header and device card:** connection state and the name of the connected unit
-  (`Webasto-RX-XXXX` or `Webasto-TX-XXXX`), with role and transport, and a button to disconnect.
-- **State tile:** heater state (off, heating, ventilating, run-on) and whether the climate
-  control is active.
-- **Value tiles with sparklines:** interior and outside temperature, heating power in kW,
-  board voltage, coolant temperature, fuel used in the current run (ml) with the rate in l/h,
-  and the odometer.
-- **Command card:** Heizen, Aus and Abfragen, the result of the last command and the age of the
-  last status.
-- **Tab bar:** Übersicht, Klima (target temperature dial), Verlauf (history charts) and
-  Einstellungen (theme, clock, demo mode).
+- **Connection card:** the name of the connected unit (`Webasto-RX-XXXX` in the vehicle,
+  `Webasto-TX-XXXX` for the remote) in plain words and the button to disconnect. While not
+  connected it holds "Verbinden" and the pairing guide. The remote also shows its last radio
+  contact with the vehicle.
+- **Hero:** the interior temperature as the largest element, the target of a running climate
+  session next to it and the last 30 minutes as a curve. Below it the heater state in one sentence
+  (for example "Klima wartet, startet unter 21 °C, Klima bis 21:30") and the Heizen and Aus buttons.
+  While the burner runs the hero glows from below. Without an interior sensor the state leads.
+  Notes such as "Daten veraltet" stay visible here.
+- **Vehicle values:** outside temperature, board voltage and heating power with short curves, the
+  fuel of the current or last run. Coolant and odometer are under "Weitere Werte".
+- **Command card:** the result of the last command, the age of the status, Abfragen.
+- **Tab bar:** Übersicht, Klima (target dial, presets, duration of the next session), Verlauf
+  (charts with units) and Einstellungen (device details, theme incl. Nachtlicht, clock, demo mode).
+
+Themes: Hell and Dunkel use the colours of the app logo (night blue and navy); flame orange appears
+only while the burner runs. Nachtlicht shows everything in dim amber without white, so the eyes stay
+used to the dark in the van at night. Demo scenarios for testing: `&scn=heat`, `vent`, `err`,
+`nosensor`, `stale`, `sender`.
 
 ### PWA on the phone (GitHub Pages)
 
