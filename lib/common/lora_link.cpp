@@ -30,7 +30,7 @@ void LORA_ISR_ATTR LoRaLink::onTxDoneISR() {
   txDoneFlag = true;
 }
 
-// Payload size by message type for the receive length check (Command 4, Status 19, Ack 0, Ping 0, Pong 4).
+// Payload size by message type for the receive length check (Command 5, Status 19, Ack 0, Ping 0, Pong 4).
 static int payloadSizeForType(uint8_t type) {
   switch (static_cast<proto::MsgType>(type)) {
     case proto::MsgType::Command: return sizeof(proto::CommandPayload);

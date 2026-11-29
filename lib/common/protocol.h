@@ -14,9 +14,10 @@
 
 namespace proto {
 
-// Protocol v5 magic byte (fused magic + version)
-// 0x35 = ASCII '5' = Protocol v5
-static constexpr uint8_t kMagicVersion = 0x35;  // 'WLR5'
+// Protocol v6 magic byte (fused magic + version)
+// 0x36 = ASCII '6' = Protocol v6 (v5 -> v6: CommandPayload got txDbm). A board with the other version
+// rejects every packet, so sender and receiver must be flashed together.
+static constexpr uint8_t kMagicVersion = 0x36;  // 'WLR6'
 
 // Default pre-shared key for AES-128-CTR encryption
 // CHANGE THIS FOR PRODUCTION: Use a unique key per device pair
@@ -52,7 +53,7 @@ enum class HeaterState : uint8_t {
 
 #pragma pack(push, 1)
 struct PacketHeader {
-  uint8_t magic_version;  // 0x34 for Protocol v4 (fused magic + version)
+  uint8_t magic_version;  // kMagicVersion (fused magic + version)
   MsgType type;
   uint8_t src;
   uint8_t dst;
@@ -64,6 +65,8 @@ struct CommandPayload {
   CommandKind kind;
   uint8_t targetC;   // ClimateSet: 10..24, otherwise 0
   uint16_t minutes;  // ClimateSet: session duration 10..480; RunMinutes/Start: 1..480 (CAN ignores); else 0
+  uint8_t txDbm;     // LoRa TX power the sender used for THIS transmission (2..20); 0 = unknown / fixed legacy.
+                     // The receiver answers at this level (TX power Auto, lib/webasto_core/tx_auto.h).
 };
 
 // Status v5, 19 bytes, little endian. Field encoding and the golden vectors live in
@@ -96,10 +99,10 @@ struct PongPayload {
 
 static_assert(sizeof(StatusPayload) == 19, "StatusPayload v5 must be 19 bytes");
 static_assert(sizeof(PongPayload) == 4, "PongPayload must be 4 bytes");
-static_assert(sizeof(CommandPayload) == 4, "CommandPayload v5 must be 4 bytes");
+static_assert(sizeof(CommandPayload) == 5, "CommandPayload v6 must be 5 bytes");
 
-// Packet structure with variable-length payload support (Protocol v4)
-// Actual wire format: header (10 bytes) + payload (N bytes) + crc (2 bytes)
+// Packet structure with variable-length payload support
+// Actual wire format: header (6 bytes) + payload (N bytes) + crc (2 bytes)
 // The union below is used for in-memory representation only.
 // For serialization, use getPayloadSize() and serialize manually.
 struct Packet {
@@ -118,7 +121,7 @@ struct Packet {
 inline size_t getPayloadSize(const Packet& pkt) {
   switch (pkt.h.type) {
     case MsgType::Command:
-      return sizeof(CommandPayload);  // 4 bytes
+      return sizeof(CommandPayload);  // 5 bytes, 13 bytes on air
     case MsgType::Status:
       return sizeof(StatusPayload);   // 19 bytes
     case MsgType::Ack:
