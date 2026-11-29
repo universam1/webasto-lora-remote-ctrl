@@ -47,7 +47,7 @@
 
   <!-- Übersicht -->
   <section class="view" id="view-uebersicht" data-view="uebersicht" aria-label="Übersicht">
-    <div class="card" id="conn">
+    <div class="card conn-card" id="conn">
       <div class="row">
         <div class="grow">
           <div class="name" id="devName">Kein Gerät</div>
@@ -69,46 +69,64 @@
       </details>
     </div>
 
-    <div class="state-tile" id="stateTile" data-kind="unknown">
-      <div class="state-icon" id="stateIcon" aria-hidden="true">
-        <span class="ring"></span>
-        <svg class="si si-flame"><use href="#i-flame"/></svg>
-        <svg class="si si-fan"><use href="#i-fan"/></svg>
-        <svg class="si si-power"><use href="#i-power"/></svg>
-        <svg class="si si-warn"><use href="#i-warn"/></svg>
+    <!-- Hero: interior against target, the heater state and the two main actions -->
+    <section class="hero" id="stateTile" data-kind="unknown" aria-labelledby="stateText">
+      <div class="hero-temps" id="heroTemps" hidden>
+        <div class="hero-now">
+          <span class="ht-val" id="vInterior">–</span><span class="ht-unit">°C</span>
+          <span class="ht-lbl">innen</span>
+        </div>
+        <div class="hero-target" id="heroTarget" hidden>
+          <span class="ht-lbl">Ziel</span><span class="ht-tval" id="vTarget">–</span>
+        </div>
       </div>
-      <div class="state-text">
-        <div class="state-main" id="stateText">Unbekannt</div>
-        <div class="state-sub" id="stateSub">Keine Daten</div>
+      <div class="spark-host hero-spark" id="spInterior" aria-hidden="true"></div>
+      <div class="hero-state">
+        <span class="state-icon" id="stateIcon" aria-hidden="true">
+          <svg class="si si-flame"><use href="#i-flame"/></svg>
+          <svg class="si si-fan"><use href="#i-fan"/></svg>
+          <svg class="si si-power"><use href="#i-power"/></svg>
+          <svg class="si si-warn"><use href="#i-warn"/></svg>
+        </span>
+        <div class="grow">
+          <div class="state-main" id="stateText">Keine Daten</div>
+          <div class="state-sub" id="stateSub">Verbinde das Fahrzeug oder die Fernbedienung.</div>
+        </div>
       </div>
-    </div>
+      <div class="btns hero-btns">
+        <button id="btnHeat" class="primary">Heizen</button>
+        <button id="btnStop" class="danger">Aus</button>
+      </div>
+      <div class="sub" id="reason" aria-live="polite"></div>
+    </section>
 
     <div class="banner err errbox" id="errBox" hidden role="alert">
       <svg class="ico" aria-hidden="true"><use href="#i-warn"/></svg>
       <div><b id="errTitle"></b><div id="errHelp"></div><div class="small" id="errExtra"></div></div>
     </div>
 
-    <div class="grid" id="values">
-      <div class="tile"><div class="lbl">Innen</div><div class="val" id="vInterior">–</div><div class="spark-host" id="spInterior"></div></div>
-      <div class="tile"><div class="lbl">Außen</div><div class="val" id="vOutside">–</div></div>
-      <div class="tile"><div class="lbl">Heizleistung</div><div class="val" id="vPower">–</div><div class="spark-host" id="spPower"></div></div>
-      <div class="tile"><div class="lbl">Spannung</div><div class="val" id="vVoltage">–</div><div class="spark-host" id="spVoltage"></div></div>
-      <div class="tile"><div class="lbl">Kühlmittel</div><div class="val" id="vCoolant">–</div></div>
-      <div class="tile"><div class="lbl" id="fuelLbl">Kraftstoff</div><div class="val" id="vFuel">–</div><div class="sub" id="vFuelSub"></div></div>
-      <div class="tile wide"><div class="lbl">Kilometerstand</div><div class="val" id="vOdo">–</div></div>
+    <div class="card vals" id="values">
+      <div class="kv"><span class="lbl">Außen</span><span class="val" id="vOutside">–</span></div>
+      <div class="kv"><span class="lbl">Bordnetz</span><span class="val" id="vVoltage">–</span><div class="spark-host" id="spVoltage"></div></div>
+      <div class="kv"><span class="lbl">Heizleistung</span><span class="val" id="vPower">–</span><div class="spark-host" id="spPower"></div></div>
+      <div class="kv"><span class="lbl" id="fuelLbl">Kraftstoff</span><span class="val" id="vFuel">–</span><span class="sub" id="vFuelSub"></span></div>
+      <details class="more">
+        <summary>Weitere Werte</summary>
+        <div class="more-grid">
+          <div class="kv"><span class="lbl">Kühlmittel</span><span class="val" id="vCoolant">–</span></div>
+          <div class="kv"><span class="lbl">Kilometerstand</span><span class="val" id="vOdo">–</span></div>
+        </div>
+      </details>
     </div>
 
     <div class="card">
-      <div class="btns three">
-        <button id="btnHeat" class="primary">Heizen</button>
-        <button id="btnStop" class="danger">Aus</button>
-        <button id="btnQuery">Abfragen</button>
-      </div>
-      <div class="sub" id="reason" aria-live="polite"></div>
-      <div class="cmdline" id="cmdLine" aria-live="polite">Kein Befehl gesendet</div>
+      <div class="cmdline" id="cmdLine" aria-live="polite">Noch kein Befehl gesendet</div>
       <div class="row foot">
         <span class="sub" id="ageText">Noch keine Daten</span>
-        <button id="btnShare" class="compact ghost" hidden><svg class="ico" aria-hidden="true"><use href="#i-share"/></svg>Teilen</button>
+        <span class="row">
+          <button id="btnShare" class="compact ghost" hidden><svg class="ico" aria-hidden="true"><use href="#i-share"/></svg>Teilen</button>
+          <button id="btnQuery" class="compact">Abfragen</button>
+        </span>
       </div>
     </div>
   </section>
@@ -125,9 +143,8 @@
           <div class="ring-c"><div class="ring-v" id="ringVal">–</div><div class="sub" id="ringLbl">Klima aus</div></div>
         </div>
         <div class="grow">
-          <div class="lbl">Status</div>
           <div class="climate-state" id="climState">Aus</div>
-          <div class="sub" id="climRemain"></div>
+          <div class="sub" id="climSub"></div>
         </div>
       </div>
     </div>
@@ -153,7 +170,7 @@
     </div>
 
     <div class="card">
-      <h2>Dauer: <b id="durationLbl">2 h 0 min</b></h2>
+      <h2>Neue Sitzung: <b id="durationLbl">2 h</b></h2>
       <div class="chips" id="durChips" role="group" aria-label="Dauer"></div>
       <label class="field noswipe" for="duration">Feineinstellung
         <input type="range" id="duration" min="10" max="480" step="10" value="120">
@@ -162,7 +179,7 @@
         <button id="btnClimOn" class="primary">Klima starten</button>
         <button id="btnClimOff">Klima aus</button>
       </div>
-      <p class="hint">Die Dauer gilt für die Klima-Sitzung. Ein Heizlauf dauert etwa 30 Minuten und wird vom Dachbedienteil festgelegt.</p>
+      <p class="hint">So lange hält die Klima-Sitzung die Zieltemperatur. Sie startet die Heizung, sobald es innen kälter wird. Wie lange ein einzelner Heizlauf dauert, legt das Dachbedienteil fest, meist 30 Minuten.</p>
     </div>
   </section>
 
@@ -171,20 +188,20 @@
     <div class="chips sticky" id="rangeChips" role="group" aria-label="Zeitraum"></div>
 
     <div class="card chart-card">
-      <div class="ch-head"><h2>Temperaturen</h2><span class="sub" id="tempNote"></span></div>
+      <div class="ch-head"><h2>Temperaturen <span class="unit">°C</span></h2><span class="sub" id="tempNote"></span></div>
       <div class="legend" id="legTemp"></div>
       <div class="chart noswipe" id="chTemp"></div>
     </div>
     <div class="card chart-card">
-      <div class="ch-head"><h2>Heizleistung</h2><span class="sub"><i class="sw band-sw"></i>Heizphase</span></div>
+      <div class="ch-head"><h2>Heizleistung <span class="unit">kW</span></h2><span class="sub key"><i class="sw band-sw"></i>Heizlauf</span></div>
       <div class="chart noswipe" id="chPower"></div>
     </div>
     <div class="card chart-card">
-      <div class="ch-head"><h2>Bordspannung</h2></div>
+      <div class="ch-head"><h2>Bordspannung <span class="unit">V</span></h2></div>
       <div class="chart noswipe" id="chVolt"></div>
     </div>
     <div class="card chart-card">
-      <div class="ch-head"><h2>Verbrauch je Lauf</h2><span class="sub" id="fuelTotal"></span></div>
+      <div class="ch-head"><h2>Verbrauch je Heizlauf <span class="unit">ml</span></h2><span class="sub" id="fuelTotal"></span></div>
       <div class="chart noswipe" id="chFuel"></div>
     </div>
     <div class="card">
@@ -200,7 +217,8 @@
   <section class="view" id="view-einstellungen" data-view="einstellungen" aria-label="Einstellungen" hidden>
     <div class="card">
       <h2>Gerät</h2>
-      <p class="hint">„Verbinden“ zeigt alle Geräte: Webasto-RX-… ist der Receiver im Fahrzeug, Webasto-TX-… der Sender (Fernbedienung, über LoRa). Die PWA verbindet sich später automatisch mit dem zuletzt gewählten Gerät. Zum Wechseln „Trennen“ und erneut „Verbinden“.</p>
+      <div class="sub" id="devTech">Nicht verbunden</div>
+      <p class="hint">„Verbinden“ zeigt beide Geräte: Webasto-RX-… sitzt im Fahrzeug, Webasto-TX-… ist die Fernbedienung, die über Funk mit dem Fahrzeug spricht. Danach verbindet sich die App von selbst mit dem zuletzt gewählten Gerät. Zum Wechseln auf „Trennen“ tippen und neu verbinden.</p>
     </div>
     <div class="card" id="txCard">
       <h2>Sendeleistung (LoRa) dieses Geräts</h2>

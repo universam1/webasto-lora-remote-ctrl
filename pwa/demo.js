@@ -1,5 +1,6 @@
 // Fake device for ?demo=1: same interface as Ble.create(). Simulates a believable 3 h history
-// (backfill()) and keeps generating live samples afterwards. Scenarios: &scn=heat|vent|err
+// (backfill()) and keeps generating live samples afterwards.
+// Scenarios: &scn=heat|vent|err|nosensor (no interior sensor)|stale (bus asleep, old data)|sender (remote)
 (function (root) {
   'use strict';
   var P = root.Parser;
@@ -23,12 +24,12 @@
   function mkStatus(o) {
     var phase = o.phase;
     return {
-      version: 1, phase: phase, busAwake: true, climateActive: o.climateActive, interiorValid: true, transportHealthy: true, ignitionOn: false,
-      errorCode: o.errorCode || 0, errorStored: !!o.errorCode, kl30Lost: false, assumed: false, stale: false,
+      version: 1, phase: phase, busAwake: o.busAwake !== false, climateActive: o.climateActive, interiorValid: o.interiorValid !== false, transportHealthy: true, ignitionOn: false,
+      errorCode: o.errorCode || 0, errorStored: !!o.errorCode, kl30Lost: false, assumed: !!o.stale, stale: !!o.stale,
       climateStatus: o.climateStatus, powerW: Math.round(o.powerW), fuelUsedMl: Math.round(o.fuelUsedMl), fuelRate_mlph: Math.round(o.powerW * 0.104),
       targetC: o.targetC, durationMin: o.durationMin, remainingMin: o.remainingMin, rssi: -71, snr: 8, linkAgeS: 2, linkAgeSaturated: false,
       lastCmdId: 0, lastCmdResult: 1, raw: {}, txDbm: o.txDbm === undefined ? 10 : o.txDbm,
-      interior: Math.round(o.interior * 10) / 10, outside: Math.round(o.outside * 10) / 10, coolant: Math.round(o.coolant * 10) / 10,
+      interior: o.interiorValid === false ? null : Math.round(o.interior * 10) / 10, outside: Math.round(o.outside * 10) / 10, coolant: Math.round(o.coolant * 10) / 10,
       engineCoolant: Math.round(o.coolant * 10) / 10, voltage: Math.round(o.voltage * 100) / 100, odometer: ODO, fuelRateLph: o.powerW * 0.104 / 1000
     };
   }
@@ -40,7 +41,7 @@
       t: start, runs: [{ s: start + 45 * MIN - sh, e: start + 75 * MIN - sh }, { s: start + 125 * MIN - sh, e: start + 155 * MIN - sh }, { s: start + 205 * MIN - sh, e: start + 235 * MIN - sh }],
       vents: [{ s: start + 158 * MIN - sh, e: start + 168 * MIN - sh }],
       session: { s: start + 125 * MIN - sh, dur: 240, target: 21 }, errorCode: 0,
-      txDbm: 10, coolant: 14, interior: 7.5, voltage: 12.62, fuel: 0, power: 0, phase: 1, prevPhase: 1
+      txDbm: 10, coolant: 14, interior: 9.5, voltage: 12.62, fuel: 0, power: 0, phase: 1, prevPhase: 1
     };
     m.outside = 3.2;
     function phaseAt(t) {
@@ -65,8 +66,8 @@
       var coolTarget = p === 2 ? 78 : (p === 4 ? m.outside + 4 : m.outside + 2);
       var tau = p === 2 ? 6 : (p === 3 ? 9 : 35);
       m.coolant += (coolTarget - m.coolant) * (1 - Math.exp(-dm / tau));
-      var heat = p === 2 ? (m.coolant - m.interior) * 0.0045 * m.power / 4800 * 8 : (p === 3 ? 0.05 : 0);
-      m.interior += (heat - (m.interior - m.outside) / 70) * dm;
+      var heat = p === 2 ? (m.coolant - m.interior) * 0.0056 * m.power / 4800 : (p === 3 ? 0.04 : 0);
+      m.interior += (heat - (m.interior - m.outside) / 240) * dm;
       m.outside = 3.2 + 0.6 * Math.sin(to / (47 * MIN));
       if (p === 2) m.fuel += m.power * 0.104 / 3600000 * dt;
       var v = p === 2 ? 12.35 : (p === 3 ? 12.45 : 12.62 - Math.min(0.15, (to - start) / HISTORY * 0.1));
@@ -81,7 +82,8 @@
       return mkStatus({
         phase: m.errorCode ? 5 : m.phase, climateActive: active, climateStatus: active ? (m.phase === 2 || m.phase === 3 ? 3 : 4) : 0,
         powerW: m.power, fuelUsedMl: m.fuel, coolant: m.coolant, interior: m.interior, outside: m.outside, voltage: m.voltage,
-        targetC: active ? s.target : 21, durationMin: active ? s.dur : 0, remainingMin: rem, errorCode: m.errorCode, txDbm: m.txDbm
+        targetC: active ? s.target : 21, durationMin: active ? s.dur : 0, remainingMin: rem, errorCode: m.errorCode, txDbm: m.txDbm,
+        interiorValid: !m.noSensor, busAwake: !m.stale, stale: m.stale
       });
     };
     return m;
@@ -98,6 +100,8 @@
       var now = Date.now();
       model = createModel(now, shift);
       if (scn === 'err') model.errorCode = 6;
+      if (scn === 'nosensor') model.noSensor = true;
+      if (scn === 'stale') model.stale = true;
     }
 
     function history() {
@@ -121,7 +125,8 @@
         await new Promise(function (r) { setTimeout(r, 900); });
         ensure();
         connected = true;
-        cb.onInfo({ role: 0, roleText: 'Receiver', transport: 0, transportText: 'CAN', fw: 'demo' }, 'Demo-Gerät');
+        if (scn === 'sender') cb.onInfo({ role: 1, roleText: 'Sender', transport: 2, transportText: 'kein', fw: 'demo' }, 'Webasto-TX-DEMO');
+        else cb.onInfo({ role: 0, roleText: 'Receiver', transport: 0, transportText: 'CAN', fw: 'demo' }, 'Webasto-RX-DEMO');
         cb.onState('Verbunden (Demo)', 'ok');
         push();
         timer = setInterval(push, 2000);

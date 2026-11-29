@@ -5,7 +5,7 @@
 }(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var VERSION = '2.0.0';
+  var VERSION = '2.1.0';
   var STALE_MS = 30000;
 
   var PRESETS = [
@@ -82,6 +82,46 @@
     return parts.join(' · ');
   }
 
+  // Words for the user instead of firmware terms.
+  var ROLE_LABEL = ['Fahrzeug', 'Fernbedienung'];
+  var TRANSPORT_LABEL = ['Heizung über CAN', 'Heizung über W-Bus', 'Status über Funk vom Fahrzeug'];
+  function roleLabel(role) { return ROLE_LABEL[role] || 'Gerät'; }
+  function transportLabel(transport) { return TRANSPORT_LABEL[transport] || ''; }
+
+  // Climate status while the heater itself is off (index = Parser.CLIMATE_TEXT index).
+  var CLIMATE_IDLE = { 1: 'Klima wartet', 2: 'Startet', 3: 'Startet', 4: 'Klima wartet', 5: 'Fühlerfehler', 6: 'Spannung zu niedrig', 7: 'Start fehlgeschlagen' };
+  var KIND = ['unknown', 'off', 'heating', 'runon', 'vent', 'error'];
+
+  // One consistent description of the state for the overview and the climate tab.
+  // s: parsed status. opts: {now, hour12}. Returns {kind, title, sub, flags, interior, target}.
+  // interior is null without a valid sensor value; target only while a climate session runs.
+  // The firmware starts a heating run when the interior falls below the target (hysteresis 0).
+  function stateSummary(s, opts) {
+    opts = opts || {};
+    var hasErr = !!s.errorCode || s.phase === 5;
+    var kind = hasErr ? 'error' : (KIND[s.phase] || 'unknown');
+    var climate = !!s.climateActive;
+    var target = climate && isFinite(s.targetC) ? s.targetC : null;
+    var title, sub = [];
+    if (hasErr) title = errorInfo(s.errorCode).title;
+    else if (kind === 'heating') title = 'Heizt';
+    else if (kind === 'runon') title = 'Nachlauf';
+    else if (kind === 'vent') title = 'Lüftet';
+    else if (kind === 'off') title = climate ? (CLIMATE_IDLE[s.climateStatus] || 'Klima wartet') : 'Aus';
+    else title = 'Unbekannt';
+    if (kind === 'runon') sub.push('Wasserpumpe läuft nach');
+    if (climate) {
+      if (kind === 'off' && (s.climateStatus === 1 || s.climateStatus === 4) && target !== null) sub.push('Startet unter ' + target + ' °C');
+      if (s.remainingMin > 0 && opts.now) sub.push('Klima bis ' + clock(opts.now + s.remainingMin * 60000, opts.hour12));
+    }
+    var flags = [];
+    if (s.assumed) flags.push('angenommen');
+    if (s.stale) flags.push('veraltet');
+    if (!s.busAwake && !hasErr) flags.push('Bus schläft');
+    var interior = s.interiorValid !== false && s.interior !== null && s.interior !== undefined && isFinite(s.interior) ? s.interior : null;
+    return { kind: kind, title: title, sub: sub.join(', '), flags: flags, interior: interior, target: target };
+  }
+
   // Device selection for the reconnect without chooser. devices: BluetoothDevice-like {id, name} from getDevices().
   // saved: {id, name} of the device the user last chose in the chooser. Picks by stored id, else by the stored
   // name. Without saved data nothing is picked: the user chooses in the chooser, which shows the unique names
@@ -96,7 +136,7 @@
   }
 
   return {
-    ROLE_PREFIX: ROLE_PREFIX, pickDevice: pickDevice,
+    ROLE_PREFIX: ROLE_PREFIX, pickDevice: pickDevice, roleLabel: roleLabel, transportLabel: transportLabel, stateSummary: stateSummary,
     VERSION: VERSION, STALE_MS: STALE_MS, PRESETS: PRESETS, DURATIONS: DURATIONS, ERR_HELP: ERR_HELP,
     errorInfo: errorInfo, agoText: agoText, isStale: isStale, clock: clock, fmtNum: fmtNum, clamp: clamp,
     hm: hm, presetLabel: presetLabel, matchPreset: matchPreset, shareText: shareText

@@ -80,7 +80,6 @@
   });
 
   // ---------- status rendering ----------
-  var PHASE_KIND = ['unknown', 'off', 'heating', 'runon', 'vent', 'error'];
   var fmtC = function (v) { return U.fmtNum(v, 1) + ' °C'; };
 
   function renderStatus(s) {
@@ -89,31 +88,37 @@
     txSeen = s.txDbm;
     renderInfoLine(); updateTx();
     $('stateTile').classList.remove('loading'); $('values').classList.remove('loading'); $('conn').classList.remove('loading');
-    var kind = PHASE_KIND[s.phase] || 'unknown';
-    var hasErr = s.errorCode !== 0 || s.phase === 5;
-    $('stateTile').dataset.kind = hasErr ? 'error' : kind;
-    $('stateText').textContent = P.PHASE_TEXT[s.phase] || 'Unbekannt';
+    var sum = U.stateSummary(s, { now: Date.now(), hour12: !settings.clock24 });
+    var hasErr = sum.kind === 'error';
+    $('stateTile').dataset.kind = sum.kind;
+    $('stateText').textContent = sum.title;
     var sub = [];
-    if (hasErr) sub.push(P.errorText(s.errorCode));
-    if (s.assumed) sub.push('angenommen');
-    if (s.stale) sub.push('veraltet');
-    if (!s.busAwake && !hasErr) sub.push('Bus schläft');
-    if (!sub.length && s.climateActive) sub.push('Klima aktiv');
-    $('stateSub').textContent = sub.join(' · ');
+    if (sum.sub) sub.push(sum.sub);
+    if (sum.flags.length) sub.push('Daten ' + sum.flags.join(', '));
+    $('stateSub').textContent = sub.join('. ');
 
-    setNum($('vInterior'), s.interior, fmtC);
+    // Hero: interior against the target of a running climate session. Without a sensor value the
+    // heater state leads (hero-temps hidden), so the first thing on screen is never a dash.
+    $('heroTemps').hidden = sum.interior === null;
+    $('stateTile').classList.toggle('no-temp', sum.interior === null);
+    setNum($('vInterior'), sum.interior, function (v) { return U.fmtNum(v, 1); });
+    $('heroTarget').hidden = sum.target === null;
+    $('vTarget').textContent = sum.target === null ? '–' : sum.target + ' °C';
+
     setNum($('vOutside'), s.outside, fmtC);
     setNum($('vCoolant'), s.coolant, fmtC);
-    setNum($('vPower'), s.powerW / 1000, function (v) { return U.fmtNum(v, 1) + ' kW'; });
+    var burning = s.phase === 2;
+    setNum($('vPower'), burning ? s.powerW / 1000 : 0, function (v) { return burning ? U.fmtNum(v, 1) + ' kW' : 'aus'; });
     setNum($('vVoltage'), s.voltage, function (v) { return U.fmtNum(v, 1) + ' V'; });
+    var rate = burning ? U.fmtNum(s.fuelRateLph, 2) + ' l/h' : '';
     if (settings.fuelUnit === 'lph') {
       $('fuelLbl').textContent = 'Verbrauchsrate';
-      setNum($('vFuel'), s.fuelRateLph, function (v) { return U.fmtNum(v, 2) + ' l/h'; });
-      $('vFuelSub').textContent = 'Lauf: ' + nf(s.fuelUsedMl) + ' ml';
+      setNum($('vFuel'), burning ? s.fuelRateLph : null, function (v) { return U.fmtNum(v, 2) + ' l/h'; });
+      $('vFuelSub').textContent = s.fuelUsedMl ? 'letzter Lauf ' + nf(s.fuelUsedMl) + ' ml' : '';
     } else {
-      $('fuelLbl').textContent = 'Verbrauch (Lauf)';
-      setNum($('vFuel'), s.fuelUsedMl, function (v) { return nf(Math.round(v)) + ' ml'; });
-      $('vFuelSub').textContent = U.fmtNum(s.fuelRateLph, 2) + ' l/h';
+      $('fuelLbl').textContent = burning ? 'Verbrauch, dieser Lauf' : 'Verbrauch, letzter Lauf';
+      setNum($('vFuel'), s.fuelUsedMl ? s.fuelUsedMl : null, function (v) { return nf(Math.round(v)) + ' ml'; });
+      $('vFuelSub').textContent = rate;
     }
     $('vOdo').textContent = s.odometer === null ? '–' : nf(s.odometer) + ' km';
 
@@ -126,20 +131,25 @@
     }
     eb.hidden = !hasErr;
 
-    $('climState').textContent = P.CLIMATE_TEXT[s.climateStatus] || 'Unbekannt';
+    // Climate tab: same wording as the overview. The ring is the running session, the duration
+    // card below sets the next one.
     var rem = s.climateActive && s.remainingMin > 0;
-    $('climRemain').textContent = rem ? 'Rest ' + P.formatDuration(s.remainingMin) : '';
+    $('climState').textContent = s.climateActive ? sum.title : 'Keine Klima-Sitzung';
+    var cs = [];
+    if (sum.target !== null) cs.push('Ziel ' + sum.target + ' °C');
+    if (rem) cs.push('bis ' + U.clock(Date.now() + s.remainingMin * MIN, !settings.clock24));
+    $('climSub').textContent = s.climateActive ? cs.join(', ') : 'Wähle Ziel und Dauer und starte eine Sitzung.';
     var dur = s.durationMin || 0;
     $('ringFg').style.strokeDashoffset = rem && dur > 0 ? 100 - Math.max(0, Math.min(100, 100 * s.remainingMin / dur)) : 100;
     $('ringVal').textContent = rem ? U.hm(s.remainingMin) + ' h' : '–';
-    $('ringLbl').textContent = rem ? 'Restzeit' : 'Klima aus';
+    $('ringLbl').textContent = rem ? 'noch' : 'aus';
     $('remainRing').setAttribute('role', 'img');
-    $('remainRing').setAttribute('aria-label', rem ? 'Klima Restzeit ' + P.formatDuration(s.remainingMin) : 'Klima aus');
+    $('remainRing').setAttribute('aria-label', rem ? 'Klima-Sitzung noch ' + P.formatDuration(s.remainingMin) : 'Keine Klima-Sitzung');
 
     var la = $('linkAge');
     if (roleOfDevice === 1) {
       la.hidden = false;
-      la.textContent = 'LoRa-Status: ' + (s.linkAgeSaturated ? 'älter als 255 s' : 'vor ' + s.linkAgeS + ' s') + ' · RSSI ' + s.rssi + ' dBm · SNR ' + s.snr + ' dB';
+      la.textContent = 'Funkkontakt zum Fahrzeug ' + (s.linkAgeSaturated ? 'vor mehr als 4 min' : 'vor ' + s.linkAgeS + ' s') + ', Empfang ' + (s.rssi > -100 ? 'gut' : s.rssi > -115 ? 'schwach' : 'sehr schwach') + ' (' + String(s.rssi).replace('-', '−') + ' dBm)';
     } else la.hidden = true;
     $('btnShare').hidden = !navigator.share;
 
@@ -159,9 +169,12 @@
   var connKind = 'off', devLabel = '', searching = false, retryable = false;
   function setConn(text, kind) {
     connKind = kind || 'off';
-    $('connState').textContent = text + (connKind === 'ok' && devLabel ? ' · ' + devLabel : '');
+    // The chip carries only the state; the device name sits in the connection card below.
+    $('connState').textContent = text;
     $('connChip').dataset.kind = connKind;
     connected = !!(ble && ble.isConnected());
+    $('pairHelp').hidden = connKind === 'ok';
+    $('conn').classList.toggle('compact', connKind === 'ok');
     if (!connected || connKind !== 'ok') recorder.markGap();
     $('btnConnect').hidden = connKind === 'ok' || connKind === 'busy';
     $('btnDisconnect').hidden = !(connKind === 'ok' || connKind === 'busy');
@@ -183,11 +196,13 @@
 
   // ---------- TX power of the connected device (2..20 dBm, nothing goes over the air) ----------
   var lastInfo = null, txPending = null, txDragging = false, txSeen = null;
+  // Overview: plain words ("Fahrzeug", "Fernbedienung"). Settings: the technical details.
   function renderInfoLine() {
     if (!lastInfo) return;
     var d = lastStatus ? lastStatus.txDbm : null;
-    $('devInfo').textContent = lastInfo.roleText + ' · ' + lastInfo.transportText + ' · FW ' + (lastInfo.fw || '?') +
-      (d ? ' · TX ' + d + ' dBm' : '');
+    $('devInfo').textContent = U.roleLabel(lastInfo.role) + (lastInfo.role === 1 ? ', Status über Funk vom Fahrzeug' : '');
+    $('devTech').textContent = (devLabel || U.roleLabel(lastInfo.role)) + ': ' + U.roleLabel(lastInfo.role) + ', ' +
+      U.transportLabel(lastInfo.transport) + ', Firmware ' + (lastInfo.fw || '?') + (d ? ', Sendeleistung ' + d + ' dBm' : '');
   }
   // Renders the control. The slider follows the device unless the user is dragging it or has a
   // pending value of their own. Event listeners are added once in bindTx(), never here.
@@ -312,7 +327,7 @@
   }
   function setDuration(m, save) {
     duration = U.clamp(Math.round(m / 10) * 10, 10, 480);
-    $('duration').value = duration; $('durationLbl').textContent = P.formatDuration(duration);
+    $('duration').value = duration; $('durationLbl').textContent = duration % 60 ? P.formatDuration(duration) : duration / 60 + ' h';
     if (save) store('duration', duration);
     markPresets();
   }
