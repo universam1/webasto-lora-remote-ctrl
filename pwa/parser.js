@@ -67,6 +67,8 @@
     return {
       version: 1,
       txDbm: txDbm,
+      // TX power Auto: S_BODY bit 7 (43-byte layout); null = older firmware (no Auto, fixed level)
+      txAuto: hasBody ? !!(bf & 0x80) : null,
       phase: f & 7, busAwake: !!(f & 8), climateActive: !!(f & 16), interiorValid: !!(f & 32),
       transportHealthy: !!(f & 64), ignitionOn: !!(f & 128),
       errorCode: e & 15, errorStored: !!(e & 16), kl30Lost: !!(e & 32), assumed: !!(e & 64), stale: !!(e & 128),
@@ -127,8 +129,8 @@
       var d = Math.max(0, Math.min(65535, Math.round(args.durationMin)));
       b = [op, cmdId, t, d & 255, d >> 8];
     } else if (op === OP.TX_POWER) {
-      var dbm = args.dbm;
-      if (!isTxDbm(dbm)) throw new Error('Ungültige Sendeleistung ' + dbm);
+      var dbm = args.auto === true ? 0 : args.dbm;  // value 0 = Auto (firmware with protocol v6), only via auto: true
+      if (args.auto !== true && !isTxDbm(dbm)) throw new Error('Ungültige Sendeleistung ' + dbm);
       b = [op, cmdId, dbm];
     } else if (op === OP.HISTORY_GET) {
       var m = Math.max(0, Math.min(65535, Math.round(args.maxAgeMin || 0)));
@@ -149,18 +151,23 @@
     return mw < 9.95 ? mw.toFixed(1).replace('.', ',') : String(Math.round(mw));
   }
   function txNeedsConfirm(dbm) { return dbm > TX_DBM_LEGAL; }
+  // Text of the current setting: "Auto, gerade 10 dBm" or "10 dBm".
+  function txSettingText(dbm, auto) { return auto ? 'Auto, gerade ' + dbm + ' dBm' : dbm + ' dBm'; }
 
   // State of the TX power control. current = dBm reported by the device (null = unknown),
   // pending = value shown on the slider (null = follow current, else default).
-  function txControlState(current, pending, connected, busy) {
+  // auto = TX power Auto is on (the device reports the current level in `current`).
+  function txControlState(current, pending, connected, busy, auto) {
     var cur = isTxDbm(current) ? current : null;
     var val = isTxDbm(pending) ? pending : (cur !== null ? cur : TX_DBM_DEFAULT);
     var off = !connected || !!busy;
+    var isAuto = auto === true;
     return {
-      current: cur, value: val, disabled: off,
+      current: cur, value: val, disabled: off, auto: isAuto,
+      autoChip: { pressed: !!connected && isAuto, disabled: off },
       aboveLegal: val > TX_DBM_LEGAL, needsConfirm: txNeedsConfirm(val),
-      canSet: !off && val !== cur,
-      chips: TX_QUICK.map(function (d) { return { dbm: d, pressed: !!connected && cur === d, disabled: off, needsConfirm: txNeedsConfirm(d) }; })
+      canSet: !off && (val !== cur || isAuto),
+      chips: TX_QUICK.map(function (d) { return { dbm: d, pressed: !!connected && !isAuto && cur === d, disabled: off, needsConfirm: txNeedsConfirm(d) }; })
     };
   }
 
@@ -244,7 +251,7 @@
 
   return {
     STATUS_LEN: STATUS_LEN, STATUS_LEN_VEHICLE: STATUS_LEN_VEHICLE, STATUS_LEN_BODY: STATUS_LEN_BODY, GEAR: GEAR, OP: OP, TX_DBM_MIN: TX_DBM_MIN, TX_DBM_MAX: TX_DBM_MAX, TX_DBM_DEFAULT: TX_DBM_DEFAULT, TX_DBM_LEGAL: TX_DBM_LEGAL,
-    isTxDbm: isTxDbm, txMilliwatt: txMilliwatt, txMilliwattText: txMilliwattText, txNeedsConfirm: txNeedsConfirm, txControlState: txControlState, STAGE: STAGE, PHASE_TEXT: PHASE_TEXT, CLIMATE_TEXT: CLIMATE_TEXT,
+    isTxDbm: isTxDbm, txMilliwatt: txMilliwatt, txMilliwattText: txMilliwattText, txNeedsConfirm: txNeedsConfirm, txSettingText: txSettingText, txControlState: txControlState, STAGE: STAGE, PHASE_TEXT: PHASE_TEXT, CLIMATE_TEXT: CLIMATE_TEXT,
     parseStatus: parseStatus, parseInfo: parseInfo, parseResult: parseResult, encodeCommand: encodeCommand,
     createHistoryReader: createHistoryReader, parseHistoryRecord: parseHistoryRecord, nextCmdId: nextCmdId, errorText: errorText, resultText: resultText, formatDuration: formatDuration,
     hexToBytes: hexToBytes, bytesToHex: bytesToHex

@@ -160,6 +160,18 @@
 #endif
 #endif
 
+// TX power Auto (default after every reset on both devices, menu entry "Auto", serial "txpower auto",
+// BLE OP_TX_POWER value 0): the sender starts every command at the level that worked last time (5 dBm at
+// first) and raises it by 5 dB with each retry that got no ACK: 5, 10, 15, 20 dBm. The receiver answers at
+// the level the sender put into its command packet (protocol v6), at least 5 dBm; without a sender within
+// LORA_SENDER_ACTIVE_MS it uses LORA_TX_POWER_DBM. Any manual level switches Auto off.
+// LORA_TX_POWER_AUTO_MAX is the highest level Auto may use (5..20, default 20). Above 10 dBm is over the
+// 10 mW ERP limit of the 433 MHz band (see above); the owner accepts that knowingly for Auto, set
+// -D LORA_TX_POWER_AUTO_MAX=10 to stay within it.
+#ifndef LORA_TX_POWER_AUTO_MAX
+#define LORA_TX_POWER_AUTO_MAX 20
+#endif
+
 // -------------------------
 // W-BUS (Webasto) configuration
 // -------------------------

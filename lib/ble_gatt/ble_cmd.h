@@ -57,7 +57,7 @@ inline bool decodeBleCommand(const uint8_t* data, size_t len, rt::Command& out) 
       break;
     case ble::OP_TX_POWER:
       if (len != 3) return false;
-      if (!wh::validTxDbm(data[2])) return false;  // 2..20 dBm
+      if (data[2] != 0 && !wh::validTxDbm(data[2])) return false;  // 2..20 dBm, 0 = Auto
       c.type = rt::CmdType::TxPower;
       c.targetC = data[2];
       break;

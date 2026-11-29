@@ -128,6 +128,7 @@ struct BleExtra {            // values that are not part of DecodedStatus
   uint16_t durationMin = 0, remainingMin = 0;
   uint8_t linkAgeS = 0, lastCmdId = 0, lastCmdResult = 0;
   bool kl30Lost = false, stale = false;
+  bool txAuto = false;  // TX power Auto is on (S_BODY b7); the level is txDbm
   uint8_t txDbm = 0;  // LoRa TX power of this device in dBm (2..20), 0 = unknown (34-byte status or invalid value)
   // Vehicle block (receiver only; the sender has no source for it over LoRa): unknown by default.
   uint16_t rpm = ble::kRpmUnknown;
@@ -175,7 +176,7 @@ inline void packBleStatus(const DecodedStatus& d, const BleExtra& x, uint8_t out
   out[ble::S_BODY] = (x.bodyKnown ? (uint8_t)(0x20 | (x.driverDoorOpen ? 0x01 : 0) | (x.lowBeam ? 0x02 : 0) |
                                               (x.reverseGear ? 0x04 : 0))
                                   : 0) |
-                     (x.blowerKnown ? (uint8_t)(0x40 | (x.cabinBlowerOn ? 0x08 : 0)) : 0) | (d.auxHeater ? 0x10 : 0);
+                     (x.blowerKnown ? (uint8_t)(0x40 | (x.cabinBlowerOn ? 0x08 : 0)) : 0) | (d.auxHeater ? 0x10 : 0) | (x.txAuto ? 0x80 : 0);
   out[ble::S_GEAR] = x.gear;
 }
 
@@ -234,6 +235,7 @@ inline bool unpackBleStatus(const uint8_t* in, size_t len, DecodedStatus& d, Ble
     x.blowerKnown = b & 0x40;
     x.cabinBlowerOn = x.blowerKnown && (b & 0x08);
     d.auxHeater = b & 0x10;
+    x.txAuto = b & 0x80;
     x.gear = in[ble::S_GEAR];
   }
   return true;

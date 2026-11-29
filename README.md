@@ -14,7 +14,7 @@ Two TTGO LoRa32 SX1276 OLED boards:
 
 ## Phase D: CAN transport, climate control, BLE and PWA
 
-Branch `worktree-phase-d`. Protocol is **v5 (magic 0x35)**: flash sender and receiver together.
+Branch `worktree-phase-d`. Protocol is **v6 (magic 0x36)**: flash sender and receiver together.
 
 - **Heater transport**: CAN (TWAI, 100 kbit/s, SN65HVD230) is the default. `pio run -e receiver_wbus` builds the former W-BUS transport (`HEATER_TRANSPORT_WBUS=1`). Ventilation is not implemented over CAN and is ignored (result `Unsupported`).
 - **Listen-only first test**: add `-D CAN_ALLOW_TX=0` to the receiver build flags. Nothing is transmitted then.
@@ -218,11 +218,22 @@ Both sender and receiver must match.
   | Power | 20 dBm (100 mW) | SX1276 +20 dBm mode, above the legal limit: antenna tests only |
 
   Each device changes only its own power, nothing goes over the air; set both for a symmetric
-  test. The level is not stored, a reset gives Standard again. The sender also takes
-  `txpower min|std|power` on the serial console. The log prints
+  test. The level is not stored, a reset gives Auto again. The sender also takes
+  `txpower min|std|power|auto` on the serial console. The log prints
   `[LORA] TX power N dBm (PaConfig=0x.. PaDac=0x..)`: expect `PaConfig 0x88, PaDac 0x84` at
   10 dBm and `PaConfig 0x8F, PaDac 0x87` at 20 dBm. BLE: op `OP_TX_POWER = 6` (`[6][cmdId][level]`),
   the status carries the current level at byte 34 (35 bytes; older 34-byte firmware still works).
+- **TX power Auto (default after every reset):** the sender starts every command at the level that
+  worked last time (5 dBm at first). Each retry without an ACK raises it by 5 dB: 5, 10, 15, 20 dBm.
+  After 5 commands in a row that got through on the first try the start level drops one step; after
+  a failed command the next one starts at the ceiling. The sender puts its level into every command
+  (protocol v6), and the receiver answers at that level (at least 5 dBm, 10 dBm without a sender
+  in the last 30 min). The log shows `[LORA] auto: TX 5->10 dBm (retry 2)`, `auto: job ok at 10 dBm`
+  and `follow: sender 15 dBm`. Select Auto with the menu entry ("TX: Auto 10 dBm"), serial
+  `txpower auto`, the PWA chip **Auto** or BLE `OP_TX_POWER` value 0; any fixed level switches it off.
+  The PWA reads it from `S_BODY` bit 7 of the 43-byte status. **Legal note:** levels above 10 dBm
+  exceed the 10 mW ERP limit of the band; Auto accepts that knowingly. `-D LORA_TX_POWER_AUTO_MAX=10`
+  caps it at the legal level. Protocol v6 is not compatible with v5: flash sender and receiver together.
 - **Profile:** `-D LORA_RANGE_MAX=1` selects SF12 / BW125 / CR4/5 for the maximum range
   experiment (about 2.5 dB more sensitivity than SF11). Airtime: command 1.16 s, status 1.65 s,
   ping 0.99 s, pong 1.16 s. A status every 15 s is about 11 % duty cycle, so the 10 % limit is

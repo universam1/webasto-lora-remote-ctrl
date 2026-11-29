@@ -29,6 +29,10 @@ struct Ctx {
   // Current TX power in dBm, written by loraTask only after the radio has applied it. Starts with
   // LORA_TX_POWER_DBM (clamped), not stored in flash.
   std::atomic<uint8_t> txDbm{(uint8_t)wh::dbmFromBuildFlag(LORA_TX_POWER_DBM)};
+  // TX power Auto (default after every reset): loraTask sets the level of every status to the one the sender
+  // reported in its last command (wh::receiverFollowDbm). A manual level (menu, serial, BLE) clears it.
+  // A request with targetC == 0 selects Auto.
+  std::atomic<bool> txAuto{true};
 
   // LoRa send window: written by loraTask on every valid sender packet, read by ctrlTask.
   std::atomic<uint32_t> lastSenderRequestMs{0};
