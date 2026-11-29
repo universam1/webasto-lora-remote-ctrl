@@ -41,8 +41,11 @@ void CanMonitor::onFrame(const Frame& f, uint32_t now) {
       break;
     }
     case kIdIgnition: {
-      bool on;
-      if (decodeIgnition(f, on)) snap_.ignitionOn.set(on, now);
+      bool on, running;
+      if (decodeIgnition(f, on, running)) {
+        snap_.ignitionOn.set(on, now);
+        snap_.engineRunning.set(running, now);
+      }
       break;
     }
     case kIdEngine: {

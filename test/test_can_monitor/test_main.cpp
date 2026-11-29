@@ -45,11 +45,19 @@ void test_dispatch_status_and_signals() {
   TEST_ASSERT_EQUAL_UINT16(13200, s.voltage_mV.v);
   TEST_ASSERT_EQUAL_UINT32(296314, s.odometer_km.v);
   TEST_ASSERT_TRUE(s.ignitionOn.v);
-  TEST_ASSERT_EQUAL_INT16(850, s.engineCoolant_dC.v);
+  TEST_ASSERT_FALSE(s.engineRunning.v);
+  TEST_ASSERT_EQUAL_INT16(637, s.engineCoolant_dC.v);  // 149 * 0.75 - 48 = 63.75
   TEST_ASSERT_EQUAL_INT16(100, s.outside_dC.v);
-  m.onFrame(simple(kIdIgnition, 0x42), 1100);
+  m.onFrame(simple(kIdIgnition, 0x07), 1100);
   TEST_ASSERT_TRUE(s.ignitionOn.v);
-  TEST_ASSERT_EQUAL_UINT32(1000, s.ignitionOn.atMs);
+  TEST_ASSERT_TRUE(s.engineRunning.v);
+  TEST_ASSERT_EQUAL_UINT32(1100, s.ignitionOn.atMs);
+  m.onFrame(simple(kIdIgnition, 0x05), 1200);
+  TEST_ASSERT_FALSE(s.ignitionOn.v);
+  TEST_ASSERT_FALSE(s.engineRunning.v);
+  m.onFrame(simple(kIdIgnition, 0x01), 1300);
+  TEST_ASSERT_FALSE(s.ignitionOn.v);
+  TEST_ASSERT_EQUAL_UINT32(1300, s.engineRunning.atMs);
 }
 
 void test_staleness_windows() {

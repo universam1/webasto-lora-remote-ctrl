@@ -52,16 +52,18 @@ bool decodeOdometer(const Frame& f, uint32_t& km) {
   return true;
 }
 
-bool decodeIgnition(const Frame& f, bool& on) {
+// d0 seen: 0x00/0x01 key off, 0x87 ignition on (engine stopped), 0x07 engine running,
+// 0x05 briefly while the engine is switched off. Bit 1 is set exactly in the "on" states.
+bool decodeIgnition(const Frame& f, bool& on, bool& engineRunning) {
   if (f.id != kIdIgnition || f.dlc < 1) return false;
-  if (f.d[0] == 0x87) { on = true; return true; }
-  if (f.d[0] == 0x00) { on = false; return true; }
-  return false;
+  on = (f.d[0] & 0x02) != 0;
+  engineRunning = on && (f.d[0] & 0x80) == 0;
+  return true;
 }
 
 bool decodeEngineCoolant(const Frame& f, int16_t& dC) {
   if (f.id != kIdEngine || f.dlc < 4) return false;
-  dC = (int16_t)(((int)f.d[3] - 64) * 10);
+  dC = (int16_t)(((int32_t)f.d[3] * 75 - 4800) / 10);  // 0.75 * x - 48 degC, same scale as 0x3E5 d5
   return true;
 }
 

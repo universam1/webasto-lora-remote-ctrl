@@ -47,8 +47,8 @@ bool decodeStatus(const Frame& f, Status3E5& out);  // false if not a complete 0
 HeaterPhase derivePhase(const Status3E5& s);
 bool decodeVoltage(const Frame& f, uint16_t& mV);
 bool decodeOdometer(const Frame& f, uint32_t& km);
-bool decodeIgnition(const Frame& f, bool& on);  // false for values other than 0x87 / 0x00
-bool decodeEngineCoolant(const Frame& f, int16_t& dC);
+bool decodeIgnition(const Frame& f, bool& on, bool& engineRunning);  // on = d0 bit 1, running = on && !bit 7
+bool decodeEngineCoolant(const Frame& f, int16_t& dC);  // 0x35B d3: 0.75 * x - 48 degC, in 0.1 degC
 bool decodeOutside(const Frame& f, int16_t& dC);
 
 }  // namespace wh
