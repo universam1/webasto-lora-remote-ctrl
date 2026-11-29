@@ -5,13 +5,14 @@
 // CAN and BLE tasks have to run continuously.
 //
 // Task        Core Prio Stack  Owns
-// canTask     1    5    (lib)  TWAI (HeaterCan)      [CAN build, lib/heater]
-// wbusTask    1    4    (lib)  Serial2 (HeaterWBus)  [W-BUS build, lib/heater]
-// loraTask    1    4    6144   SX1276 / SPI
+// canTask     1    5    3072   TWAI (HeaterCan)      [CAN build, lib/heater]
+// wbusTask    1    4    6144   Serial2 (HeaterWBus)  [W-BUS build, lib/heater]
+// loraTask    1    4    4096   SX1276 / SPI
 // ctrlTask    1    3    6144   OneWire (DS18B20), NVS, climate controller, command router
 // bleTask     0    2    4096   NimBLE server API (BleServer::service/notifyResult)
 // netTask     0    2    8192   WiFi, PubSubClient (lib/common/net_task)
-// uiTask      1    1    6144   OLED (I2C), button, LED
+// uiTask      1    1    4096   OLED (I2C), button, LED
+// Stack sizes: lib/rt/task_stacks.h.
 //
 // Flow: sources (menu, LoRa, MQTT, BLE) -> cmdQueue -> ctrlTask -> heater::submit().
 //       heater events -> ctrlTask -> per source event queue (loraEvents, bleEvents, netEvents).
