@@ -421,8 +421,11 @@ Order of work; each block ends with a decision or a result for this document.
 - Flash the receiver (`env:receiver`, CAN) and the sender, check the stack watermarks and the
   free heap with BLE, WiFi, MQTT and LoRa running together, and check that LoRa timing does not
   shift.
-- The receiver uses 99.6 % of the OTA slot (1 305 177 of 1 310 720 bytes). Before adding
-  features, switch the partition table to `min_spiffs.csv` (1.9 MB per slot) or shrink the image.
+- Partitions: the receiver image did not fit `default.csv` (1 311 760 bytes against a
+  1 310 720-byte slot, boot loop on 2026-11-27) and uses `min_spiffs.csv` (two OTA slots of
+  1.9 MB). The sender stays on `default.csv`. The build checks the real `firmware.bin` size
+  against the app slot (`tools/check_image_size.py`), because the "Flash: x %" line counts
+  only the program sections.
 - Test BLE pairing with a phone, the automatic reconnect of the PWA (Chrome on Android) and the
   PWA against both roles (`Webasto-RX-XXXX`, `Webasto-TX-XXXX`).
 - Fit the interior sensor (DS18B20) and test the climate control with the heater.
