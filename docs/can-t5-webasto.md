@@ -213,7 +213,15 @@ heater reported LED off (`08`, `09`). This supports the LED hypothesis above: th
 not take a mode from 0x5D3 at all, it follows the heater's control LED (LED on → `82`, LED off
 → `80`). Ventilation never sets the LED, so from the panel's view a ventilating heater is
 "off", and it pulls the heater back. A spoofed 0x3E5 with the LED bit set during our `84`
-would therefore most likely make the panel go to `82` (heat), not `84`; not tested.
+would therefore most likely make the panel go to `82` (heat), not `84`.
+
+**Test F, confirmed** (capture `vent_led_spoof_2026-11-29`): one `5D3 84 00`, then 3× spoofed
+`3E5 00 0B 00 40 00 6D 00 01` (LED + blower + pump, byte 7 ventilation) 100 ms apart. The real
+heater stayed `00 00 …` (it did not even react to the single `84`), the panel first sent `80`
+and 0.8 s after the first spoof switched to **`82`**, and the heater started to heat
+(`00 02 … 01 00`). Off with `80` was adopted after one frame. So the roof unit takes its state
+from the control LED bit in 0x3E5, not from the mode in 0x5D3; there is no combination of
+0x5D3 and 0x3E5 that reports "ventilating" to it.
 
 Conclusion: without recoding, ventilate cannot be started over CAN. The heater obeys 0x5D3
 immediately, but the roof unit is the master and rejects or turns off any external `84`. The
