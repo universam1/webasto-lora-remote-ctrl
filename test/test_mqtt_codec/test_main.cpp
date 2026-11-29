@@ -99,6 +99,11 @@ void test_state_json_vehicle() {
   TEST_ASSERT_NULL(strstr(b, "brake"));
   TEST_ASSERT_NOT_NULL(strstr(b, "\"engine_running\":true"));
   TEST_ASSERT_NOT_NULL(strstr(b, "\"fuel_l\":33"));
+  // parked longer than kFreshMs: fuel level stays (like the odometer), engine state goes
+  s.nowMs = 99000 + kFreshMs + 1;
+  buildStateJson(s, b, sizeof b);
+  TEST_ASSERT_NULL(strstr(b, "engine_running"));
+  TEST_ASSERT_NOT_NULL(strstr(b, "\"fuel_l\":33"));
 }
 
 void test_state_json_overflow() {

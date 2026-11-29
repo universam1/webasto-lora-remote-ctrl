@@ -172,7 +172,7 @@ inline size_t buildStateJson(const wh::SystemSnapshot& s, char* buf, size_t n) {
   }
   if (h.clutchPressed.fresh(s.nowMs, kDriveFreshMs)) j.boolean("clutch", h.clutchPressed.v);
   if (h.brakePressed.fresh(s.nowMs, kDriveFreshMs)) j.boolean("brake", h.brakePressed.v);
-  if (h.fuelLevel_l.fresh(s.nowMs, kFreshMs)) j.num("fuel_l", h.fuelLevel_l.v);  // unconfirmed scale
+  if (h.fuelLevel_l.seen) j.num("fuel_l", h.fuelLevel_l.v);  // like odometer: kept while parked; unconfirmed scale
   j.str("climate", climateName(s.climateStatus));
   j.boolean("climate_active", s.climateActive);
   j.num("target", s.climateTargetC);
