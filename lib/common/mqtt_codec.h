@@ -156,6 +156,7 @@ inline size_t buildStateJson(const wh::SystemSnapshot& s, char* buf, size_t n) {
       fmtDC(t, sizeof t, h.coolant_dC);
       j.raw("coolant", t);
     }
+    j.boolean("aux_heater", h.auxHeater);  // Zuheizer run: phase stays "heating"
   }
   if (h.outside_dC.fresh(s.nowMs, kFreshMs)) {
     fmtDC(t, sizeof t, h.outside_dC.v);

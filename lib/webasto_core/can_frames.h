@@ -77,6 +77,13 @@ bool decodeFuelLevel(const Frame& f, uint8_t& litres);  // 0x621 d3, unconfirmed
 bool decodeBody(const Frame& f, Body470& out);          // 0x470, needs DLC >= 3
 bool decodeCabinBlower(const Frame& f, bool& on);       // 0x5E1 d0 bit 7 clear = on; only meaningful with ignition on
 
+// A heater run that neither the roof unit nor we requested: the heater started by itself as
+// auxiliary heater (Zuheizer) with the engine running. Seen only on 2026-11-29: byte 1 `04`/`0C`
+// (combustion, no control LED) with byte 0 = 00 and 0x5D3 = 80. Panel and remote runs set the
+// control LED (`02`/`0A`/`0B`) and never the combustion bit. panelHeat: the last 0x5D3 from the
+// roof unit is fresh and requests heating or ventilation (byte 0 & 0x7F != 0).
+bool isAuxHeaterRun(const Status3E5& s, bool panelHeat);
+
 // Gear from the ratio rpm / (km/h), measured once (2026-11-29, gears 1-3 only): ~138 1st,
 // ~72 2nd, ~42.7 3rd, +-5 %. Needs the clutch released and more than 5 km/h, else kGearNone.
 // Below the 3rd-gear band: kGearHigher (4th or 5th, not driven yet) only from 1100 rpm, because

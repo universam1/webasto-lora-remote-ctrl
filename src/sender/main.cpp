@@ -517,7 +517,8 @@ static void renderOled(uint32_t now)
   {
     const uint32_t ageMs = now - gStatusRxMs;
     const bool stale = ageMs > 3 * kSenderStatusIntervalMs;
-    ui.setLine(1, String("Zustand: ") + phaseToStr(gStatus.phase) + (gStatus.assumed ? " ~" : ""));
+    ui.setLine(1, String("Zustand: ") + (gStatus.auxHeater && gStatus.phase == wh::HeaterPhase::Heating ? "Zuheizer" : phaseToStr(gStatus.phase)) +
+                     (gStatus.assumed ? " ~" : ""));
     ui.setLine(2, String("Innen ") + fmtDC(gStatus.interior_dC) + " Au " + fmtDC(gStatus.outside_dC));
     ui.setLine(3, String(gStatus.powerW) + "W " + String(gStatus.fuelUsedMl) + "ml");
     String v = gStatus.voltage_mV ? String(gStatus.voltage_mV / 1000.0f, 1) + "V" : String("--V");

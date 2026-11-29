@@ -36,7 +36,7 @@ void test_state_json_full() {
   TEST_ASSERT_TRUE(n > 0);
   TEST_ASSERT_EQUAL_STRING(
       "{\"phase\":\"heating\",\"power_w\":4802,\"fuel_ml\":123,\"fuel_lph\":0.56,\"coolant\":71.2,"
-      "\"outside\":8.5,\"interior\":14.3,\"voltage\":12.80,\"odometer\":296314,\"error\":\"none\","
+      "\"aux_heater\":false,\"outside\":8.5,\"interior\":14.3,\"voltage\":12.80,\"odometer\":296314,\"error\":\"none\","
       "\"bus_awake\":true,\"ign\":false,\"climate\":\"heater_running\",\"climate_active\":true,"
       "\"target\":20,\"duration\":120,\"remaining\":97,\"assumed\":false}",
       b);
@@ -108,6 +108,7 @@ void test_state_json_vehicle() {
 
 void test_state_json_body_gear_aux() {
   wh::SystemSnapshot s = full();
+  s.heater.auxHeater = true;
   s.heater.ignitionOn.set(true, 99900);
   s.heater.engineRunning.set(true, 99900);
   s.heater.engineCoolant_dC.set(592, 99900);
@@ -133,6 +134,7 @@ void test_state_json_body_gear_aux() {
   TEST_ASSERT_TRUE(n > 0);
   TEST_ASSERT_TRUE_MESSAGE(n < 512, "state JSON must fit kStateBuf (net_task.cpp)");
   TEST_ASSERT_NOT_NULL(strstr(b, "\"phase\":\"heating\""));
+  TEST_ASSERT_NOT_NULL(strstr(b, "\"aux_heater\":true"));
   TEST_ASSERT_NOT_NULL(strstr(b, "\"door_driver\":true,\"low_beam\":true,\"reverse\":false,\"blower\":true,\"gear\":\"2\""));
   // key off: the blower bit means nothing, the rest stays
   s.heater.ignitionOn.set(false, 99900);

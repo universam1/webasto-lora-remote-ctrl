@@ -195,7 +195,7 @@ void drawNormal(uint32_t now, const wh::SystemSnapshot& s, bool haveSnap) {
     return;
   }
   const wh::HeaterSnapshot& h = s.heater;
-  String l0 = String("Webasto ") + phaseText(h.phase);
+  String l0 = String("Webasto ") + (h.auxHeater ? "Zuheizer" : phaseText(h.phase));
   if (h.phaseAssumed) l0 += "~";
   if (h.errorCode) l0 += String(" E") + String(h.errorCode);
   g_ui.setLine(0, l0);

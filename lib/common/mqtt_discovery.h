@@ -191,6 +191,7 @@ inline bool publishControlDiscovery(EmitFn emit, void* ctx) {
   ok &= publishBinaryDiscovery(emit, ctx, "low_beam", "Low beam", "low_beam", "mdi:car-light-dimmed");
   ok &= publishBinaryDiscovery(emit, ctx, "reverse", "Reverse gear", "reverse", "mdi:car-back");
   ok &= publishBinaryDiscovery(emit, ctx, "blower", "Cabin blower", "blower", "mdi:fan");
+  ok &= publishBinaryDiscovery(emit, ctx, "aux_heater", "Auxiliary heater (engine running)", "aux_heater", "mdi:fire-circle");
   {
     JsonDocument doc;
     doc["name"] = "Bus awake";
