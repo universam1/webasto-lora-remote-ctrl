@@ -49,4 +49,134 @@ inline int pickNetwork(const Known* known, size_t nKnown, const Seen* seen, size
 // Connect timeout per auth type: PEAP needs the EAP handshake on top of association.
 inline uint32_t connectTimeoutMs(Auth a) { return a == Auth::Peap ? 20000u : 12000u; }
 
+// ---------------------------------------------------------------------------------------------
+// Back-off after failed attempts. Enterprise APs / RADIUS servers may block a client MAC after
+// many failed EAP attempts, so a PEAP network that keeps failing is tried less and less often.
+// Index = number of consecutive failures - 1 (the last entry repeats).
+constexpr uint32_t kPeapBackoffMs[] = {10000u, 30000u, 60000u, 120000u, 300000u};
+constexpr uint32_t kPskBackoffMs[] = {5000u, 15000u, 30000u, 60000u};
+
+inline uint32_t backoffMs(Auth a, uint8_t failures) {
+  if (failures == 0) return 0;
+  const uint32_t* t = a == Auth::Peap ? kPeapBackoffMs : kPskBackoffMs;
+  const size_t n = a == Auth::Peap ? sizeof kPeapBackoffMs / sizeof kPeapBackoffMs[0]
+                                   : sizeof kPskBackoffMs / sizeof kPskBackoffMs[0];
+  return t[(failures - 1u) < n ? (failures - 1u) : n - 1];
+}
+
+// True when 'now' is at or after 'deadline' (wrap safe).
+inline bool reached(uint32_t now, uint32_t deadline) { return (int32_t)(now - deadline) >= 0; }
+
+// Per network: consecutive failures and the earliest time of the next attempt.
+struct Retry {
+  uint8_t failures[kMaxNetworks] = {};
+  uint32_t notBefore[kMaxNetworks] = {};
+
+  // Returns the back-off that was applied.
+  uint32_t fail(size_t i, Auth a, uint32_t now) {
+    if (i >= kMaxNetworks) return 0;
+    if (failures[i] < 255) ++failures[i];
+    const uint32_t b = backoffMs(a, failures[i]);
+    notBefore[i] = now + b;
+    return b;
+  }
+  void ok(size_t i) {
+    if (i >= kMaxNetworks) return;
+    failures[i] = 0;
+    notBefore[i] = 0;
+  }
+  // Bit i set = network i is still in its back-off (only networks with failures count).
+  uint8_t blockedMask(uint32_t now) const {
+    uint8_t m = 0;
+    for (size_t i = 0; i < kMaxNetworks; ++i)
+      if (failures[i] && !reached(now, notBefore[i])) m |= (uint8_t)(1u << i);
+    return m;
+  }
+  // Milliseconds until the first network in usedMask leaves its back-off (0 = one is free now).
+  uint32_t waitMs(uint8_t usedMask, uint32_t now) const {
+    uint32_t best = UINT32_MAX;
+    for (size_t i = 0; i < kMaxNetworks; ++i) {
+      if (!(usedMask & (1u << i))) continue;
+      if (!failures[i] || reached(now, notBefore[i])) return 0;
+      const uint32_t w = notBefore[i] - now;
+      if (w < best) best = w;
+    }
+    return best == UINT32_MAX ? 0 : best;
+  }
+};
+
+// ---------------------------------------------------------------------------------------------
+// Cached access point for the fast reconnect (kept in RTC memory and NVS). Fixed layout; never
+// trusted without magic, version, CRC and a match with the configured SSID.
+constexpr uint32_t kApCacheMagic = 0x57494649u;  // "WIFI"
+constexpr uint8_t kApCacheVersion = 1;
+
+struct ApCache {
+  uint32_t magic;
+  uint8_t version;
+  uint8_t net;      // index into the configured networks
+  uint8_t channel;  // 1..14
+  uint8_t reserved;
+  uint8_t bssid[6];
+  uint8_t pad[2];
+  uint32_t ssidHash;
+  uint32_t crc;  // CRC-32 over all bytes before this field
+};
+static_assert(sizeof(ApCache) == 24, "ApCache layout");
+
+inline uint32_t crc32(const void* data, size_t len, uint32_t crc = 0) {
+  const uint8_t* p = static_cast<const uint8_t*>(data);
+  crc = ~crc;
+  for (size_t i = 0; i < len; ++i) {
+    crc ^= p[i];
+    for (int k = 0; k < 8; ++k) crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
+  }
+  return ~crc;
+}
+
+inline uint32_t ssidHash(const char* ssid) { return ssid ? crc32(ssid, strlen(ssid)) : 0; }
+
+inline uint32_t apCacheCrc(const ApCache& c) { return crc32(&c, offsetof(ApCache, crc)); }
+
+inline bool validBssid(const uint8_t* b) {
+  bool zero = true;
+  for (int i = 0; i < 6; ++i) zero = zero && b[i] == 0;
+  return !zero && !(b[0] & 0x01);  // not 00:00:.., not multicast/broadcast
+}
+
+inline ApCache makeApCache(uint8_t net, const char* ssid, const uint8_t* bssid, uint8_t channel) {
+  ApCache c;
+  memset(&c, 0, sizeof c);
+  c.magic = kApCacheMagic;
+  c.version = kApCacheVersion;
+  c.net = net;
+  c.channel = channel;
+  memcpy(c.bssid, bssid, 6);
+  c.ssidHash = ssidHash(ssid);
+  c.crc = apCacheCrc(c);
+  return c;
+}
+
+// Valid when intact and still matching a configured network.
+inline bool apCacheValid(const ApCache& c, const Known* known, size_t nKnown) {
+  if (c.magic != kApCacheMagic || c.version != kApCacheVersion) return false;
+  if (c.crc != apCacheCrc(c)) return false;
+  if (c.net >= nKnown || c.net >= kMaxNetworks || !used(known[c.net])) return false;
+  if (c.channel < 1 || c.channel > 14) return false;
+  if (!validBssid(c.bssid)) return false;
+  return c.ssidHash == ssidHash(known[c.net].ssid);
+}
+
+inline bool sameAp(const ApCache& a, const ApCache& b) {
+  return a.net == b.net && a.channel == b.channel && memcmp(a.bssid, b.bssid, 6) == 0 &&
+         a.ssidHash == b.ssidHash;
+}
+
+// Invalidated entry (fails apCacheValid).
+inline ApCache emptyApCache() {
+  ApCache c;
+  memset(&c, 0, sizeof c);
+  return c;
+}
+
 }  // namespace wsel
