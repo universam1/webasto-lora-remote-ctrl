@@ -12,7 +12,8 @@ public:
     SCANNING,
     CONNECTING,
     CONNECTED,
-    FAILED
+    FAILED,
+    RESETTING  // STA stopped after a failed attempt, restarted after a settle time
   };
 
   // One known network. auth Peap: WPA2-Enterprise PEAP + MSCHAPv2 (user + password),
@@ -57,32 +58,51 @@ private:
   State state_;
   Network nets_[wsel::kMaxNetworks];
   size_t netCount_;
-  int current_;          // index into nets_, -1 = none
-  uint8_t failedMask_;   // networks that failed since the last successful scan round
+  int current_;  // index into nets_, -1 = none
+
+  wsel::Retry retry_;  // per-network back-off after failed attempts
 
   uint32_t connectStartMs_;
   uint32_t lastAttemptMs_;
   uint32_t lastConnectedMs_;
-  uint32_t retryIntervalMs_;
+  uint32_t nextAttemptMs_;  // DISCONNECTED/FAILED: earliest next scan or connect
   uint32_t scanStartMs_;
+  uint32_t resetStartMs_;
+  bool resetStopped_;  // RESETTING: esp_wifi_stop done, start not yet called
   bool modeSet_;
+  bool waitLogged_;
 
-  // Fast reconnect optimization (only for the network that last connected)
-  bool bssidCached_;
-  int cachedNet_;
-  uint8_t cachedBssid_[6];
-  int32_t cachedChannel_;
+  // Fast reconnect: AP (BSSID + channel + network) that worked last. Kept in RAM, in RTC memory
+  // (soft reset, sleep) and in NVS (power-on); see wifi_select.h for the layout and checks.
+  wsel::ApCache cache_;
+  wsel::ApCache scanAp_;   // strongest AP of the network picked by the last scan
+  wsel::ApCache nvsCache_;  // what NVS holds now (avoids rewriting the same data)
+  bool cacheValid_;
+  bool fastAttempt_;        // current attempt uses cache_
+  const char* cacheSource_;
 
   static constexpr uint32_t kScanTimeoutMs = 15000;
+  static constexpr uint32_t kResetSettleMs = 500;    // STA off before the next attempt
+  static constexpr uint32_t kResetStartWaitMs = 3000;
+  static constexpr uint32_t kNothingVisibleRescanMs = 15000;
+
+  // Written by the WiFi event task, read by the net task.
   static volatile uint8_t lastDisconnectReason_;
+  static volatile uint32_t disconnectEvents_;
+  uint32_t eventsAtStart_;
 
   void startScan();
   void handleScanResult();
-  void connectTo(int idx);
+  void connectTo(int idx, bool fast);
   void checkConnection();
   void fail(const char* why);
-  void handleDisconnected();
-  void cacheBssidInfo();
+  void startReset();
+  void handleReset();
+  void loadCache();
+  void storeCache();
+  void dropCache();
+  void scheduleNext(uint32_t delayMs);
+  wsel::Known known(size_t i) const;
 
   // WiFi event handlers
   static void onWiFiEvent(WiFiEvent_t event, WiFiEventInfo_t info);
