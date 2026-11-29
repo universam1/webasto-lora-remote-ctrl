@@ -58,7 +58,7 @@ void setup() {
 #ifdef ENABLE_MQTT_CONTROL
   netTaskStart(c.cmdQueue, c.netEvents, c.snapshot);
 #endif
-  rx::historyBegin();  // last: measures the heap after the other tasks have taken theirs
+  rx::historyBegin();  // mutex only; the buffers are allocated by ctrlTask after the first WiFi connect
   Serial.println("[setup] tasks started. Serial: txpower <2..20>|min|std|power|auto");
 }
 

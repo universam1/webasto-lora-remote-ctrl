@@ -147,10 +147,10 @@
       return kept;
     }
 
-    // What the receiver would deliver: the last 2 h every 10 s, the rest of the 3 h as 1-minute buckets.
+    // What the receiver would deliver: the last 1 h every 10 s, the rest of the 3 h as 2-minute buckets.
     function receiverDownload() {
       ensure();
-      var now = Date.now(), recs = [], H10 = 10000, T1 = 2 * 60 * MIN, all = [], t;
+      var now = Date.now(), recs = [], H10 = 10000, T1 = 60 * MIN, B = 12, all = [], t;
       model.t = now - HISTORY; model.phase = 1; model.prevPhase = 1;
       for (t = now - HISTORY + H10; t <= now; t += H10) { model.step(t); all.push({ t: t, s: model.status() }); }
       function rec(group, aggregate) {
@@ -161,12 +161,12 @@
           interior: Math.round(ti / n * 10) / 10, outside: Math.round(to / n * 2) / 2, weight: n };
       }
       var older = all.filter(function (x) { return x.t < now - T1; }), recent = all.filter(function (x) { return x.t >= now - T1; });
-      for (var i = 0; i < older.length; i += 6) recs.push(rec(older.slice(i, i + 6), true));
+      for (var i = 0; i < older.length; i += B) recs.push(rec(older.slice(i, i + B), true));
       var n2 = recs.length;
       recent.forEach(function (x) { recs.push(rec([x], false)); });
       return {
-        version: 1, cmdId: 0, total: recs.length, n2: n2, periodT1Ms: H10, periodT2Ms: 60000, recvAt: now,
-        ageT1Ms: 0, ageT2Ms: now - older[Math.max(0, older.length - 6)].t, records: recs
+        version: 1, cmdId: 0, total: recs.length, n2: n2, periodT1Ms: H10, periodT2Ms: B * H10, recvAt: now,
+        ageT1Ms: 0, ageT2Ms: now - older[Math.floor((older.length - 1) / B) * B].t, records: recs
       };
     }
 

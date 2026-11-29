@@ -96,7 +96,8 @@ void test_empty() {
 void test_tier_handover_and_aggregation() {
   Ring* r = newRing();
   uint32_t t = 0;
-  for (uint32_t i = 0; i < kT1Slots + 12u; i++) {
+  const uint32_t B = kBucketSlots;
+  for (uint32_t i = 0; i < kT1Slots + 2 * B; i++) {
     Sample s = mk(i == 2 ? 2 : 1, (int16_t)(100 + i), 20, (uint8_t)(i * 2), (uint16_t)(i * 3));
     r->advance(t, s);
     t += kPeriodMs;
@@ -109,23 +110,25 @@ void test_tier_handover_and_aggregation() {
   Record b0, b1;
   TEST_ASSERT_TRUE(r->read(p, 0, b0));
   TEST_ASSERT_TRUE(r->read(p, 1, b1));
-  TEST_ASSERT_EQUAL(2, phaseOf(b0));  // a heating minute stays a heating minute
+  TEST_ASSERT_EQUAL(2, phaseOf(b0));  // a heating bucket stays a heating bucket
   TEST_ASSERT_EQUAL(1, phaseOf(b1));
-  TEST_ASSERT_EQUAL(103, b0.interior_dC);  // (100+..+105)/6 = 102.5, rounded up
-  TEST_ASSERT_EQUAL(15, b0.fuelUsedMl);    // max
-  TEST_ASSERT_EQUAL(5, b0.powerRaw);       // mean of 0,2,..,10 = 5
-  TEST_ASSERT_EQUAL(6, b0.weight);
+  // interior 100..100+B-1: mean 100 + (B-1)/2, a .5 is rounded up (B even: 100 + B/2)
+  TEST_ASSERT_EQUAL(0, B % 2);
+  TEST_ASSERT_EQUAL(100 + B / 2, b0.interior_dC);
+  TEST_ASSERT_EQUAL((B - 1) * 3, b0.fuelUsedMl);  // max
+  TEST_ASSERT_EQUAL(B - 1, b0.powerRaw);          // mean of 0,2,..,2(B-1) = B-1
+  TEST_ASSERT_EQUAL(B, b0.weight);
   TEST_ASSERT_TRUE(b0.flags & kFlagAggregate);
   Record f;
   TEST_ASSERT_TRUE(r->read(p, 2, f));  // first tier-1 record follows the last bucket
-  TEST_ASSERT_EQUAL(112, f.interior_dC);
-  TEST_ASSERT_EQUAL((kT1Slots + 12 - 1 - 6) * kPeriodMs, p.ageT2Ms);
+  TEST_ASSERT_EQUAL(100 + 2 * B, f.interior_dC);
+  TEST_ASSERT_EQUAL((kT1Slots + 2 * B - 1 - B) * kPeriodMs, p.ageT2Ms);
 }
 
 void test_partial_bucket_in_download() {
   Ring* r = newRing();
   uint32_t t = 0;
-  for (uint32_t i = 0; i < kT1Slots + 8u; i++) {  // 8 slots aged out: bucket 0 complete, bucket 1 holds 2
+  for (uint32_t i = 0; i < kT1Slots + kBucketSlots + 2u; i++) {  // bucket 0 complete, bucket 1 holds 2
     r->advance(t, mk(1, 200, 50));
     t += kPeriodMs;
   }
@@ -163,9 +166,9 @@ void test_bucket_all_invalid_and_unknown_values() {
   Ring* r = newRing();
   uint32_t t = 0;
   Sample bad;
-  for (uint32_t i = 0; i < kT1Slots + 12u; i++) {
-    if (i < 6) r->advance(t, bad);
-    else r->advance(t, mk(1, i == 6 ? kUnknownDC : 150, kUnknownDC));
+  for (uint32_t i = 0; i < kT1Slots + 2u * kBucketSlots; i++) {
+    if (i < kBucketSlots) r->advance(t, bad);
+    else r->advance(t, mk(1, i == kBucketSlots ? kUnknownDC : 150, kUnknownDC));
     t += kPeriodMs;
   }
   Plan p = r->makePlan(t - kPeriodMs, 0);
@@ -190,7 +193,7 @@ void test_phase_dominant_without_heating() {
 void test_max_age_filter() {
   Ring* r = newRing();
   uint32_t t = 0;
-  for (uint32_t i = 0; i < kT1Slots + 60u; i++) {  // 10 buckets in tier 2
+  for (uint32_t i = 0; i < kT1Slots + 10u * kBucketSlots; i++) {  // 10 buckets in tier 2
     r->advance(t, mk(1, (int16_t)i, 50));
     t += kPeriodMs;
   }
@@ -204,8 +207,8 @@ void test_max_age_filter() {
   TEST_ASSERT_EQUAL(30, p5.n1);
   Record f;
   r->read(p5, 0, f);
-  TEST_ASSERT_EQUAL(kT1Slots + 60 - 30, f.interior_dC);
-  Plan p2 = r->makePlan(now, (2 * 3600 + 5 * 60) * 1000UL);
+  TEST_ASSERT_EQUAL(kT1Slots + 10 * kBucketSlots - 30, f.interior_dC);
+  Plan p2 = r->makePlan(now, kT1Slots * kPeriodMs + 5 * 60000UL);  // all of tier 1 and 5 min of tier 2
   TEST_ASSERT_EQUAL(kT1Slots, p2.n1);
   TEST_ASSERT_TRUE(p2.n2 > 0 && p2.n2 < 10);
   Plan none = r->makePlan(now + 3600000UL, 60000);
@@ -233,7 +236,7 @@ void test_48h_simulation() {
   uint32_t t = 12345;
   const uint32_t total = (48UL * 3600 * 1000) / period;
   for (uint32_t i = 0; i < total; i++) {
-    const uint32_t min = i / 6;
+    const uint32_t min = i * period / 60000;
     const bool heat = (min % 180) < 20;
     Sample s = mk(heat ? 2 : 1, (int16_t)(150 + (i % 50)), 30, heat ? 90 : 0, (uint16_t)(i % 5000));
     if (i % 997 == 0) s.valid = false;
@@ -323,7 +326,8 @@ void test_ble_header_and_chunks() {
   TEST_ASSERT_EQUAL(0x01020304, get32(b + 8));
   TEST_ASSERT_EQUAL(7200000, get32(b + 12));
   TEST_ASSERT_EQUAL(10, b[16]);
-  TEST_ASSERT_EQUAL(60, b[17]);
+  TEST_ASSERT_EQUAL(kBucketPeriodMs / 1000, b[17]);
+  TEST_ASSERT_EQUAL(120, b[17]);  // 2-minute buckets on the wire
   TEST_ASSERT_EQUAL(8, b[18]);
   TEST_ASSERT_EQUAL(30, recordsPerChunk(244));
   TEST_ASSERT_EQUAL(1, recordsPerChunk(5));
@@ -352,23 +356,75 @@ void test_ble_header_and_chunks() {
 void test_full_download_chunk_count() {
   const size_t per = recordsPerChunk(244);
   const size_t chunks = (size_t)(kT1Slots + kT2Slots + per - 1) / per;
-  TEST_ASSERT_EQUAL(68, chunks);
+  TEST_ASSERT_EQUAL(35, chunks);  // 1050 records / 30
+}
+
+void test_sizes_24h_in_8400_bytes() {
+  TEST_ASSERT_EQUAL(120000, kBucketPeriodMs);
+  TEST_ASSERT_EQUAL(3600000UL, (uint32_t)kT1Slots * kPeriodMs);              // tier 1: 1 h
+  TEST_ASSERT_EQUAL(23UL * 3600000UL, (uint32_t)kT2Slots * kBucketPeriodMs);  // tier 2: 23 h
+  TEST_ASSERT_EQUAL(8400, (size_t)(kT1Slots + kT2Slots) * kRecordBytes);
 }
 
 void test_choose_sizes() {
-  const size_t full = (size_t)(kT1Slots + kT2Slots) * kRecordBytes;
-  TEST_ASSERT_EQUAL(16320, full);
-  Sizes s = chooseSizes(100000, 60000, 40000);
+  Sizes f, h, q;
+  f.t1 = kT1Slots;
+  f.t2 = kT2Slots;
+  h.t1 = kT1Slots / 2;
+  h.t2 = kT2Slots / 2;
+  q.t1 = kT1Slots / 4;
+  q.t2 = kT2Slots / 4;
+  const size_t full = f.bytes(), half = h.bytes(), quarter = q.bytes();
+  TEST_ASSERT_EQUAL(8400, full);
+  TEST_ASSERT_TRUE(half < full && quarter < half && quarter > 0);
+  const size_t m = 24 * 1024;
+  Sizes s = chooseSizes(100000, 60000, m);
   TEST_ASSERT_EQUAL(kT1Slots, s.t1);
-  s = chooseSizes(50000, 40000, 40000);  // full does not leave the margin, half does
+  TEST_ASSERT_EQUAL(kT2Slots, s.t2);
+  s = chooseSizes(m + full, m + full, m);  // exactly the margin left: full
+  TEST_ASSERT_EQUAL(kT1Slots, s.t1);
+  s = chooseSizes(m + full - 1, 60000, m);  // full does not leave the margin, half does
   TEST_ASSERT_EQUAL(kT1Slots / 2, s.t1);
   TEST_ASSERT_EQUAL(kT2Slots / 2, s.t2);
-  s = chooseSizes(45000, 45000, 40000);  // quarter fits
+  s = chooseSizes(m + half - 1, 60000, m);  // quarter fits
   TEST_ASSERT_EQUAL(kT1Slots / 4, s.t1);
-  s = chooseSizes(41000, 41000, 40000);  // nothing fits
+  TEST_ASSERT_EQUAL(kT2Slots / 4, s.t2);
+  s = chooseSizes(m + quarter - 1, 60000, m);  // nothing fits
   TEST_ASSERT_EQUAL(0, s.t1);
-  s = chooseSizes(200000, 8000, 40000);  // largest block too small for full and half
+  s = chooseSizes(m - 1, 60000, m);  // already under the margin (no unsigned underflow)
+  TEST_ASSERT_EQUAL(0, s.t1);
+  s = chooseSizes(200000, half - 1, m);  // largest block too small for full and half
   TEST_ASSERT_EQUAL(kT1Slots / 4, s.t1);
+  s = chooseSizes(200000, quarter - 1, m);  // too small for everything
+  TEST_ASSERT_EQUAL(0, s.t1);
+}
+
+void test_alloc_trigger_mqtt() {
+  AllocTrigger a(60000, 10000);
+  const uint32_t t0 = 0xFFFFFFFFu - 20000;  // survives the millis() wrap
+  TEST_ASSERT_EQUAL(AllocTrigger::NotYet, a.update(t0, 0));
+  TEST_ASSERT_EQUAL(AllocTrigger::NotYet, a.update(t0 + 15000, 1));  // WiFi up (PEAP done)
+  TEST_ASSERT_EQUAL(AllocTrigger::NotYet, a.update(t0 + 20000, 2));  // MQTT up: settle first
+  TEST_ASSERT_EQUAL(AllocTrigger::NotYet, a.update(t0 + 29999, 2));
+  TEST_ASSERT_EQUAL(AllocTrigger::Mqtt, a.update(t0 + 30000, 2));
+  TEST_ASSERT_EQUAL(AllocTrigger::Mqtt, a.update(t0 + 31000, 0));  // stays due after a later disconnect
+}
+
+void test_alloc_trigger_wifi_only_and_no_wifi() {
+  AllocTrigger a(60000, 10000);
+  TEST_ASSERT_EQUAL(AllocTrigger::NotYet, a.update(1000, 0));
+  TEST_ASSERT_EQUAL(AllocTrigger::NotYet, a.update(50000, 1));        // WiFi, broker never answers
+  TEST_ASSERT_EQUAL(AllocTrigger::NotYet, a.update(70000, 1));        // 60 s counts from the WiFi connect
+  TEST_ASSERT_EQUAL(AllocTrigger::WifiOnly, a.update(110000, 0));
+  AllocTrigger b(60000, 10000);
+  TEST_ASSERT_EQUAL(AllocTrigger::NotYet, b.update(1000, 0));
+  TEST_ASSERT_EQUAL(AllocTrigger::NotYet, b.update(60999, 0));
+  TEST_ASSERT_EQUAL(AllocTrigger::NoWifi, b.update(61000, 0));        // 60 s after the first call
+  AllocTrigger c(60000, 10000);
+  c.update(0, 0);
+  TEST_ASSERT_EQUAL(AllocTrigger::NotYet, c.update(55000, 2));        // WiFi + MQTT just before the deadline
+  TEST_ASSERT_EQUAL(AllocTrigger::NotYet, c.update(61000, 2));        // the no-WiFi deadline no longer applies
+  TEST_ASSERT_EQUAL(AllocTrigger::Mqtt, c.update(65000, 2));
 }
 
 void test_heap_gate() {
@@ -525,7 +581,10 @@ int main() {
   RUN_TEST(test_read_after_aging_out);
   RUN_TEST(test_ble_header_and_chunks);
   RUN_TEST(test_full_download_chunk_count);
+  RUN_TEST(test_sizes_24h_in_8400_bytes);
   RUN_TEST(test_choose_sizes);
+  RUN_TEST(test_alloc_trigger_mqtt);
+  RUN_TEST(test_alloc_trigger_wifi_only_and_no_wifi);
   RUN_TEST(test_heap_gate);
   RUN_TEST(test_download_full_with_retries);
   RUN_TEST(test_download_small_mtu_and_empty);

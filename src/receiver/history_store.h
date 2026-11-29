@@ -8,22 +8,30 @@
 
 namespace rx {
 
-// Safety margin: free heap that must stay available after the buffers are allocated. WiFi + MQTT (about 25 KB
-// of buffers), NimBLE with up to 3 connections (about 15 KB of mbufs) and transient allocations (String, JSON
-// in the MQTT discovery) come on top of what is free at boot. 40 KB leaves room for those.
+// Sizing. The buffers are not allocated at boot: a WPA2-Enterprise (PEAP/TLS) connect needs a transient heap
+// peak of about 110 KB, and 16 KB of history allocated before it (with 120 KB free at boot) made the connect
+// fail. historyService() therefore allocates once that peak has been seen (see wh::hist::AllocTrigger):
+// kAllocSettleMs after the first MQTT connect, kAllocWaitMs after the first WiFi connect without MQTT, or
+// kAllocWaitMs after boot without WiFi. The size is chosen from esp_get_minimum_free_heap_size() at that moment
+// (it includes the peak) so that kHeapAllocMarginBytes stay free below that minimum: a later reconnect with the
+// same peak still has that much left. Samples before the allocation are not recorded.
 // Below kHeapLowBytes at runtime downloads are refused until the free heap is back over kHeapRecoverBytes.
-constexpr size_t kHeapMarginBytes = 40 * 1024;
+// Build with -D HISTORY_DISABLE=1 to switch the history off completely (no allocation, downloads Unsupported).
+constexpr size_t kHeapAllocMarginBytes = 24 * 1024;
+constexpr uint32_t kAllocWaitMs = 60000;
+constexpr uint32_t kAllocSettleMs = 10000;
 constexpr size_t kHeapLowBytes = 24 * 1024;
 constexpr size_t kHeapRecoverBytes = 32 * 1024;
 
-// Allocates the two tiers once (call at the end of setup(), after the other tasks have started).
-// Logs "[hist] buffers ..." and falls back to smaller tiers or disables the history when the margin is not met.
+// Creates the mutex and logs that the allocation is deferred (call at the end of setup()).
 void historyBegin();
 
-// ctrlTask, every loop. Appends the slots that are due and keeps the heap guard and the heap log up to date.
+// ctrlTask, every loop. Allocates the tiers when due (logs "[hist] buffers ...", falls back to smaller tiers or
+// disables the history when the margin is not met), appends the slots that are due and keeps the heap guard and
+// the heap log up to date.
 void historyService(uint32_t nowMs, const wh::SystemSnapshot& s);
 
-// Source for BleServer::setHistorySource (never null on the receiver).
+// Source for BleServer::setHistorySource (null with HISTORY_DISABLE: downloads are answered Unsupported).
 wh::hist::Source* historySource();
 
 }  // namespace rx
