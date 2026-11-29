@@ -119,3 +119,15 @@ test('renderStatus handles a sender status with missing values', () => {
   assert.strictEqual(els.heroTemps.hidden, true, 'hero temperature must hide without a sensor value');
   assert.match(els.stateSub.textContent, /veraltet/);
 });
+
+// Real wire data: every status vector from vectors.json goes through the parser into the app, so a
+// field the demo object has but the parser does not produce fails here and not on the phone.
+test('renderStatus handles every parsed status vector', () => {
+  const V = JSON.parse(fs.readFileSync(path.join(__dirname, 'vectors.json'), 'utf8'));
+  const { cb, win } = withCallbacks();
+  cb.onInfo({ role: 0, roleText: 'Receiver', transport: 0, transportText: 'CAN', fw: 'x' }, 'Webasto-RX-TEST');
+  for (const v of V.bleStatusV1) {
+    const s = win.Parser.parseStatus(win.Parser.hexToBytes(v.hex));
+    assert.doesNotThrow(() => cb.onStatus(s), v.name);
+  }
+});

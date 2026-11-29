@@ -45,11 +45,24 @@ test('stateSummary: plain off, no climate, no target', () => {
   assert.deepStrictEqual([r.kind, r.title, r.sub, r.target, r.interior], ['off', 'Aus', '', null, 18.4]);
 });
 
-test('stateSummary: climate waiting names the start threshold and the end time', () => {
-  const r = U.stateSummary(st({ climateActive: true, climateStatus: 4, remainingMin: 90 }), { now });
-  assert.strictEqual(r.title, 'Klima wartet');
+test('stateSummary: Idle (target reached) names the start threshold and the end time', () => {
+  const r = U.stateSummary(st({ climateActive: true, climateStatus: 1, remainingMin: 90, interior: 21.4 }), { now });
+  assert.strictEqual(r.title, 'Ziel erreicht');
   assert.strictEqual(r.sub, 'Startet unter 21 °C, Klima bis 21:30');
   assert.strictEqual(r.target, 21);
+});
+
+test('stateSummary: Pause never claims a start threshold', () => {
+  const r = U.stateSummary(st({ climateActive: true, climateStatus: 4, remainingMin: 90 }), { now });
+  assert.strictEqual(r.title, 'Klima pausiert');
+  assert.strictEqual(r.sub, 'Wartet nach dem letzten Heizlauf, Klima bis 21:30');
+});
+
+test('stateSummary: climate faults keep their reason', () => {
+  assert.strictEqual(U.stateSummary(st({ climateActive: true, climateStatus: 5 })).title, 'Fühlerfehler');
+  assert.strictEqual(U.stateSummary(st({ climateActive: true, climateStatus: 6 })).title, 'Spannung zu niedrig');
+  const f = U.stateSummary(st({ climateActive: true, climateStatus: 7 }));
+  assert.deepStrictEqual([f.title, f.sub], ['Start fehlgeschlagen', 'Klima-Sitzung neu starten']);
 });
 
 test('stateSummary: heating inside a climate session', () => {
