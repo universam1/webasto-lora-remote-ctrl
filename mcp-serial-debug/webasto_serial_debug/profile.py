@@ -18,6 +18,9 @@ STATUS_VERSION = 1
 INFO_VERSION = 1
 STATUS_LEN = 34      # minimum accepted length (firmware before the TX power byte)
 STATUS_LEN_V2 = 35   # with the TX power byte (dBm) at index 34
+STATUS_LEN_V3 = 41   # with the vehicle block at 35..40 (rpm, speed, fuel level, vehicle flags)
+RPM_UNKNOWN = SPEED_UNKNOWN = 0xFFFF
+FUEL_UNKNOWN = 0xFF
 TX_DBM_MIN, TX_DBM_MAX, TX_DBM_DEFAULT = 2, 20, 10  # 10 dBm is the legal standard, above is for antenna tests
 
 INT16_MIN = -32768
@@ -75,7 +78,7 @@ def _temp(dc: int) -> str | float:
 
 
 def decode_status(data: bytes) -> dict[str, Any]:
-    """Decode the 34 byte status characteristic (layout ble::StatusOff)."""
+    """Decode the status characteristic, 34, 35 or 41 bytes (layout ble::StatusOff)."""
     b = bytes(data)
     if len(b) < STATUS_LEN:
         raise ValueError(f"status too short: {len(b)} bytes (need {STATUS_LEN}): {b.hex(' ')}")
@@ -89,6 +92,22 @@ def decode_status(data: bytes) -> dict[str, Any]:
     duration, remaining = struct.unpack_from("<HH", b, 25)
     rssi, snr = struct.unpack_from("<bb", b, 29)
     tx_dbm = b[34] if len(b) >= STATUS_LEN_V2 and TX_DBM_MIN <= b[34] <= TX_DBM_MAX else None
+    vehicle: dict[str, Any] = {
+        "rpm": None, "speed_kmh": None, "fuel_l": None,
+        "engine_running": None, "clutch_pressed": None, "brake_pressed": None,
+    }
+    if len(b) >= STATUS_LEN_V3:
+        rpm, speed = struct.unpack_from("<HH", b, 35)
+        fuel, vf = b[39], b[40]
+        pedals = bool(vf & 0x20)
+        vehicle = {
+            "rpm": None if rpm == RPM_UNKNOWN else rpm,
+            "speed_kmh": None if speed == SPEED_UNKNOWN else speed / 10,
+            "fuel_l": None if fuel == FUEL_UNKNOWN else fuel,  # scale unconfirmed (one reference point)
+            "engine_running": bool(vf & 0x01) if vf & 0x10 else None,
+            "clutch_pressed": bool(vf & 0x02) if pedals else None,
+            "brake_pressed": bool(vf & 0x04) if pedals else None,
+        }
     return {
         "version": b[0],
         "phase": phase_name(f & 0x07),
@@ -128,7 +147,8 @@ def decode_status(data: bytes) -> dict[str, Any]:
         "link": {"rssi_dbm": rssi, "snr_db": snr, "age_s": b[31], "age_saturated": b[31] == 255},
         "last_cmd": {"id": b[32], "result": result_name(b[33])},
         "tx_dbm": tx_dbm,
-        "raw": b[:max(STATUS_LEN, min(len(b), STATUS_LEN_V2))].hex(" "),
+        "vehicle": vehicle,
+        "raw": b[:max(STATUS_LEN, min(len(b), STATUS_LEN_V3))].hex(" "),
     }
 
 
@@ -138,6 +158,7 @@ def encode_status(
     fuel_rate=0, interior_dc=INT16_MIN, outside_dc=INT16_MIN, coolant_dc=INT16_MIN,
     engine_dc=INT16_MIN, voltage_mv=0, odometer_km=ODO_UNKNOWN, target_c=0, duration_min=0,
     remaining_min=0, rssi=0, snr=0, link_age_s=0, last_cmd_id=0, last_cmd_result=0, tx_dbm=None,
+    vehicle: bytes | None = None,
 ) -> bytes:
     """Build a status payload (inverse of decode_status). Used by tests and fakes."""
     flags = (phase & 7) | (bus_awake << 3) | (climate_active << 4) | (interior_valid << 5) \
@@ -151,7 +172,21 @@ def encode_status(
     assert len(out) == STATUS_LEN
     if tx_dbm is not None:  # 35 byte status of the newer firmware
         out += bytes([tx_dbm & 0xFF])
+    if vehicle is not None:  # 41 byte status: 6 raw bytes of the vehicle block, needs tx_dbm
+        assert tx_dbm is not None and len(vehicle) == STATUS_LEN_V3 - STATUS_LEN_V2
+        out += vehicle
     return out
+
+
+def encode_vehicle(*, rpm=RPM_UNKNOWN, speed_dkmh=SPEED_UNKNOWN, fuel_l=FUEL_UNKNOWN,
+                   engine_running=None, clutch_pressed=None, brake_pressed=None) -> bytes:
+    """Vehicle block (status bytes 35..40) for encode_status(vehicle=...). None = unknown."""
+    vf = 0
+    if engine_running is not None:
+        vf |= 0x10 | (0x01 if engine_running else 0)
+    if clutch_pressed is not None or brake_pressed is not None:
+        vf |= 0x20 | (0x02 if clutch_pressed else 0) | (0x04 if brake_pressed else 0)
+    return struct.pack("<HHBB", rpm, speed_dkmh, fuel_l, vf)
 
 
 def decode_info(data: bytes) -> dict[str, Any]:

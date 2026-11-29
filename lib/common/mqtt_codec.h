@@ -13,6 +13,7 @@
 namespace mqttc {
 
 constexpr uint32_t kFreshMs = 10UL * 60UL * 1000UL;  // vehicle signals older than this are omitted
+constexpr uint32_t kDriveFreshMs = wh::kDriveMaxAgeMs;  // rpm, speed, pedals
 
 inline const char* phaseName(wh::HeaterPhase p) {
   switch (p) {
@@ -159,6 +160,19 @@ inline size_t buildStateJson(const wh::SystemSnapshot& s, char* buf, size_t n) {
   j.str("error", errorName(h.errorCode));
   j.boolean("bus_awake", h.busAwake);
   if (h.ignitionOn.fresh(s.nowMs, kFreshMs)) j.boolean("ign", h.ignitionOn.v);
+  if (h.engineRunning.fresh(s.nowMs, kFreshMs)) j.boolean("engine_running", h.engineRunning.v);
+  if (h.engineCoolant_dC.fresh(s.nowMs, kFreshMs)) {
+    fmtDC(t, sizeof t, h.engineCoolant_dC.v);
+    j.raw("engine_coolant", t);
+  }
+  if (h.engineRpm.fresh(s.nowMs, kDriveFreshMs)) j.num("rpm", h.engineRpm.v);
+  if (h.speed_dKmh.fresh(s.nowMs, kDriveFreshMs)) {
+    fmtDC(t, sizeof t, h.speed_dKmh.v);
+    j.raw("speed", t);
+  }
+  if (h.clutchPressed.fresh(s.nowMs, kDriveFreshMs)) j.boolean("clutch", h.clutchPressed.v);
+  if (h.brakePressed.fresh(s.nowMs, kDriveFreshMs)) j.boolean("brake", h.brakePressed.v);
+  if (h.fuelLevel_l.fresh(s.nowMs, kFreshMs)) j.num("fuel_l", h.fuelLevel_l.v);  // unconfirmed scale
   j.str("climate", climateName(s.climateStatus));
   j.boolean("climate_active", s.climateActive);
   j.num("target", s.climateTargetC);

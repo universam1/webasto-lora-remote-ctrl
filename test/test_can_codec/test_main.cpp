@@ -144,6 +144,71 @@ void test_engine_coolant() {
   TEST_ASSERT_FALSE(decodeEngineCoolant(f, t));
 }
 
+void test_engine_35b() {
+  Frame f;
+  f.id = kIdEngine;
+  f.dlc = 8;
+  f.d[1] = 0x2C;  // 6188 * 0.25 = 1547 rpm (user read 1548)
+  f.d[2] = 0x18;
+  f.d[4] = 0x08;  // clutch released, brake not pressed
+  Engine35B e;
+  TEST_ASSERT_TRUE(decodeEngine(f, e));
+  TEST_ASSERT_EQUAL_UINT16(1547, e.rpm);
+  TEST_ASSERT_FALSE(e.clutchPressed);
+  TEST_ASSERT_FALSE(e.brakePressed);
+  f.d[1] = 0x83;  // 3459 * 0.25 = 864.75 -> 864
+  f.d[2] = 0x0D;
+  f.d[4] = 0x0B;  // brake pressed (both bits), clutch released
+  TEST_ASSERT_TRUE(decodeEngine(f, e));
+  TEST_ASSERT_EQUAL_UINT16(864, e.rpm);
+  TEST_ASSERT_FALSE(e.clutchPressed);
+  TEST_ASSERT_TRUE(e.brakePressed);
+  f.d[4] = 0x01;  // clutch pressed, one brake bit
+  TEST_ASSERT_TRUE(decodeEngine(f, e));
+  TEST_ASSERT_TRUE(e.clutchPressed);
+  TEST_ASSERT_TRUE(e.brakePressed);
+  f.dlc = 4;
+  TEST_ASSERT_FALSE(decodeEngine(f, e));
+  f.dlc = 8;
+  f.id = kIdSpeed;
+  TEST_ASSERT_FALSE(decodeEngine(f, e));
+}
+
+void test_speed() {
+  Frame f;
+  f.id = kIdSpeed;
+  f.dlc = 8;
+  uint16_t v = 0;
+  f.d[1] = 0x62;  // 5986: (5986 - 1) / 190 = 31.5 km/h
+  f.d[2] = 0x17;
+  TEST_ASSERT_TRUE(decodeSpeed(f, v));
+  TEST_ASSERT_EQUAL_UINT16(315, v);
+  f.d[1] = 0x01;
+  f.d[2] = 0x00;
+  TEST_ASSERT_TRUE(decodeSpeed(f, v));
+  TEST_ASSERT_EQUAL_UINT16(0, v);
+  f.d[1] = 0x00;
+  TEST_ASSERT_TRUE(decodeSpeed(f, v));
+  TEST_ASSERT_EQUAL_UINT16(0, v);
+  v = 123;
+  f.d[1] = 0xAB;  // seen at the start of the drive: A8 AB FF
+  f.d[2] = 0xFF;
+  TEST_ASSERT_FALSE(decodeSpeed(f, v));
+  TEST_ASSERT_EQUAL_UINT16(123, v);
+}
+
+void test_fuel_level() {
+  Frame f;
+  f.id = kIdFuel;
+  f.dlc = 8;
+  f.d[3] = 0x21;
+  uint8_t l = 0;
+  TEST_ASSERT_TRUE(decodeFuelLevel(f, l));
+  TEST_ASSERT_EQUAL_UINT8(33, l);
+  f.dlc = 3;
+  TEST_ASSERT_FALSE(decodeFuelLevel(f, l));
+}
+
 void test_outside() {
   Frame f;
   f.id = kIdOutside;
@@ -196,6 +261,9 @@ int main() {
   RUN_TEST(test_ignition);
   RUN_TEST(test_engine_coolant);
   RUN_TEST(test_outside);
+  RUN_TEST(test_engine_35b);
+  RUN_TEST(test_speed);
+  RUN_TEST(test_fuel_level);
   RUN_TEST(test_make5D3);
   RUN_TEST(test_derive_phase_priorities);
   RUN_TEST(test_power_helpers);

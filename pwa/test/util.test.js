@@ -96,3 +96,15 @@ test('roleLabel and transportLabel use plain words', () => {
   assert.strictEqual(U.roleLabel(9), 'Gerät');
   assert.strictEqual(U.transportLabel(0), 'Heizung über CAN');
 });
+
+test('vehicleText', () => {
+  const unk = { rpm: null, speedKmh: null, fuelLevelL: null, engineRunning: null, clutchPressed: null, brakePressed: null };
+  assert.deepStrictEqual(U.vehicleText(unk), { engine: '–', speed: '–', fuel: '–', pedals: '–' });
+  assert.deepStrictEqual(U.vehicleText({}), { engine: '–', speed: '–', fuel: '–', pedals: '–' });
+  const drive = { rpm: 1547, speedKmh: 31.5, fuelLevelL: 33, engineRunning: true, clutchPressed: false, brakePressed: true };
+  assert.deepStrictEqual(U.vehicleText(drive), { engine: 'läuft, 1547 U/min', speed: '32 km/h', fuel: '33 l', pedals: 'Bremse getreten' });
+  assert.strictEqual(U.vehicleText({ engineRunning: false, rpm: 0 }).engine, 'aus');
+  assert.strictEqual(U.vehicleText({ rpm: 900 }).engine, '900 U/min');
+  assert.strictEqual(U.vehicleText({ clutchPressed: true, brakePressed: true }).pedals, 'Kupplung, Bremse getreten');
+  assert.strictEqual(U.vehicleText({ clutchPressed: false, brakePressed: false }).pedals, 'nicht getreten');
+});

@@ -6,6 +6,7 @@
 namespace wh {
 
 constexpr int16_t kUnknownDC = INT16_MIN;  // unknown temperature, in 0.1 degC
+constexpr uint32_t kDriveMaxAgeMs = 5000;   // rpm, speed, pedals: sent every 100 ms while the bus is awake
 
 enum class HeaterPhase : uint8_t { Unknown = 0, Off = 1, Heating = 2, RunOn = 3, Ventilating = 4, Error = 5 };
 
@@ -64,9 +65,15 @@ struct HeaterSnapshot {
   Sig<uint16_t> voltage_mV;    // 0x571
   Sig<uint32_t> odometer_km;   // 0x65D
   Sig<bool> ignitionOn;        // 0x575 d0 bit 1
-  Sig<bool> engineRunning;     // 0x575 d0 bit 1 set, bit 7 clear (not on any wire format)
+  Sig<bool> engineRunning;     // 0x575 d0 bit 1 set, bit 7 clear (MQTT only)
   Sig<int16_t> engineCoolant_dC;  // 0x35B
   Sig<int16_t> outside_dC;     // 0x527
+  // Not on the BLE / LoRa wire formats (MQTT only):
+  Sig<uint16_t> engineRpm;     // 0x35B d1..d2, every 100 ms
+  Sig<bool> clutchPressed;     // 0x35B d4 bit 3 clear
+  Sig<bool> brakePressed;      // 0x35B d4 bit 0 | bit 1
+  Sig<uint16_t> speed_dKmh;    // 0x359, 0.1 km/h, every 100 ms
+  Sig<uint8_t> fuelLevel_l;    // 0x621 d3, unconfirmed (one reference point)
   Sig<uint8_t> panelByte0;     // last Rx 0x5D3 byte 0 from the roof unit
   uint32_t lastBusFrameMs = 0;
   bool healthy = true;         // transport health

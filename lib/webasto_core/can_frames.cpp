@@ -73,4 +73,27 @@ bool decodeOutside(const Frame& f, int16_t& dC) {
   return true;
 }
 
+bool decodeEngine(const Frame& f, Engine35B& o) {
+  if (f.id != kIdEngine || f.dlc < 5) return false;
+  o.rpm = (uint16_t)((f.d[1] | (f.d[2] << 8)) / 4);
+  o.clutchPressed = (f.d[4] & 0x08) == 0;
+  o.brakePressed = (f.d[4] & 0x03) != 0;
+  return true;
+}
+
+// km/h = (raw - 1) / 190, rounded to 0.1 km/h. d2 = 0xFF for about 1 s after the start of a drive.
+bool decodeSpeed(const Frame& f, uint16_t& dKmh) {
+  if (f.id != kIdSpeed || f.dlc < 3 || f.d[2] == 0xFF) return false;
+  const uint32_t raw = (uint32_t)(f.d[1] | (f.d[2] << 8));
+  dKmh = raw == 0 ? 0 : (uint16_t)(((raw - 1) * 10 + 95) / 190);
+  return true;
+}
+
+// Unconfirmed: one reference point so far (d3 = 33 with 33 l on the cluster).
+bool decodeFuelLevel(const Frame& f, uint8_t& litres) {
+  if (f.id != kIdFuel || f.dlc < 4) return false;
+  litres = f.d[3];
+  return true;
+}
+
 }  // namespace wh

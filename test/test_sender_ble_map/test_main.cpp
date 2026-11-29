@@ -77,6 +77,47 @@ void test_status_34_byte_tolerance() {
   }
 }
 
+void test_status_vehicle_block() {
+  uint8_t out[ble::kStatusLen];
+  wh::DecodedStatus d;
+  wh::BleExtra x;
+  // sender: no vehicle data over LoRa -> everything unknown, not 0
+  wh::buildSenderBleStatus(true, wh::DecodedStatus(), 0, 30000, 0, 0, 17, out);
+  TEST_ASSERT_TRUE(wh::unpackBleStatus(out, sizeof(out), d, x));
+  TEST_ASSERT_EQUAL_UINT16(ble::kRpmUnknown, x.rpm);
+  TEST_ASSERT_EQUAL_UINT16(ble::kSpeedUnknown, x.speed_dKmh);
+  TEST_ASSERT_EQUAL_UINT8(ble::kFuelUnknown, x.fuelLevel_l);
+  TEST_ASSERT_FALSE(x.engineRunningKnown);
+  TEST_ASSERT_FALSE(x.pedalsKnown);
+  TEST_ASSERT_EQUAL_UINT8(0, out[ble::S_VEHICLE]);
+  // round trip
+  wh::BleExtra in;
+  in.txDbm = 14;
+  in.rpm = 1547;
+  in.speed_dKmh = 315;
+  in.fuelLevel_l = 33;
+  in.engineRunningKnown = true;
+  in.engineRunning = true;
+  in.pedalsKnown = true;
+  in.clutchPressed = false;
+  in.brakePressed = true;
+  wh::packBleStatus(wh::DecodedStatus(), in, out);
+  TEST_ASSERT_EQUAL_HEX8(0x35, out[ble::S_VEHICLE]);
+  TEST_ASSERT_TRUE(wh::unpackBleStatus(out, sizeof(out), d, x));
+  TEST_ASSERT_EQUAL_UINT16(1547, x.rpm);
+  TEST_ASSERT_EQUAL_UINT16(315, x.speed_dKmh);
+  TEST_ASSERT_EQUAL_UINT8(33, x.fuelLevel_l);
+  TEST_ASSERT_TRUE(x.engineRunningKnown && x.engineRunning);
+  TEST_ASSERT_TRUE(x.pedalsKnown && !x.clutchPressed && x.brakePressed);
+  // 35-byte status of older firmware: TX power kept, vehicle block unknown
+  TEST_ASSERT_TRUE(wh::unpackBleStatus(out, ble::kStatusLenTx, d, x));
+  TEST_ASSERT_EQUAL_UINT8(14, x.txDbm);
+  TEST_ASSERT_EQUAL_UINT16(ble::kRpmUnknown, x.rpm);
+  TEST_ASSERT_EQUAL_UINT8(ble::kFuelUnknown, x.fuelLevel_l);
+  TEST_ASSERT_FALSE(x.engineRunningKnown);
+  TEST_ASSERT_FALSE(x.pedalsKnown);
+}
+
 void test_decode_to_payload_chain() {
   const uint8_t b[] = {3, 7, 20, 120, 0};
   rt::Command c;
@@ -150,7 +191,7 @@ void test_status_fresh_and_stale() {
   TEST_ASSERT_EQUAL_UINT8(3, x.lastCmdId);
   TEST_ASSERT_EQUAL_UINT8(1, x.lastCmdResult);
   TEST_ASSERT_EQUAL_UINT8(2, x.txDbm);
-  TEST_ASSERT_EQUAL_UINT(35, sizeof(out));
+  TEST_ASSERT_EQUAL_UINT(41, sizeof(out));
   TEST_ASSERT_EQUAL_UINT8(2, out[ble::S_TX_DBM]);
 
   wh::buildSenderBleStatus(true, s, 30000, 30000, 0, 0, 0, out);  // exactly at the limit: still fresh
@@ -174,6 +215,7 @@ int main() {
   RUN_TEST(test_decode_to_payload_chain);
   RUN_TEST(test_tx_power_not_a_lora_command);
   RUN_TEST(test_status_34_byte_tolerance);
+  RUN_TEST(test_status_vehicle_block);
   RUN_TEST(test_result_mapping);
   RUN_TEST(test_status_none_received);
   RUN_TEST(test_status_fresh_and_stale);

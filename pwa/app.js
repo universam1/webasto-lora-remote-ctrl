@@ -122,6 +122,11 @@
       $('vFuelSub').textContent = rate;
     }
     $('vOdo').textContent = s.odometer === null ? '–' : nf(s.odometer) + ' km';
+    var veh = U.vehicleText(s);
+    $('vEngine').textContent = veh.engine;
+    $('vSpeed').textContent = veh.speed;
+    $('vTank').textContent = veh.fuel;
+    $('vPedals').textContent = veh.pedals;
 
     var eb = $('errBox');
     if (hasErr) {

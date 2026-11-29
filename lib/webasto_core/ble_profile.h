@@ -20,9 +20,12 @@ constexpr uint8_t kInfoVersion = 1;
 enum Role : uint8_t { RoleReceiver = 0, RoleSender = 1 };
 enum Transport : uint8_t { TransportCan = 0, TransportWbus = 1, TransportNone = 2 };
 
-// Status (35 bytes, little endian; readers accept the 34-byte layout without S_TX_DBM). Sentinels: temperatures INT16_MIN, voltage 0, odometer 0xFFFFFFFF.
-constexpr uint8_t kStatusLen = 35;
+// Status (41 bytes, little endian). Fields are only appended, the version stays 1: readers accept
+// 34 bytes (no S_TX_DBM) and 35 bytes (no vehicle block, 35..40), and treat missing fields as unknown.
+// Sentinels: temperatures INT16_MIN, voltage 0, odometer 0xFFFFFFFF, rpm / speed 0xFFFF, fuel level 0xFF.
+constexpr uint8_t kStatusLen = 41;
 constexpr uint8_t kStatusLenMin = 34;  // first layout, without S_TX_DBM
+constexpr uint8_t kStatusLenTx = 35;   // with S_TX_DBM, without the vehicle block
 enum StatusOff : uint8_t {
   S_VER = 0,            // u8 = 1
   S_FLAGS = 1,          // b0-2 phase, b3 bus awake, b4 climate active, b5 interior valid, b6 transport healthy, b7 ignition on
@@ -46,7 +49,15 @@ enum StatusOff : uint8_t {
   S_LAST_CMD_ID = 32,   // u8
   S_LAST_CMD_RESULT = 33,  // wh::CmdResult
   S_TX_DBM = 34,        // u8: current LoRa TX power of THIS device in dBm (2..20); other values = unknown
+  S_RPM = 35,           // u16 engine speed in rpm (0x35B), 0xFFFF unknown
+  S_SPEED_DKMH = 37,    // u16 vehicle speed in 0.1 km/h (0x359), 0xFFFF unknown
+  S_FUEL_L = 39,        // u8 fuel level in litres (0x621, unconfirmed scale), 0xFF unknown
+  S_VEHICLE = 40,       // b0 engine running, b1 clutch pressed, b2 brake pressed,
+                        // b4 engine running known, b5 pedals known
 };
+constexpr uint16_t kRpmUnknown = 0xFFFF;
+constexpr uint16_t kSpeedUnknown = 0xFFFF;
+constexpr uint8_t kFuelUnknown = 0xFF;
 
 // Command (write): [op u8][cmdId u8][args...]
 enum Op : uint8_t {

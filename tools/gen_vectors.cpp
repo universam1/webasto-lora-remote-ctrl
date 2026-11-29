@@ -4,6 +4,8 @@
 
 #include "../lib/webasto_core/status_codec.h"
 
+static const char* tri(bool known, bool v) { return !known ? "null" : v ? "true" : "false"; }
+
 static void hex(const uint8_t* b, size_t n) {
   for (size_t i = 0; i < n; i++) printf("%02x", b[i]);
 }
@@ -31,6 +33,11 @@ int main() {
   cases[0].d.odometer_km = 296314;
   cases[0].x.engineCoolant_dC = 90;
   cases[0].x.txDbm = 2;
+  cases[0].x.rpm = 0;
+  cases[0].x.speed_dKmh = 0;
+  cases[0].x.fuelLevel_l = 33;
+  cases[0].x.engineRunningKnown = true;
+  cases[0].x.pedalsKnown = true;
 
   // 2: heating at full load with climate control active
   cases[1].name = "heating_climate";
@@ -57,6 +64,13 @@ int main() {
   cases[1].x.lastCmdId = 7;
   cases[1].x.lastCmdResult = 1;
   cases[1].x.txDbm = 10;
+  cases[1].x.rpm = 1547;
+  cases[1].x.speed_dKmh = 315;
+  cases[1].x.fuelLevel_l = 33;
+  cases[1].x.engineRunningKnown = true;
+  cases[1].x.engineRunning = true;
+  cases[1].x.pedalsKnown = true;
+  cases[1].x.brakePressed = true;
 
   // 3: everything unknown, error 3 (heater defective), assumed state, stale
   cases[2].name = "unknown_error";
@@ -84,13 +98,16 @@ int main() {
            "\"fuelRate_mlph\": %u, \"interior_dC\": %d, \"outside_dC\": %d, \"coolant_dC\": %d, "
            "\"engineCoolant_dC\": %d, \"voltage_mV\": %u, \"odometer_km\": %u, \"targetC\": %u, "
            "\"durationMin\": %u, \"remainingMin\": %u, \"rssi\": %d, \"snr\": %d, \"linkAgeS\": %u, "
-           "\"lastCmdId\": %u, \"lastCmdResult\": %u, \"txDbm\": %u}}%s\n",
+           "\"lastCmdId\": %u, \"lastCmdResult\": %u, \"txDbm\": %u, \"rpm\": %u, \"speed_dKmh\": %u, "
+           "\"fuelLevel_l\": %u, \"engineRunning\": %s, \"clutchPressed\": %s, \"brakePressed\": %s}}%s\n",
            (unsigned)d.phase, d.busAwake ? "true" : "false", d.climateActive ? "true" : "false",
            d.interiorValid ? "true" : "false", d.transportHealthy ? "true" : "false", d.ignitionOn ? "true" : "false",
            d.errorCode, d.errorStored ? "true" : "false", x.kl30Lost ? "true" : "false", d.assumed ? "true" : "false",
            x.stale ? "true" : "false", (unsigned)d.climateStatus, d.powerW, d.fuelUsedMl, d.fuelRate_mlph,
            d.interior_dC, d.outside_dC, d.coolant_dC, x.engineCoolant_dC, d.voltage_mV, d.odometer_km, d.climateTargetC,
-           x.durationMin, x.remainingMin, d.rssi, d.snr, x.linkAgeS, x.lastCmdId, x.lastCmdResult, x.txDbm, i < 2 ? "," : "");
+           x.durationMin, x.remainingMin, d.rssi, d.snr, x.linkAgeS, x.lastCmdId, x.lastCmdResult, x.txDbm, x.rpm,
+           x.speed_dKmh, x.fuelLevel_l, tri(x.engineRunningKnown, x.engineRunning), tri(x.pedalsKnown, x.clutchPressed),
+           tri(x.pedalsKnown, x.brakePressed), i < 2 ? "," : "");
   }
   printf("  ],\n  \"commands\": [\n");
   printf("    {\"name\": \"heat\", \"op\": 1, \"cmdId\": 1, \"hex\": \"0101\"},\n");

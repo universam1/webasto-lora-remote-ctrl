@@ -51,6 +51,22 @@ void CanMonitor::onFrame(const Frame& f, uint32_t now) {
     case kIdEngine: {
       int16_t t;
       if (decodeEngineCoolant(f, t)) snap_.engineCoolant_dC.set(t, now);
+      Engine35B e;
+      if (decodeEngine(f, e)) {
+        snap_.engineRpm.set(e.rpm, now);
+        snap_.clutchPressed.set(e.clutchPressed, now);
+        snap_.brakePressed.set(e.brakePressed, now);
+      }
+      break;
+    }
+    case kIdSpeed: {
+      uint16_t v;
+      if (decodeSpeed(f, v)) snap_.speed_dKmh.set(v, now);
+      break;
+    }
+    case kIdFuel: {
+      uint8_t l;
+      if (decodeFuelLevel(f, l)) snap_.fuelLevel_l.set(l, now);
       break;
     }
     case kIdOutside: {
