@@ -85,3 +85,72 @@ without waking the bus itself. To test: does the RX pin stay quiet while the bus
    then the climate logic.
 
 Measurements and results go into this file.
+
+## WiFi connect and recovery
+
+Status 2026-11-29. Framework: arduino-esp32 2.0.17 (PlatformIO package
+`framework-arduinoespressif32` 3.20017, platform espressif32 6.12.0) on ESP-IDF 4.4.7. Code:
+`lib/common/wifi_manager.cpp`, pure logic and tests in `lib/webasto_core/wifi_select.h` and
+`test/test_wifi_select/`.
+
+**What went wrong before.** After the first failed PEAP attempt every further attempt ended
+after about 0.2 s with `status 4, reason 0`. These were not real attempts: `WiFi.status()`
+is a latched value that the core sets from the last disconnect event (`WiFiGeneric.cpp`,
+`_eventCallback`: reason 202 or 203 → `WL_CONNECT_FAILED`, 201 → `WL_NO_SSID_AVAIL`). It is
+not reset by `WiFi.begin()`, so the state machine saw the old `WL_CONNECT_FAILED` at once and
+gave up. "reason 0" only meant that no disconnect event had arrived yet for the new attempt.
+A second problem: `esp_wifi_sta_wpa2_ent_enable()` stays on after a PEAP attempt and makes the
+driver skip PSK APs in the connect scan ("AKM mismatch"), so PSK networks then fail with 201
+although the scan sees them ([esp32.com t=27639](https://esp32.com/viewtopic.php?t=27639),
+[esp-idf #14636](https://github.com/espressif/esp-idf/issues/14636)).
+
+**Reason codes** ([ESP-IDF 4.4 Wi-Fi guide, reason codes](https://docs.espressif.com/projects/esp-idf/en/v4.4.8/esp32/api-guides/wifi.html)):
+
+| Code | Name | Meaning with PEAP |
+| --- | --- | --- |
+| 1 | UNSPECIFIED | generic; the core also maps reason 0 to 1 |
+| 2 | AUTH_EXPIRE | no 802.11 auth response (AP busy or out of range) |
+| 15 | 4WAY_HANDSHAKE_TIMEOUT | EAP succeeded, but no key handshake (wrong PMK) |
+| 23 | 802_1X_AUTH_FAILED | RADIUS rejected the credentials |
+| 39 | TIMEOUT | sent by the AP: the EAP exchange timed out (RADIUS slow or unreachable, client not answering, or the AP/RADIUS ignores a client it has blocked) |
+| 201 | NO_AP_FOUND | the target AP was not found in the connect scan |
+| 202 / 203 | AUTH_FAIL / ASSOC_FAIL | AP refused authentication / association |
+| 204 | HANDSHAKE_TIMEOUT | key handshake timeout |
+| 205 | CONNECTION_FAIL | ESP-specific, connection failed |
+
+Enterprise controllers exclude a client MAC after repeated 802.1X failures: Cisco WLC "client
+exclusion" after 3–4 failures, by default for 60 s (180 s from AireOS 8.5, often configured up
+to 300 s or longer) ([Cisco](https://www.cisco.com/c/en/us/support/docs/lan-switching/8021x/214466-802-1x-client-exclusion-on-an-aireos-wlc.html)).
+RADIUS servers may additionally lock the account after several failed logins. The firmware therefore backs off instead of retrying every few seconds.
+
+**Clean reset between attempts.** After every failed attempt the manager calls
+`esp_wifi_disconnect()`, `esp_wifi_sta_wpa2_ent_disable()` and `esp_wifi_stop()`, waits 500 ms
+in a separate state (no `delay()`), then `esp_wifi_start()`. STA_STOP/STA_START reset the
+latched status to `WL_DISCONNECTED`. An attempt ends only on a disconnect event of that attempt
+or the timeout (PEAP 20 s, PSK 12 s). `WiFi.mode(WIFI_OFF)` and `WiFi.disconnect(true)` are not
+used: in this core mode(OFF) calls `esp_wifi_deinit()` (`espWiFiStop` → `wifiLowLevelDeinit`),
+which produced "wifi:timeout when WiFi un-init" earlier. `WiFi.persistent(false)` keeps the
+driver config in RAM, so `WiFi.begin()` no longer writes SSID and password to NVS each time.
+
+**Back-off** per network after consecutive failed attempts (reset on success): PEAP 10, 30,
+60, 120, then 300 s; PSK 5, 15, 30, 60 s. While one network is in back-off another visible one
+is tried at once (the ESP-IDF guide recommends a reconnect counter with growing delays, see
+"Wi-Fi Reconnect" in the guide above).
+
+**Fast reconnect.** The AP that worked last (network index, BSSID, channel) is kept in RAM, in
+`RTC_NOINIT` memory (survives `esp_restart`, watchdog, panic and deep sleep; not power-on or an
+EN-pin reset) and in NVS (namespace `wifi`, key `ap`, written only when it changes). Each copy
+carries magic, version, CRC-32 and a hash of the SSID; anything else is ignored. On boot the
+cached AP is tried directly without a scan; on failure the cache is dropped and the normal scan
+path follows without a back-off. Note: `WiFi.begin(ssid, WPA2_AUTH_PEAP, ..., channel, bssid)`
+in this core ignores channel and BSSID (it ends in `WiFi.begin(ssid)`), so the manager makes the
+`esp_wifi_sta_wpa2_ent_*` calls itself and then `WiFi.begin(ssid, nullptr, channel, bssid)`.
+Caching BSSID and channel saves the 2–4 s scan
+([example](https://www.wavtron.in/blog/esp32-deep-sleep-battery-life)); measured here: fast
+path 1.2 s from `WiFi.begin` to IP on WRES.
+
+**PEAP session resumption / PMK caching.** IDF 4.4 has no API to switch enterprise PMK caching
+(`esp_supplicant_disable_pmk_caching()` exists only in IDF 5.x,
+[esp_wpa.h](https://sourcevu.sysprogs.com/espressif/esp-idf/files/components/wpa_supplicant/esp_supplicant/include/esp_wpa.h)),
+and a PMKSA would not survive a reboot anyway. Not worth pursuing on this core; the full EAP
+exchange with the fast path already takes about 1 s.
