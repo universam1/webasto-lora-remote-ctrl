@@ -24,12 +24,12 @@ Branch `worktree-phase-d`. Protocol is **v6 (magic 0x36)**: flash sender and rec
 - **LoRa airtime**: the receiver only transmits while a sender was active within the last 30 min (`LORA_SENDER_ACTIVE_MS`). Intervals: 15 s heating, 30 s climate only, 120 s idle. The sender sends a keep-alive query every 10 min while the user is looking at it.
 - **Receiver OLED**: while the heater runs it shows full-screen pages in large font, switching every second.
 - **Non-blocking design**: one FreeRTOS task per hardware (CAN, LoRa, control, network, UI, BLE), communication through queues and snapshot buffers, no `delay()` in the application code. Deep sleep is not supported in this phase.
-- **BLE and PWA**: the receiver exposes a NimBLE GATT service (status, command, result; bonding with the passkey `BLE_PASSKEY` from `include/credentials.h`; no menu step, the passkey is enough). The Android PWA in `pwa/` shows status, history charts (temperatures, power, voltage, fuel), a climate dial and the control buttons. Start it locally with `python3 -m http.server --directory pwa 8000` (Web Bluetooth needs HTTPS or localhost); a demo mode works without a device. Tests: `node --test pwa/test/`.
+- **BLE and PWA**: the receiver exposes a NimBLE GATT service (status, command, result; no BLE pairing: the PWA authenticates with the passphrase `BLE_PASSPHRASE` from `include/credentials.h` and every frame is sealed with AES-GCM, see `docs/ble-app-auth.md`). The Android PWA in `pwa/` shows status, history charts (temperatures, power, voltage, fuel), a climate dial and the control buttons. Start it locally with `python3 -m http.server --directory pwa 8000` (Web Bluetooth needs HTTPS or localhost); a demo mode works without a device. Tests: `node --test pwa/test/`.
 
-  BLE naming and auto-connect: each unit advertises a unique, role-aware name built from the last two bytes of its Bluetooth MAC: `Webasto-RX-XXXX` (receiver) and `Webasto-TX-XXXX` (sender), XXXX in uppercase hex (helper `lib/webasto_core/ble_name.h`). "Verbinden" opens the browser's chooser, which lists every unit with the service; the unique names tell receiver and sender apart. The first pairing needs the chooser once; the PWA remembers the chosen unit (to switch: Trennen, then Verbinden). Afterwards the PWA reconnects by itself without the chooser where the browser supports `navigator.bluetooth.getDevices()` and `watchAdvertisements()` (Chrome on Android, possibly behind the flag `enable-web-bluetooth-new-permissions-backend`); otherwise the button stays. It waits up to 8 s for the device's advertisement, only while the page is visible, and retries on the next visibility change or with "Erneut suchen". If no advertisement arrives within 8 s (Chrome on Linux delivers none for bonded devices), it tries one direct connect.
+  BLE naming and auto-connect: each unit advertises a unique, role-aware name built from the last two bytes of its Bluetooth MAC: `Webasto-RX-XXXX` (receiver) and `Webasto-TX-XXXX` (sender), XXXX in uppercase hex (helper `lib/webasto_core/ble_name.h`). "Verbinden" opens the browser's chooser, which lists every unit with the service; the unique names tell receiver and sender apart. The first connection needs the chooser once; the PWA remembers the chosen unit (to switch: Trennen, then Verbinden). Afterwards the PWA reconnects by itself without the chooser where the browser supports `navigator.bluetooth.getDevices()` and `watchAdvertisements()` (Chrome on Android, possibly behind the flag `enable-web-bluetooth-new-permissions-backend`); otherwise the button stays. It waits up to 8 s for the device's advertisement, only while the page is visible, and retries on the next visibility change or with "Erneut suchen". If no advertisement arrives within 8 s (Chrome on Linux often delivers none for known devices), it tries one direct connect.
 - **Tests**: `tools/run_native_tests.sh` runs the host unit tests (CAN codec and FSM, climate controller, codecs, send policy).
-- **Sender menu**: Heizen, Aus, Klima an, Klima aus, Abfrage, and with BLE also Bindungen loeschen (removes all bonds; at most 3 are stored).
-- **Sender over BLE** (`-D ENABLE_BLE=1` in `[env:sender]`, remove it to build without BLE): the sender uses the same GATT profile as the receiver, with role = sender and transport = none in the info characteristic (no heater transport, it relays over LoRa). In the PWA pick `Webasto-TX-XXXX` in the chooser (the receiver is `Webasto-RX-XXXX`). The name is printed once in the serial log at start. Pairing, bonding and passkey (`BLE_PASSKEY` in `include/credentials.h`) work as on the receiver.
+- **Sender menu**: Heizen, Aus, Klima an, Klima aus, Abfrage, and with BLE also Bindungen loeschen (drops all BLE connections and deletes bonds left from the former pairing firmware).
+- **Sender over BLE** (`-D ENABLE_BLE=1` in `[env:sender]`, remove it to build without BLE): the sender uses the same GATT profile as the receiver, with role = sender and transport = none in the info characteristic (no heater transport, it relays over LoRa). In the PWA pick `Webasto-TX-XXXX` in the chooser (the receiver is `Webasto-RX-XXXX`). The name is printed once in the serial log at start. Authentication with `BLE_PASSPHRASE` works as on the receiver; both devices use the same passphrase.
   - Status: the last status the sender received over LoRa, with the sender's own RSSI/SNR and the age of that status in the link-age field. Before the first LoRa status, all values are unknown and the stale flag is set. The stale flag is also set when the status is older than 3 receiver status intervals (30 s).
   - Commands: Heat becomes `Start` (with the last run time of the sender), Stop `Stop`, Climate on `ClimateSet` (10..24 C, 10..480 min), Climate off `ClimateOff`, Query `QueryStatus`; each is sent over LoRa with the existing retry/ACK job. Result characteristic: queued, sent, acked, then done or failed (NotAdopted, Unsupported, NoBus and Timeout come from the receiver or the job timeout). While a job runs, further commands get Busy; commands without a LoRa equivalent get Unsupported.
   - BLE runs in its own task (`bleTask`, core 0); it shares data with the main loop only through a snapshot buffer and two queues (`src/sender/sender_ble.h`), so LoRa timing is unaffected. BLE activity counts as user activity for the keep-alive. Host logic: `lib/webasto_core/sender_ble_map.h`.
@@ -73,11 +73,11 @@ The workflow `.github/workflows/pages.yml` publishes `pwa/` (tests left out) at
   `gh api -X POST repos/universam1/webasto-lora-remote-ctrl/pages -f build_type=workflow`).
 - **On the phone:** open the address in Chrome on Android, then menu, "Add to Home screen" /
   "Install app". After the first load the app shell works offline.
-- **First pairing:** tap "Verbinden", pick the unit, and enter `BLE_PASSKEY` from
-  `include/credentials.h` when Android asks for the code. Nothing to do on the device. The app
-  shows this guide under the connect card and opens it when connecting fails.
-- The page is public like the repository. It contains no passkey or other secret: the pairing
-  passkey is entered in the Android Bluetooth dialog.
+- **First connection:** enter `BLE_PASSPHRASE` from `include/credentials.h` once under
+  Einstellungen, Zugang, then tap "Verbinden" and pick the unit. There is no Android pairing
+  dialog. The app shows this guide under the connect card and opens it when connecting fails.
+- The page is public like the repository. It contains no secret: the phone stores only a key
+  derived from the passphrase (PBKDF2), in its own browser storage.
 - A new version reaches the phone after the next visit; the cache name in `pwa/sw.js` must be
   bumped when a shell file changes.
 
@@ -114,7 +114,10 @@ This project talks to that interface via ESP32 `Serial2` using the pins in `incl
 
 ## Pinout defaults
 
-Defaults are set for **TTGO LoRa32-OLED V1.0**:
+Board: **TTGO LoRa32 SX1276 OLED** (ESP32 + SX1276 LoRa + SSD1306 0.96" OLED; PlatformIO board
+`ttgo-lora32-v1`). Pinout and overview:
+[Maker Advisor review](https://makeradvisor.com/esp32-sx1276-lora-ssd1306-oled). The board has no
+32 kHz crystal (relevant for BLE in light sleep, see `docs/power-concept.md`).
 
 - LoRa: `SCK=5`, `MISO=19`, `MOSI=27`, `CS=18`, `RST=14`, `DIO0=26`
 - OLED I2C: `SDA=4`, `SCL=15`, `RST=16`
@@ -154,8 +157,9 @@ Open this folder in VS Code with PlatformIO installed.
 
 **`include/credentials.h` is mandatory for every firmware build (sender and receiver).** Copy
 `include/credentials.h copy.template` to `include/credentials.h` and fill it in (WiFi, MQTT, OTA and
-`#define BLE_PASSKEY <6 digits>`). There are no defaults: without the file, or without a valid
-`BLE_PASSKEY` (not `123456`, the former public default), the build stops with an `#error`. The file is
+`#define BLE_PASSPHRASE "<at least 12 characters>"`). There are no defaults: without the file, or
+without `BLE_PASSPHRASE` of at least 12 characters, the build stops. `BLE_PASSKEY` is no longer
+used. The file is
 gitignored. In a git worktree symlink it from the main checkout:
 `ln -s <main checkout>/include/credentials.h include/credentials.h`.
 
@@ -362,7 +366,7 @@ Edit `include/project_config.h`:
 - **LoRa Parameters** (when this test ran): BW=125kHz, SF=7, CR=4/5, Sync=0x12. The default is now SF12, CR4/5, 433.175 MHz, 10 dBm (see "Radio profile and power").
 - **LoRa Security**: AES-128-CTR encryption (hardware-accelerated)
 - **W-BUS Baud**: 2400, 8E1 (even parity)
-- **Hardware**: 2x TTGO LoRa32-OLED V1.0 + 1x ESP32 Dev Module simulator
+- **Hardware**: 2x TTGO LoRa32 SX1276 OLED + 1x ESP32 Dev Module simulator
 - **Wiring**: Receiver TX(GPIO17) ↔ Simulator RX(GPIO16), Receiver RX(GPIO25) ↔ Simulator TX(GPIO17), common GND
 
 ### ✅ Verified Functionality

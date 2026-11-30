@@ -7,29 +7,31 @@
 #include <string.h>
 
 #include "../webasto_core/heater_types.h"
+#include "ble_crypto.h"
 
 namespace {
 
-BleServer* gSelf = nullptr;
+using namespace ble::auth;
 
 constexpr uint16_t kMtu = 247;
-// Advertising interval in 0.625 ms units: 800 = 500 ms.
-constexpr uint16_t kAdvMin = 760;
-constexpr uint16_t kAdvMax = 800;
+// Advertising interval in 0.625 ms units: 1600 = 1 s.
+constexpr uint16_t kAdvMin = 1600;
+constexpr uint16_t kAdvMax = 1680;
 // Connection interval in 1.25 ms units: 24 = 30 ms, 40 = 50 ms. Timeout in 10 ms units.
 constexpr uint16_t kConnMin = 24;
 constexpr uint16_t kConnMax = 40;
 constexpr uint16_t kConnLatency = 0;
 constexpr uint16_t kConnTimeout = 400;
+constexpr uint8_t kChrAuth = 7;
 
 class ServerCb : public NimBLEServerCallbacks {
  public:
   explicit ServerCb(BleServer* s) : s_(s) {}
 
   void onConnect(NimBLEServer* server, NimBLEConnInfo& info) override {
-    s_->onConnected(info.getConnHandle(), NimBLEDevice::getNumBonds());
+    s_->onConnected(info.getConnHandle());
     server->updateConnParams(info.getConnHandle(), kConnMin, kConnMax, kConnLatency, kConnTimeout);
-    // NimBLE stops advertising on connect; keep it up for further bonded devices.
+    // NimBLE stops advertising on connect; keep it up for further clients.
     if (server->getConnectedCount() < CONFIG_BT_NIMBLE_MAX_CONNECTIONS) NimBLEDevice::getAdvertising()->start();
   }
 
@@ -38,40 +40,28 @@ class ServerCb : public NimBLEServerCallbacks {
     NimBLEDevice::getAdvertising()->start();
   }
 
-  uint32_t onPassKeyDisplay() override { return passkey_; }
-
-  void onAuthenticationComplete(NimBLEConnInfo& info) override {
-    NimBLEServer* server = NimBLEDevice::getServer();
-    if (!info.isEncrypted() || !info.isAuthenticated()) {
-      server->disconnect(info.getConnHandle());
-      return;
-    }
-    s_->touch();
-  }
-
-  uint32_t passkey_ = 0;
-
  private:
   BleServer* s_;
 };
 
-class CmdCb : public NimBLECharacteristicCallbacks {
+class WriteCb : public NimBLECharacteristicCallbacks {
  public:
-  explicit CmdCb(BleServer* s) : s_(s) {}
-  void onWrite(NimBLECharacteristic* c, NimBLEConnInfo&) override {
+  WriteCb(BleServer* s, uint8_t chr) : s_(s), chr_(chr) {}
+  void onWrite(NimBLECharacteristic* c, NimBLEConnInfo& info) override {
     const NimBLEAttValue& v = c->getValue();
-    s_->onCommandWrite(v.data(), v.size());
+    s_->onWrite(chr_, info.getConnHandle(), v.data(), v.size());
   }
 
  private:
   BleServer* s_;
+  uint8_t chr_;
 };
 
 class StatusCb : public NimBLECharacteristicCallbacks {
  public:
   explicit StatusCb(BleServer* s) : s_(s) {}
-  void onSubscribe(NimBLECharacteristic*, NimBLEConnInfo&, uint16_t subValue) override {
-    s_->onSubscribed((subValue & 1) != 0);
+  void onSubscribe(NimBLECharacteristic*, NimBLEConnInfo& info, uint16_t subValue) override {
+    s_->onSubscribed(info.getConnHandle(), (subValue & 1) != 0);
   }
 
  private:
@@ -89,60 +79,51 @@ bool significantChange(const uint8_t* a, const uint8_t* b) {
          a[ble::S_BODY] != b[ble::S_BODY];  // door, lights, reverse, blower, Zuheizer; the gear is a plain change
 }
 
+bool notifyTo(NimBLECharacteristic* c, uint16_t handle, const uint8_t* d, size_t n) {
+  return c->notify(d, n, handle);
+}
+
 }  // namespace
 
 bool BleServer::begin(CommandQueue& cmdQueue, uint8_t role, uint8_t transport, const char* fw,
-                      const char* deviceName, uint32_t passkey) {
+                      const char* deviceName, const char* passphrase) {
   queue_ = &cmdQueue;
-  passkey_ = passkey % 1000000u;
-  gSelf = this;
+  if (!passphrase || strlen(passphrase) < kMinPassphrase) return false;
+  if (!deriveKey(passphrase, key_)) return false;
+
+  info_[0] = ble::kInfoVersion;
+  info_[1] = role;
+  info_[2] = transport;
+  size_t n = fw ? strnlen(fw, 16) : 0;
+  if (n) memcpy(info_ + 3, fw, n);
+  infoLen_ = 3 + n;
 
   if (!NimBLEDevice::init(deviceName)) return false;
   NimBLEDevice::setMTU(kMtu);
-  NimBLEDevice::setSecurityAuth(true, true, true);  // bonding, MITM, secure connections
-  NimBLEDevice::setSecurityIOCap(BLE_HS_IO_DISPLAY_ONLY);
-  NimBLEDevice::setSecurityInitKey(BLE_HS_KEY_DIST_ENC_KEY | BLE_HS_KEY_DIST_ID_KEY);
-  NimBLEDevice::setSecurityRespKey(BLE_HS_KEY_DIST_ENC_KEY | BLE_HS_KEY_DIST_ID_KEY);
-  NimBLEDevice::setSecurityPasskey(passkey_);
-  // At most 3 bonds: CONFIG_BT_NIMBLE_MAX_BONDS defaults to 3 in NimBLE-Arduino's nimconfig.h.
+  NimBLEDevice::setSecurityAuth(false, false, false);  // no pairing: see docs/ble-app-auth.md
+  NimBLEDevice::setSecurityIOCap(BLE_HS_IO_NO_INPUT_OUTPUT);
 
   server_ = NimBLEDevice::createServer();
   if (!server_) return false;
-  ServerCb* scb = new ServerCb(this);
-  scb->passkey_ = passkey_;
-  server_->setCallbacks(scb);
+  server_->setCallbacks(new ServerCb(this));
   server_->advertiseOnDisconnect(false);  // ServerCb restarts advertising itself
 
   NimBLEService* svc = server_->createService(BLE_SERVICE_UUID);
   if (!svc) return false;
 
-  NimBLECharacteristic* info =
-      svc->createCharacteristic(BLE_CHR_INFO_UUID, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::READ_ENC);
-  chrStatus_ = svc->createCharacteristic(
-      BLE_CHR_STATUS_UUID, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY |
-                               NIMBLE_PROPERTY::READ_ENC | NIMBLE_PROPERTY::READ_AUTHEN);
-  NimBLECharacteristic* cmd = svc->createCharacteristic(
-      BLE_CHR_COMMAND_UUID, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_ENC |
-                                NIMBLE_PROPERTY::WRITE_AUTHEN);
-  chrResult_ = svc->createCharacteristic(
-      BLE_CHR_RESULT_UUID, NIMBLE_PROPERTY::NOTIFY | NIMBLE_PROPERTY::READ_ENC);
-  chrHistory_ = svc->createCharacteristic(BLE_CHR_HISTORY_UUID,
-                                          NIMBLE_PROPERTY::NOTIFY | NIMBLE_PROPERTY::READ_ENC);
-  if (!info || !chrStatus_ || !cmd || !chrResult_ || !chrHistory_) return false;
+  NimBLECharacteristic* info = svc->createCharacteristic(BLE_CHR_INFO_UUID, NIMBLE_PROPERTY::READ);
+  chrStatus_ = svc->createCharacteristic(BLE_CHR_STATUS_UUID, NIMBLE_PROPERTY::NOTIFY);
+  NimBLECharacteristic* cmd = svc->createCharacteristic(BLE_CHR_COMMAND_UUID, NIMBLE_PROPERTY::WRITE);
+  chrResult_ = svc->createCharacteristic(BLE_CHR_RESULT_UUID, NIMBLE_PROPERTY::NOTIFY);
+  chrHistory_ = svc->createCharacteristic(BLE_CHR_HISTORY_UUID, NIMBLE_PROPERTY::NOTIFY);
+  chrAuth_ = svc->createCharacteristic(BLE_CHR_AUTH_UUID, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::NOTIFY);
+  if (!info || !chrStatus_ || !cmd || !chrResult_ || !chrHistory_ || !chrAuth_) return false;
 
-  uint8_t infoVal[3 + 16];
-  infoVal[0] = ble::kInfoVersion;
-  infoVal[1] = role;
-  infoVal[2] = transport;
-  size_t n = fw ? strnlen(fw, 16) : 0;
-  if (n) memcpy(infoVal + 3, fw, n);
-  info->setValue(infoVal, 3 + n);
+  const uint8_t ver = ble::kInfoVersionAuth;
+  info->setValue(&ver, 1);  // old PWAs read version 1 only and report "Firmware inkompatibel"
 
-  uint8_t zero[ble::kStatusLen] = {0};
-  zero[ble::S_VER] = ble::kStatusVersion;
-  chrStatus_->setValue(zero, sizeof(zero));
-
-  cmd->setCallbacks(new CmdCb(this));
+  cmd->setCallbacks(new WriteCb(this, ChrCommand));
+  chrAuth_->setCallbacks(new WriteCb(this, kChrAuth));
   chrStatus_->setCallbacks(new StatusCb(this));
 
   // server start() also starts the services (NimBLE 2.x)
@@ -170,13 +151,12 @@ void BleServer::clearBonds() {
 
 void BleServer::touch() { lastActivity_.store(millis()); }
 
-void BleServer::onConnected(uint16_t handle, int bonds) {
+// ---- host task ------------------------------------------------------------------------------
+
+void BleServer::onConnected(uint16_t handle) {
   for (auto& s : slots_) {
     int32_t expect = -1;
-    if (s.handle.compare_exchange_strong(expect, (int32_t)handle)) {
-      s.bonds.store(bonds);
-      break;
-    }
+    if (s.handle.compare_exchange_strong(expect, (int32_t)handle)) break;
   }
   connCount_.fetch_add(1);
   touch();
@@ -189,30 +169,37 @@ void BleServer::onDisconnected(uint16_t handle) {
   }
   uint8_t c = connCount_.load();
   if (c > 0) connCount_.store(c - 1);
-  if (connCount_.load() == 0) subscribed_.store(false);
 }
 
-int BleServer::bondsAtConnect(uint16_t handle) const {
-  for (const auto& s : slots_) {
-    if (s.handle.load() == (int32_t)handle) return s.bonds.load();
-  }
-  return 1000;  // unknown connection: never counts as a new bond
+void BleServer::onWrite(uint8_t chr, uint16_t handle, const uint8_t* data, size_t len) {
+  if (len == 0 || len > kInMax) return;
+  InEvent ev;
+  ev.type = EvWrite;
+  ev.chr = chr;
+  ev.len = (uint8_t)len;
+  ev.handle = handle;
+  memcpy(ev.data, data, len);
+  pushIn(ev);
 }
 
-void BleServer::onSubscribed(bool on) {
-  if (on) subscribed_.store(true);
-  touch();
+void BleServer::onSubscribed(uint16_t handle, bool on) {
+  InEvent ev;
+  ev.type = EvSub;
+  ev.chr = ChrStatus;
+  ev.len = on ? 1 : 0;
+  ev.handle = handle;
+  pushIn(ev);
 }
 
-void BleServer::pushPending(const rt::CmdEvent& ev) {
+void BleServer::pushIn(const InEvent& ev) {
   uint8_t t = ringTail_.load(std::memory_order_relaxed);
   uint8_t next = (uint8_t)((t + 1) % kRing);
-  if (next == ringHead_.load(std::memory_order_acquire)) return;  // full: drop
+  if (next == ringHead_.load(std::memory_order_acquire)) return;  // full: drop, the client times out
   ring_[t] = ev;
   ringTail_.store(next, std::memory_order_release);
 }
 
-bool BleServer::popPending(rt::CmdEvent& ev) {
+bool BleServer::popIn(InEvent& ev) {
   uint8_t h = ringHead_.load(std::memory_order_relaxed);
   if (h == ringTail_.load(std::memory_order_acquire)) return false;
   ev = ring_[h];
@@ -220,49 +207,134 @@ bool BleServer::popPending(rt::CmdEvent& ev) {
   return true;
 }
 
-// NimBLE host task. No notify() here: failures are queued for service().
-void BleServer::onCommandWrite(const uint8_t* data, size_t len) {
+// ---- owner task -----------------------------------------------------------------------------
+
+BleServer::ConnSlot* BleServer::slotFor(uint16_t handle) {
+  for (auto& s : slots_) {
+    if (s.seen == (int32_t)handle && s.handle.load() == (int32_t)handle) return &s;
+  }
+  return nullptr;
+}
+
+// Picks up connects and disconnects from the host task, and drops links that do not
+// authenticate within kAuthTimeoutMs.
+void BleServer::syncSlots(uint32_t now) {
+  for (auto& s : slots_) {
+    const int32_t h = s.handle.load();
+    if (h != s.seen) {
+      s.seen = h;
+      s.sinceMs = now;
+      s.state = AuthNone;
+      s.statusSub = false;
+      s.sendStatusNow = false;
+      s.sess.reset();
+      if (h < 0 && histHandle_ >= 0 && !slotFor((uint16_t)histHandle_)) dl_.abort();
+    }
+    if (h >= 0 && s.state != AuthReady && (uint32_t)(now - s.sinceMs) >= kAuthTimeoutMs) drop(s);
+  }
+}
+
+void BleServer::drop(ConnSlot& s) {
+  if (s.seen >= 0 && server_) server_->disconnect((uint16_t)s.seen);
+  s.state = AuthNone;
+  s.sess.reset();
+  s.sinceMs = millis();  // a disconnect that does not happen is retried after the timeout
+}
+
+bool BleServer::sealNotify(ConnSlot& s, NimBLECharacteristic* chr, uint8_t aad, const uint8_t* pt, size_t n) {
+  if (!chr || s.state != AuthReady || n + kOverhead > wh::hist::kMaxChunk) return false;
+  uint8_t f[wh::hist::kMaxChunk];
+  const size_t len = s.sess.seal(mbedCrypto(), aad, pt, n, f);
+  return notifyTo(chr, (uint16_t)s.seen, f, len);
+}
+
+void BleServer::handleAuth(ConnSlot& s, const uint8_t* d, size_t n) {
+  if (s.state == AuthNone && n == kHelloLen && d[0] == MsgHello) {
+    uint8_t sn[kNonceLen];
+    randomNonce(sn);
+    uint8_t msg[kChallengeLen];
+    s.sess.serverChallenge(mbedCrypto(), key_, d + 1, sn, msg);
+    s.state = AuthChallenged;
+    notifyTo(chrAuth_, (uint16_t)s.seen, msg, sizeof(msg));
+    return;
+  }
+  if (s.state == AuthChallenged && s.sess.serverVerify(mbedCrypto(), key_, d, n)) {
+    s.state = AuthReady;
+    touch();
+    // OK carries the sealed info: [OK][ctr][info][tag].
+    uint8_t msg[1 + sizeof(info_) + kOverhead];
+    msg[0] = MsgOk;
+    const size_t len = s.sess.seal(mbedCrypto(), ChrInfo, info_, infoLen_, msg + 1);
+    notifyTo(chrAuth_, (uint16_t)s.seen, msg, 1 + len);
+    if (s.statusSub) s.sendStatusNow = true;
+    return;
+  }
+  const uint8_t fail = MsgFail;
+  notifyTo(chrAuth_, (uint16_t)s.seen, &fail, 1);
+  drop(s);
+}
+
+void BleServer::handleCommand(ConnSlot& s, const uint8_t* d, size_t n) {
+  uint8_t pt[kInMax];
+  const int len = s.state == AuthReady ? s.sess.open(mbedCrypto(), ChrCommand, d, n, pt) : -1;
+  if (len < 0) return;  // unauthenticated, forged or replayed: no answer
   touch();
   rt::Command cmd;
   rt::CmdEvent ev{};
   ev.src = rt::Source::Ble;
   ev.stage = ble::STAGE_FAILED;
-  if (len >= 2 && data[0] == ble::OP_HISTORY_GET && data[1] != 0) {
-    ev.tag = data[1];
+  if (len >= 2 && pt[0] == ble::OP_HISTORY_GET && pt[1] != 0) {
+    ev.tag = pt[1];
     uint8_t id;
     uint16_t maxAge;
     if (!history_) {
       ev.result = (uint8_t)wh::CmdResult::Unsupported;  // sender: no history
-    } else if (!wh::hist::decodeHistoryRequest(data, len, ble::OP_HISTORY_GET, id, maxAge)) {
+    } else if (!wh::hist::decodeHistoryRequest(pt, (size_t)len, ble::OP_HISTORY_GET, id, maxAge)) {
       ev.result = (uint8_t)wh::CmdResult::Unsupported;  // wrong length
+    } else if (histReq_ == 0 && !dl_.active()) {
+      histReq_ = (1UL << 24) | ((uint32_t)id << 16) | maxAge;
+      histHandle_ = s.seen;
+      return;
     } else {
-      uint32_t expect = 0;
-      if (histReq_.compare_exchange_strong(expect, (1UL << 24) | ((uint32_t)id << 16) | maxAge)) return;
-      ev.result = (uint8_t)wh::CmdResult::Busy;  // a request is waiting already
+      ev.result = (uint8_t)wh::CmdResult::Busy;  // a download is waiting or running
     }
-    pushPending(ev);
+    notifyResult(ev);
     return;
   }
-  if (decodeBleCommand(data, len, cmd)) {
+  if (decodeBleCommand(pt, (size_t)len, cmd)) {
     if (queue_ && queue_->push(cmd)) return;
     ev.tag = cmd.tag;
     ev.result = (uint8_t)wh::CmdResult::Busy;
-    pushPending(ev);
+    notifyResult(ev);
     return;
   }
-  if (len >= 2 && data[1] != 0) {  // cmdId known: tell the phone the command was rejected
-    ev.tag = data[1];
+  if (len >= 2 && pt[1] != 0) {  // cmdId known: tell the phone the command was rejected
+    ev.tag = pt[1];
     ev.result = (uint8_t)wh::CmdResult::Unsupported;
-    pushPending(ev);
+    notifyResult(ev);
   }
+}
+
+void BleServer::handleIn(const InEvent& ev, uint32_t now) {
+  (void)now;
+  ConnSlot* s = slotFor(ev.handle);
+  if (!s) return;  // link already gone
+  if (ev.type == EvSub) {
+    s->statusSub = ev.len != 0;
+    if (s->statusSub && s->state == AuthReady) s->sendStatusNow = true;
+    return;
+  }
+  if (ev.chr == kChrAuth) handleAuth(*s, ev.data, ev.len);
+  else if (ev.chr == ChrCommand) handleCommand(*s, ev.data, ev.len);
 }
 
 void BleServer::notifyResult(const rt::CmdEvent& ev) {
   if (!chrResult_ || !connected()) return;
   uint8_t b[4];
   size_t n = encodeBleResult(ev, b);
-  chrResult_->setValue(b, n);
-  chrResult_->notify(b, n);
+  for (auto& s : slots_) {
+    if (s.seen >= 0 && s.state == AuthReady) sealNotify(s, chrResult_, ChrResult, b, n);
+  }
 }
 
 void BleServer::historyEvent(uint8_t id, uint8_t stage, uint8_t result) {
@@ -274,36 +346,31 @@ void BleServer::historyEvent(uint8_t id, uint8_t stage, uint8_t result) {
   notifyResult(ev);
 }
 
-// Smallest negotiated MTU of all connections, minus the 3 byte ATT header.
+// MTU of the requesting connection, minus the 3 byte ATT header and the seal overhead.
 size_t BleServer::historyMtuPayload() const {
-  size_t best = wh::hist::kMaxChunk;
-  if (server_) {
-    for (uint16_t h : server_->getPeerDevices()) {
-      const size_t m = server_->getPeerMTU(h);
-      if (m >= 23 && m - 3 < best) best = m - 3;
-    }
+  size_t best = wh::hist::kMaxChunk - kOverhead;
+  if (server_ && histHandle_ >= 0) {
+    const size_t m = server_->getPeerMTU((uint16_t)histHandle_);
+    if (m >= 23 && m - 3 - kOverhead < best) best = m - 3 - kOverhead;
   }
   return best < wh::hist::kHeaderLen ? wh::hist::kHeaderLen : best;
 }
 
 namespace {
-bool sendHistoryChunk(void* ctx, const uint8_t* d, size_t n) {
-  // notify() with a value allocates one mbuf and hands it to the host; false = no buffer, retry later
-  return static_cast<NimBLECharacteristic*>(ctx)->notify(d, n);
-}
 }  // namespace
 
 void BleServer::serviceHistory(uint32_t now) {
   if (!history_ || !chrHistory_) return;
   using namespace wh::hist;
-  if (dl_.active() && !connected()) dl_.abort();
+  ConnSlot* s = histHandle_ >= 0 ? slotFor((uint16_t)histHandle_) : nullptr;
+  if (dl_.active() && (!s || s->state != AuthReady)) dl_.abort();
   if (!dl_.active()) {
-    const uint32_t req = histReq_.load();
+    const uint32_t req = histReq_;
     if (!req) return;
-    histReq_.store(0);
+    histReq_ = 0;
     const uint8_t id = (uint8_t)(req >> 16);
     const uint32_t maxAgeMs = (uint32_t)(req & 0xFFFF) * 60000UL;
-    if (!connected()) return;
+    if (!s || s->state != AuthReady) return;
     if (!history_->allowed()) {
       historyEvent(id, ble::STAGE_FAILED, (uint8_t)wh::CmdResult::LowMemory);
       return;
@@ -312,25 +379,22 @@ void BleServer::serviceHistory(uint32_t now) {
     dl_.start(id, history_->plan(now, maxAgeMs), historyMtuPayload(), now);
     return;
   }
-  // A request that arrives while a download runs gets Busy.
-  const uint32_t req = histReq_.load();
-  if (req) {
-    histReq_.store(0);
-    historyEvent((uint8_t)(req >> 16), ble::STAGE_FAILED, (uint8_t)wh::CmdResult::Busy);
-  }
   const uint8_t id = dl_.cmdId();
-  const Download::Outcome o = dl_.step(*history_, now, sendHistoryChunk, chrHistory_);
+  struct Ctx {
+    BleServer* self;
+    ConnSlot* slot;
+  } ctx{this, s};
+  // A chunk the stack cannot take is sealed again next tick with a new counter (gaps are fine).
+  auto send = [](void* c, const uint8_t* d, size_t n) -> bool {
+    Ctx* h = static_cast<Ctx*>(c);
+    return h->self->sealNotify(*h->slot, h->self->chrHistory_, ChrHistory, d, n);
+  };
+  const Download::Outcome o = dl_.step(*history_, now, send, &ctx);
   if (o == Download::Finished) historyEvent(id, ble::STAGE_DONE, (uint8_t)wh::CmdResult::Ok);
   else if (o == Download::Stalled) historyEvent(id, ble::STAGE_FAILED, (uint8_t)wh::CmdResult::Timeout);
 }
 
-void BleServer::service(uint32_t now) {
-  if (!chrStatus_) return;
-
-  rt::CmdEvent ev;
-  while (popPending(ev)) notifyResult(ev);
-  serviceHistory(now);
-
+void BleServer::serviceStatus(uint32_t now) {
   if (!provider_) return;
   uint8_t cur[ble::kStatusLen];
   if (!provider_(cur)) return;
@@ -339,9 +403,9 @@ void BleServer::service(uint32_t now) {
   const bool significant = !haveLast_ || significantChange(cur, last_);
   const uint32_t age = now - lastNotify_;
 
-  if (changed) chrStatus_->setValue(cur, sizeof(cur));  // keeps reads current
-
-  if (!subscribed_.load() || !connected()) {
+  bool listening = false;
+  for (const auto& s : slots_) listening |= s.seen >= 0 && s.state == AuthReady && s.statusSub;
+  if (!listening) {
     if (changed) {
       memcpy(last_, cur, sizeof(cur));
       haveLast_ = true;
@@ -353,12 +417,27 @@ void BleServer::service(uint32_t now) {
   if (significant) send = true;
   else if (changed && age >= BLE_STATUS_MIN_INTERVAL_MS) send = true;
   else if (age >= BLE_STATUS_HEARTBEAT_MS) send = true;
-  if (!send) return;
 
-  chrStatus_->notify(cur, sizeof(cur));
+  for (auto& s : slots_) {
+    if (s.seen < 0 || s.state != AuthReady || !s.statusSub) continue;
+    if (send || s.sendStatusNow) {
+      sealNotify(s, chrStatus_, ChrStatus, cur, sizeof(cur));
+      s.sendStatusNow = false;
+    }
+  }
+  if (!send) return;
   memcpy(last_, cur, sizeof(cur));
   haveLast_ = true;
   lastNotify_ = now;
+}
+
+void BleServer::service(uint32_t now) {
+  if (!chrStatus_) return;
+  syncSlots(now);
+  InEvent ev;
+  while (popIn(ev)) handleIn(ev, now);
+  serviceHistory(now);
+  serviceStatus(now);
 }
 
 #endif  // ENABLE_BLE

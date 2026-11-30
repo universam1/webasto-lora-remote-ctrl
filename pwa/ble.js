@@ -2,11 +2,15 @@
 (function (root) {
   'use strict';
   var P = root.Parser;
+  var BC = root.BleCrypto;
   var BASE = '-4b1d-4c5e-9a3f-2f6d0c1b8a10';
   var UUID = {
     service: '7e5a0001' + BASE, info: '7e5a0002' + BASE, status: '7e5a0003' + BASE,
-    command: '7e5a0004' + BASE, result: '7e5a0005' + BASE, history: '7e5a0006' + BASE
+    command: '7e5a0004' + BASE, result: '7e5a0005' + BASE, history: '7e5a0006' + BASE,
+    auth: '7e5a0007' + BASE
   };
+  var AUTH_TIMEOUT_MS = 4000;
+  var KEY_STORE = 'bleKeyV2';
   var BACKOFF_S = [1, 2, 4, 8, 15];
   var CMD_TIMEOUT_MS = 25000;
   var HIST_IDLE_MS = 6000; // after the result: the end marker must arrive within this time
@@ -21,9 +25,21 @@
     this._watch = null; this._opening = false; this.needsResume = false;
     this.cmdId = 0; this.pending = null;
     var self = this;
-    this._onStatus = function (ev) { self._handleStatus(ev.target.value); };
-    this._onResult = function (ev) { self._handleResult(ev.target.value); };
-    this._onHist = function (ev) { self._handleHistory(ev.target.value); };
+    this.sess = null;
+    // Sealed frames are opened in arrival order: each handler waits for the previous one.
+    this._rx = Promise.resolve();
+    function sealed(chr, fn) {
+      return function (ev) {
+        var v = ev.target.value, s = self.sess;
+        self._rx = self._rx.then(function () { return s ? s.open(chr, v) : null; })
+          .then(function (dv) { if (dv && s === self.sess) fn(dv); })
+          .catch(function () { /* dropped */ });
+      };
+    }
+    this._onStatus = sealed(BC.C.CHR.status, function (dv) { self._handleStatus(dv); });
+    this._onResult = sealed(BC.C.CHR.result, function (dv) { self._handleResult(dv); });
+    this._onHist = sealed(BC.C.CHR.history, function (dv) { self._handleHistory(dv); });
+    this._onAuth = function (ev) { if (self._authWait) self._authWait(ev.target.value); };
     this._hist = null;
     this._onDisc = function () { self._handleDisconnect(); };
   }
@@ -58,6 +74,15 @@
 
   function save(k, v) { try { root.localStorage.setItem(k, v); } catch (e) { /* no storage */ } }
   function load(k) { try { return root.localStorage.getItem(k); } catch (e) { return null; } }
+  function loadKey() { var h = load(KEY_STORE); return h && h.length === 64 ? BC.unhex(h) : null; }
+
+  // Derives K from the passphrase and keeps only K (hex) on this device.
+  async function setPassphrase(p) {
+    if (!p || p.length < BC.C.MIN_PASSPHRASE) throw new Error('Mindestens ' + BC.C.MIN_PASSPHRASE + ' Zeichen');
+    save(KEY_STORE, BC.hex(await BC.deriveKey(p)));
+  }
+  function hasKey() { return !!loadKey(); }
+  function forgetKey() { try { root.localStorage.removeItem(KEY_STORE); } catch (e) { /* no storage */ } }
   function visible() { return !root.document || root.document.visibilityState !== 'hidden'; }
   function canList() { return supported() && typeof root.navigator.bluetooth.getDevices === 'function'; }
 
@@ -169,8 +194,11 @@
         info: await svc.getCharacteristic(UUID.info), status: await svc.getCharacteristic(UUID.status),
         command: await svc.getCharacteristic(UUID.command), result: await svc.getCharacteristic(UUID.result)
       };
-      try { c.history = await svc.getCharacteristic(UUID.history); } catch (x) { c.history = null; } // sender / old firmware: none
-      var info = P.parseInfo(await c.info.readValue());
+      try { c.history = await svc.getCharacteristic(UUID.history); } catch (x) { c.history = null; } // sender: none
+      var ver = new DataView((await c.info.readValue()).buffer);
+      if (ver.byteLength < 1 || ver.getUint8(0) !== 2) { var ie = new Error('Firmware inkompatibel (BLE-Profil v2 nötig)'); ie.code = 'INCOMPATIBLE'; throw ie; }
+      try { c.auth = await svc.getCharacteristic(UUID.auth); } catch (x) { var ae = new Error('Firmware inkompatibel'); ae.code = 'INCOMPATIBLE'; throw ae; }
+      var info = await this._authenticate(c.auth);
       this.chr = c; this.info = info;
       save('bleDeviceId', this.device.id || ''); save('bleDeviceName', this.device.name || ''); save('bleDeviceRole', ROLE_NAME[info.role] || '');
       if (this.cb.onInfo) this.cb.onInfo(this.info, this.device.name || '');
@@ -183,13 +211,21 @@
         c.history.addEventListener('characteristicvaluechanged', this._onHist);
         await c.history.startNotifications();
       }
-      await c.status.startNotifications();
       await c.result.startNotifications();
-      this._handleStatus(await c.status.readValue());
+      await c.status.startNotifications(); // the unit then sends the current status once
       this.attempt = 0; this.needsResume = false;
       this._state('Verbunden', 'ok');
       return true;
     } catch (e) {
+      if (e && e.code === 'AUTH') {
+        this.userDisconnect = true; // a wrong passphrase does not get better by retrying
+        this.chr = null; this.sess = null;
+        if (this.cb.onError) this.cb.onError(e.message);
+        if (this.cb.onAuthFailed) this.cb.onAuthFailed(e.message);
+        this._state('Passphrase falsch', 'err');
+        try { if (this.device.gatt.connected) this.device.gatt.disconnect(); } catch (x) { /* ignore */ }
+        return false;
+      }
       if (e && e.code === 'INCOMPATIBLE') {
         this.userDisconnect = true; // do not retry against incompatible firmware
         this.chr = null;
@@ -205,9 +241,36 @@
     }
   };
 
+  // Handshake on the Auth characteristic (docs/ble-app-auth.md). Resolves with the parsed info.
+  Ble.prototype._authenticate = async function (auth) {
+    var self = this;
+    var key = loadKey();
+    if (!key) { var ne = new Error('Passphrase fehlt'); ne.code = 'AUTH'; throw ne; }
+    var s = new BC.Session(key);
+    function next() {
+      return new Promise(function (resolve, reject) {
+        var t = setTimeout(function () { self._authWait = null; reject(new Error('Anmeldung: Zeitüberschreitung')); }, AUTH_TIMEOUT_MS);
+        self._authWait = function (v) { clearTimeout(t); self._authWait = null; resolve(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)); };
+      });
+    }
+    auth.removeEventListener('characteristicvaluechanged', this._onAuth);
+    auth.addEventListener('characteristicvaluechanged', this._onAuth);
+    await auth.startNotifications();
+    var w = next(); await auth.writeValueWithResponse(s.hello());
+    var proof = await s.proof(await w);
+    if (!proof) { var pe = new Error('Passphrase falsch oder fremdes Gerät'); pe.code = 'AUTH'; throw pe; }
+    w = next(); await auth.writeValueWithResponse(proof);
+    var ok = await w;
+    if (ok[0] !== BC.C.OK) { var fe = new Error('Passphrase falsch'); fe.code = 'AUTH'; throw fe; }
+    var dv = await s.open(BC.C.CHR.info, ok.slice(1));
+    if (!dv) { var be = new Error('Anmeldung fehlgeschlagen'); be.code = 'AUTH'; throw be; }
+    this.sess = s; this._rx = Promise.resolve();
+    return P.parseInfo(dv);
+  };
+
   Ble.prototype._handleDisconnect = function () {
     if (this.pending) this._finish(false, 'Verbindung getrennt', null);
-    this.chr = null;
+    this.chr = null; this.sess = null;
     if (this.userDisconnect) { this._state('Getrennt', 'off'); return; }
     this._schedule();
   };
@@ -239,7 +302,7 @@
   };
 
   Ble.prototype.isConnected = function () {
-    return !!(this.chr && this.device && this.device.gatt && this.device.gatt.connected);
+    return !!(this.chr && this.sess && this.device && this.device.gatt && this.device.gatt.connected);
   };
   Ble.prototype.isBusy = function () { return !!this.pending; };
 
@@ -291,18 +354,18 @@
     if (!this.isConnected()) return Promise.resolve({ ok: false, text: 'Nicht verbunden' });
     if (this.pending) return Promise.resolve({ ok: false, text: 'Befehl läuft noch' });
     this.cmdId = P.nextCmdId(this.cmdId);
-    var id = this.cmdId, data = P.encodeCommand(op, id, args);
+    var id = this.cmdId, data = P.encodeCommand(op, id, args), sess = this.sess;
     return new Promise(function (resolve) {
       self.pending = {
         id: id, resolve: resolve, quiet: !!(opts && opts.quiet),
         timer: setTimeout(function () { self._finish(false, 'Zeitüberschreitung', null); }, CMD_TIMEOUT_MS)
       };
       if (self.cb.onBusy && !(opts && opts.quiet)) self.cb.onBusy(true);
-      self.chr.command.writeValueWithResponse(data).catch(function (e) {
+      sess.seal(BC.C.CHR.command, data).then(function (f) { return self.chr.command.writeValueWithResponse(f); }).catch(function (e) {
         self._finish(false, 'Senden fehlgeschlagen: ' + (e && e.message ? e.message : e), null);
       });
     });
   };
 
-  root.Ble = { UUID: UUID, supported: supported, canList: canList, WATCH_TIMEOUT_MS: WATCH_TIMEOUT_MS, create: function (cb) { return new Ble(cb); }, BACKOFF_S: BACKOFF_S, CMD_TIMEOUT_MS: CMD_TIMEOUT_MS };
+  root.Ble = { UUID: UUID, supported: supported, setPassphrase: setPassphrase, hasKey: hasKey, forgetKey: forgetKey, canList: canList, WATCH_TIMEOUT_MS: WATCH_TIMEOUT_MS, create: function (cb) { return new Ble(cb); }, BACKOFF_S: BACKOFF_S, CMD_TIMEOUT_MS: CMD_TIMEOUT_MS };
 }(typeof self !== 'undefined' ? self : this));

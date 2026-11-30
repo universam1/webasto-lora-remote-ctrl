@@ -19,7 +19,7 @@
 #ifndef FW_VERSION
 #define FW_VERSION "phase-d"
 #endif
-// BLE_PASSKEY comes from include/credentials.h (project_config.h stops the build without it).
+// BLE_PASSPHRASE comes from include/credentials.h (project_config.h stops the build without it).
 
 namespace rx {
 namespace {
@@ -122,7 +122,7 @@ void startBleTask() {
   }
   Serial.printf("[setup] BLE name: %s\n", name);
   if (!g_ble.begin(ctx().cmdQueue, ble::RoleReceiver, transport, FW_VERSION, name,
-                   (uint32_t)BLE_PASSKEY)) {
+                   BLE_PASSPHRASE)) {
     Serial.println("[setup] BLE begin failed");
     return;  // bleOk stays false: the menu hides the BLE items
   }

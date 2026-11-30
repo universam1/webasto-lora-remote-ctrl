@@ -2,13 +2,16 @@
 // BLE GATT server (NimBLE-Arduino 2.x) shared by sender and receiver.
 // The body is compiled only with -D ENABLE_BLE=1; otherwise this header declares nothing.
 //
+// SECURITY: no BLE pairing. A client authenticates on the Auth characteristic with a key derived
+// from BLE_PASSPHRASE; all other traffic is sealed per connection (docs/ble-app-auth.md).
+//
 // THREADING (read this):
 //  * NimBLE callbacks (onConnect, onWrite, ...) run in the NimBLE host task. They never block,
-//    never call notify(), and only touch atomics, the command queue (push, timeout 0) and a small
-//    lock-free single-producer/single-consumer ring of pending result events.
-//  * service(now) and notifyResult() are the ONLY places that call notify() / setValue().
-//    The coordinator must call them from one single task (service() about every 100 ms).
-//    They never block. Do not call them from any other context.
+//    never call notify() and never do crypto: they claim / free a connection slot (atomics) and
+//    copy incoming frames into a lock-free single-producer/single-consumer ring.
+//  * service(now) and notifyResult() are the ONLY places that call notify() / setValue() and the
+//    only ones that touch the sessions. The coordinator must call them from one single task
+//    (service() about every 100 ms). They never block. Do not call them from any other context.
 //  * clearBonds() and the getters are safe from any task.
 #if defined(ENABLE_BLE) && ENABLE_BLE
 
@@ -18,6 +21,7 @@
 #include <atomic>
 
 #include "../webasto_core/ble_profile.h"
+#include "../webasto_core/ble_session.h"
 #include "../rt/command_queue.h"
 #include "../rt/commands.h"
 #include "../webasto_core/history_download.h"
@@ -39,10 +43,11 @@ class BleServer {
   using StatusProvider = bool (*)(uint8_t out[ble::kStatusLen]);
 
   // role: ble::Role, transport: ble::Transport, fw: ASCII (max 16 bytes used),
-  // deviceName: "Webasto-RX" / "Webasto-TX", passkey: 0..999999.
-  // `cmdQueue` must outlive the server. Call once from setup() or the BLE owner task.
+  // deviceName: "Webasto-RX" / "Webasto-TX", passphrase: BLE_PASSPHRASE (>= 12 characters).
+  // Derives the key (PBKDF2, about 1-2 s). `cmdQueue` must outlive the server. Call once from
+  // setup() or the BLE owner task.
   bool begin(CommandQueue& cmdQueue, uint8_t role, uint8_t transport, const char* fw,
-             const char* deviceName, uint32_t passkey);
+             const char* deviceName, const char* passphrase);
 
   void setStatusProvider(StatusProvider p) { provider_ = p; }
   // Receiver only: source of OP_HISTORY_GET. Without it (sender) the op is answered with Unsupported.
@@ -50,61 +55,87 @@ class BleServer {
 
   // Owner task, about every 100 ms. Non blocking. now = millis().
   void service(uint32_t now);
-  // Owner task (same one as service()). Encodes and notifies on the Result characteristic.
+  // Owner task (same one as service()). Seals and notifies the result to every authenticated link.
   void notifyResult(const rt::CmdEvent& ev);
 
-  // Removes all bonds and drops the connections (any task). Pairing itself needs no menu step:
-  // every central that knows the passkey can bond at any time.
+  // Drops all connections (any task) and deletes bonds left from the pairing firmware.
   void clearBonds();
 
   bool connected() const { return connCount_.load() > 0; }
   uint8_t connectionCount() const { return connCount_.load(); }
-  // millis() of the last connect, subscribe, or Command write. 0 if never.
+  // millis() of the last connect, authentication or command. 0 if never.
   uint32_t lastActivityMs() const { return lastActivity_.load(); }
 
   // Internal, used by the NimBLE callbacks (public only because the callback classes are
-  // private to the .cpp).
-  void onConnected(uint16_t handle, int bondsAtConnect);
+  // private to the .cpp). Host task only.
+  void onConnected(uint16_t handle);
   void onDisconnected(uint16_t handle);
-  void onCommandWrite(const uint8_t* data, size_t len);
-  void onSubscribed(bool on);
+  void onWrite(uint8_t chr, uint16_t handle, const uint8_t* data, size_t len);
+  void onSubscribed(uint16_t handle, bool on);
   void touch();
-  int bondsAtConnect(uint16_t handle) const;
 
  private:
   static constexpr uint8_t kMaxConn = 3;
   static constexpr uint8_t kRing = 8;
+  static constexpr uint8_t kInMax = 40;  // largest incoming frame: sealed command (5 + 20)
 
-  void pushPending(const rt::CmdEvent& ev);
-  bool popPending(rt::CmdEvent& ev);
+  enum Ev : uint8_t { EvWrite = 1, EvSub = 2 };
+  struct InEvent {
+    uint8_t type;
+    uint8_t chr;  // ble::auth::Chr, or 7 for Auth
+    uint8_t len;
+    uint16_t handle;
+    uint8_t data[kInMax];
+  };
+
+  enum AuthState : uint8_t { AuthNone = 0, AuthChallenged, AuthReady };
+  struct ConnSlot {
+    std::atomic<int32_t> handle{-1};  // host task claims / frees
+    // Owner-task state; reset when `handle` differs from `seen`.
+    int32_t seen = -1;
+    uint32_t sinceMs = 0;
+    AuthState state = AuthNone;
+    bool statusSub = false;
+    bool sendStatusNow = false;
+    ble::auth::Session sess;
+  };
+
+  void pushIn(const InEvent& ev);
+  bool popIn(InEvent& ev);
+  ConnSlot* slotFor(uint16_t handle);
+  void syncSlots(uint32_t now);
+  void handleIn(const InEvent& ev, uint32_t now);
+  void handleAuth(ConnSlot& s, const uint8_t* d, size_t n);
+  void handleCommand(ConnSlot& s, const uint8_t* d, size_t n);
+  bool sealNotify(ConnSlot& s, NimBLECharacteristic* chr, uint8_t aad, const uint8_t* pt, size_t n);
+  void drop(ConnSlot& s);
+  void serviceStatus(uint32_t now);
 
   NimBLEServer* server_ = nullptr;
+  NimBLECharacteristic* chrAuth_ = nullptr;
   NimBLECharacteristic* chrStatus_ = nullptr;
   NimBLECharacteristic* chrResult_ = nullptr;
   NimBLECharacteristic* chrHistory_ = nullptr;
   CommandQueue* queue_ = nullptr;
   StatusProvider provider_ = nullptr;
-  uint32_t passkey_ = 0;  // set by begin(); the caller must pass the secret BLE_PASSKEY
+  uint8_t key_[ble::auth::kKeyLen] = {0};
+  uint8_t info_[3 + 16] = {0};
+  size_t infoLen_ = 0;
 
   std::atomic<uint8_t> connCount_{0};
   std::atomic<uint32_t> lastActivity_{0};
-  std::atomic<bool> subscribed_{false};
-  struct ConnSlot {
-    std::atomic<int32_t> handle{-1};
-    std::atomic<int32_t> bonds{0};
-  };
   ConnSlot slots_[kMaxConn];
 
   // SPSC ring: producer = NimBLE host task, consumer = service().
-  rt::CmdEvent ring_[kRing];
+  InEvent ring_[kRing];
   std::atomic<uint8_t> ringHead_{0};  // written by consumer
   std::atomic<uint8_t> ringTail_{0};  // written by producer
 
-  // History download. onCommandWrite (host task) only stores the request, service() runs everything.
-  // histReq_: 0 = none, else bit 24 set | cmdId << 16 | maxAgeMin.
+  // History download, owner task only. histReq_: 0 = none, else bit 24 set | cmdId << 16 | maxAgeMin.
   wh::hist::Source* history_ = nullptr;
-  std::atomic<uint32_t> histReq_{0};
-  wh::hist::Download dl_;  // owner task only
+  uint32_t histReq_ = 0;
+  int32_t histHandle_ = -1;  // connection that asked
+  wh::hist::Download dl_;
   void serviceHistory(uint32_t now);
   void historyEvent(uint8_t id, uint8_t stage, uint8_t result);
   size_t historyMtuPayload() const;

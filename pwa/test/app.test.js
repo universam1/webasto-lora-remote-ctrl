@@ -51,7 +51,7 @@ function load(search, beforeApp) {
     requestAnimationFrame: () => 0, cancelAnimationFrame() {}, performance: { now: () => 0 },
     setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
     indexedDB: undefined, console, Date, Math, JSON, Promise, Uint8Array, DataView, ArrayBuffer, Number, String,
-    Array, Object, RegExp, Error, Map, Set, Blob: class {}, URL: { createObjectURL() { return ''; } },
+    Array, Object, RegExp, Error, Map, Set, Blob: class {}, URL: { createObjectURL() { return ''; } }, TextEncoder,
   };
   win.window = win; win.self = win; win.globalThis = win;
   const ctx = vm.createContext(win);

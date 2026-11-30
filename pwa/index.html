@@ -59,13 +59,13 @@
       </div>
       <div class="sub" id="linkAge" hidden></div>
       <details id="pairHelp" class="pair-help">
-        <summary>Erste Kopplung – so geht’s</summary>
+        <summary>Erste Verbindung – so geht’s</summary>
         <ol>
-          <li>Hier auf <b>„Verbinden“</b> tippen und das Gerät <b>Webasto-RX-…</b> oder <b>Webasto-TX-…</b> wählen. Am Gerät ist nichts zu tun.</li>
-          <li>Android fragt nach einem Code: den <b>BLE-Passkey</b> aus <code>include/credentials.h</code> (<code>BLE_PASSKEY</code>) eingeben.</li>
-          <li>Danach verbindet die App künftig von selbst, ohne Code.</li>
+          <li>Unter <b>Einstellungen → Zugang</b> einmal die <b>Passphrase</b> aus <code>include/credentials.h</code> (<code>BLE_PASSPHRASE</code>) eingeben.</li>
+          <li>Hier auf <b>„Verbinden“</b> tippen und das Gerät <b>Webasto-RX-…</b> oder <b>Webasto-TX-…</b> wählen. Es gibt keine Bluetooth-Kopplung und keinen Code-Dialog.</li>
+          <li>Danach verbindet die App künftig von selbst.</li>
         </ol>
-        <p>Klappt es nicht: in den Android-Bluetooth-Einstellungen das Gerät „Webasto-…“ <b>entfernen</b>, am Gerät im Menü <b>„Bindungen löschen“</b> wählen und die Schritte wiederholen. Ein falscher Code lässt das Gerät die Verbindung sofort trennen. Ein Gerät speichert höchstens 3 Kopplungen.</p>
+        <p>„Passphrase falsch“: unter Einstellungen → Zugang neu eingeben. War das Gerät früher mit Code gekoppelt, kann die alte Kopplung in den Android-Bluetooth-Einstellungen entfernt werden; sie wird nicht mehr gebraucht.</p>
       </details>
     </div>
 
@@ -236,6 +236,15 @@
       <div class="sub" id="devTech">Nicht verbunden</div>
       <p class="hint">„Verbinden“ zeigt beide Geräte: Webasto-RX-… sitzt im Fahrzeug, Webasto-TX-… ist die Fernbedienung, die über Funk mit dem Fahrzeug spricht. Danach verbindet sich die App von selbst mit dem zuletzt gewählten Gerät. Zum Wechseln auf „Trennen“ tippen und neu verbinden.</p>
     </div>
+    <div class="card" id="authCard">
+      <h2>Zugang</h2>
+      <p class="hint" id="authState">Keine Passphrase gespeichert.</p>
+      <label class="field" for="passphrase">Passphrase (BLE_PASSPHRASE, mindestens 12 Zeichen)
+        <input type="password" id="passphrase" autocomplete="current-password" minlength="12">
+      </label>
+      <div class="btns"><button type="button" id="authSave" class="primary">Speichern</button><button type="button" id="authForget">Vergessen</button></div>
+      <p class="hint">Gespeichert wird nur ein daraus abgeleiteter Schlüssel, nicht die Passphrase selbst. Sie gilt für Fahrzeug und Fernbedienung.</p>
+    </div>
     <div class="card" id="txCard">
       <h2>Sendeleistung (LoRa) dieses Geräts</h2>
       <p class="hint" id="txDevice">Verbundenes Gerät: –</p>
@@ -302,6 +311,7 @@
 <script src="util.js"></script>
 <script src="history.js"></script>
 <script src="charts.js"></script>
+<script src="blecrypto.js"></script>
 <script src="ble.js"></script>
 <script src="demo.js"></script>
 <script src="app.js"></script>

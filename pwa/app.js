@@ -311,6 +311,7 @@
     },
     onStatus: renderStatus,
     onHistory: receiveHistory,
+    onAuthFailed: function () { renderAuth(); showView('einstellungen'); $('passphrase').focus(); },
     onError: function (m) { setCmdLine(m, 'err'); toast(m, 'err'); if (/^Verbindung fehlgeschlagen/.test(m)) openPairHelp(); },
     onBusy: function (b) { busy = b; updateButtons(); },
     onResult: function (r, t) { setCmdLine(t, r.stage === 4 ? 'err' : ''); }
@@ -570,8 +571,29 @@
     window.addEventListener('pagehide', persist);
   }
 
+  function renderAuth() {
+    var have = window.Ble && window.Ble.hasKey && window.Ble.hasKey();
+    $('authState').textContent = have ? 'Passphrase gespeichert.' : 'Keine Passphrase gespeichert. Ohne sie lässt das Gerät keine Verbindung zu.';
+  }
+
+  function bindAuth() {
+    renderAuth();
+    $('authSave').addEventListener('click', async function () {
+      var v = $('passphrase').value;
+      try {
+        $('authSave').disabled = true;
+        await window.Ble.setPassphrase(v);
+        $('passphrase').value = ''; renderAuth(); toast('Passphrase gespeichert', 'ok');
+        if (!ble.isConnected()) autoConnect(true);
+      } catch (e) { toast(e.message, 'err'); }
+      finally { $('authSave').disabled = false; }
+    });
+    $('authForget').addEventListener('click', function () { window.Ble.forgetKey(); ble.disconnect(); renderAuth(); });
+  }
+
   function bind() {
     bindTx();
+    if (!demo) bindAuth(); else $('authCard').hidden = true;
     $('btnRetry').addEventListener('click', function () { retryable = false; autoConnect(true); });
 
     $('btnConnect').addEventListener('click', function () {

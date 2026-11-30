@@ -1,8 +1,8 @@
 #pragma once
 
-// Local secrets (not in git): WiFi, MQTT, OTA and the BLE passkey. Included for every role,
-// so the sender (no MQTT) also gets BLE_PASSKEY. MANDATORY: there are no defaults, the build
-// stops when the file or the BLE passkey is missing (in a git worktree: symlink the file from
+// Local secrets (not in git): WiFi, MQTT, OTA and the BLE passphrase. Included for every role,
+// so the sender (no MQTT) also gets BLE_PASSPHRASE. MANDATORY: there are no defaults, the build
+// stops when the file or the BLE passphrase is missing (in a git worktree: symlink the file from
 // the main checkout, see README).
 #if !__has_include("credentials.h")
 #error "include/credentials.h is missing. Copy 'credentials.h copy.template' to include/credentials.h and fill it in (in a git worktree: ln -s <main checkout>/include/credentials.h include/credentials.h)."
@@ -10,19 +10,14 @@
 #include "credentials.h"
 
 #if defined(ENABLE_BLE) && ENABLE_BLE
-#ifndef BLE_PASSKEY
-#error "include/credentials.h: BLE_PASSKEY is not defined. Add a line '#define BLE_PASSKEY <six digits>u' with your own code (000000..999999, not 123456)."
+#ifndef BLE_PASSPHRASE
+#error "include/credentials.h: BLE_PASSPHRASE is not defined. Add '#define BLE_PASSPHRASE \"...\"' with at least 12 characters (BLE_PASSKEY is no longer used, see docs/ble-app-auth.md)."
 #endif
-#if (BLE_PASSKEY) > 999999
-#error "include/credentials.h: BLE_PASSKEY must be a 6-digit number (0..999999)."
-#endif
-#if (BLE_PASSKEY) == 123456
-#error "include/credentials.h: BLE_PASSKEY 123456 is the old public default. Choose your own code."
-#endif
+static_assert(sizeof(BLE_PASSPHRASE) - 1 >= 12, "include/credentials.h: BLE_PASSPHRASE needs at least 12 characters.");
 #endif
 
 // -------------------------
-// Board pinout (TTGO LoRa32-OLED V1.0)
+// Board pinout (TTGO LoRa32 SX1276 OLED, https://makeradvisor.com/esp32-sx1276-lora-ssd1306-oled)
 // -------------------------
 // Sourced from ESPBoards TTGO LoRa32-OLED pinout table:
 // - OLED (V1.0 only): RST=GPIO16, SDA=GPIO4, SCL=GPIO15
@@ -62,12 +57,12 @@
 #define OLED_RST 16
 #endif
 
-// Status LED (onboard blue LED on TTGO LoRa32-OLED V1.0)
+// Status LED (onboard blue LED on the TTGO LoRa32 SX1276 OLED)
 #ifndef STATUS_LED_PIN
 #define STATUS_LED_PIN LED_BUILTIN
 #endif
 
-// Menu Button (GPIO0 on TTGO LoRa32-OLED V1.0)
+// Menu Button (GPIO0 on the TTGO LoRa32 SX1276 OLED)
 #ifndef MENU_BUTTON_PIN
 #define MENU_BUTTON_PIN GPIO_NUM_0
 #endif
