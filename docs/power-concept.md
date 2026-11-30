@@ -163,19 +163,34 @@ of `HeaterCan::begin()`.
 
 Until the wire is soldered GPIO33 drives nothing, so flashing earlier is harmless.
 
-**IDF build probe (Docker, 2026-11-30).** Not yet buildable; no image, so no size or heap
-figures. With espressif32 6.12.0 (Arduino 2.0.17 on IDF 4.4.7) as `framework = arduino, espidf`
-the application code compiles after these changes: own `src/CMakeLists.txt` (replaces
-`build_src_filter`), `sdkconfig.defaults` with `CONFIG_PM_ENABLE`, `CONFIG_FREERTOS_USE_TICKLESS_IDLE`,
-`CONFIG_BT_ENABLED`, `CONFIG_BT_NIMBLE_ENABLED`, and `CONFIG_ARDUINO_VARIANT="ttgo-lora32-v1"`
-(the IDF build ignores the board variant, so `LED_BUILTIN` was missing), plus `-Wno-error`
-for `-Werror=switch` in `mqtt_client.cpp`. Still failing: NimBLE-Arduino (`NimBLEClient.cpp`,
-macro `BLE_HS_HCI_ERR`) on `-Werror=int-in-bool-context`; `-Wno-error` does not lift an explicit
-`-Werror=<warning>`. Untested next step: `-Wno-int-in-bool-context`. The generated sdkconfig
-confirms `CONFIG_ESP32_RTC_CLK_SRC_INT_RC=y` and `CONFIG_BTDM_CTRL_LPCLK_SEL_MAIN_XTAL=y`, so
-automatic light sleep is only possible while BLE is off (`NimBLEDevice::deinit`). The latest
-platform (Arduino 3.x / IDF 5.5.5) does not build the project (`rt::Source::Serial0` conflict).
-A clean IDF build takes 7-9 min. Probe copy: `~/.cache/idfprobe/work`, logs `build4..10.log`.
+**IDF build (`pio run -e receiver_idf`, 2026-11-30).** Builds; not yet flashed or tested on a
+device. Receiver as Arduino 2.0.17 on IDF 4.4.7 (`framework = arduino, espidf`, platform pinned
+to espressif32 6.12.0 for all environments). Static RAM 16.5 % (54 028 B; Arduino build 18.5 %),
+flash 65.8 % (1 294 069 B of 1 966 080; Arduino build 67.9 %). A clean build takes 7-9 min.
+
+What it needs compared to `[env:receiver]`:
+
+| Item | Why |
+| --- | --- |
+| `sdkconfig.defaults` | `CONFIG_PM_ENABLE` + tickless idle; BT with NimBLE; `CONFIG_ARDUINO_VARIANT="ttgo-lora32-v1"` (IDF ignores the board variant, `LED_BUILTIN` was missing); WiFi IRAM optimisations off and FreeRTOS in flash (IRAM overflowed by 7 KB); CPU default 240 MHz |
+| `CMakeLists.txt`, `src/CMakeLists.txt` | IDF project files; the sources come from there, `build_src_filter` is ignored by IDF |
+| `min_spiffs.csv` in the repo root | the IDF build looks for the partition table in the project |
+| esp-nimble-cpp 2.6.0 instead of NimBLE-Arduino | NimBLE-Arduino brings its own NimBLE host, which clashes with the IDF one at link time; same C++ API, so `lib/ble_gatt` is unchanged |
+| `tools/nimble_cpp_filter.py` | drops `NimBLEStream.cpp` (needs the NimBLE port of IDF >= 5; unused here) |
+| `-D CONFIG_NIMBLE_CPP_IDF=1` | esp-nimble-cpp as a PIO library does not see its Kconfig default (2.3.4 failed without it) |
+| `-Wno-int-in-bool-context`, `-Wno-error=switch` | warnings that this build treats as errors |
+
+Generated and ignored by git: `sdkconfig.receiver_idf`, `managed_components/`, `dependencies.lock`.
+
+Facts from the generated sdkconfig: `CONFIG_ESP32_RTC_CLK_SRC_INT_RC=y` and
+`CONFIG_BTDM_CTRL_LPCLK_SEL_MAIN_XTAL=y`, so automatic light sleep is only possible while BLE is
+off (`NimBLEDevice::deinit`). The latest platform (Arduino 3.x / IDF 5.5.5) does not build the
+project (`rt::Source::Serial0` conflict).
+
+Next steps on the device: boot log, free heap after PEAP + MQTT (the own sdkconfig changes buffer
+sizes), BLE with esp-nimble-cpp (handshake, two phones), then `esp_pm_configure()` with
+`light_sleep_enable` and BLE off in the sleep state, and a current measurement against
+`[env:receiver]`.
 
 **Quick wins (implemented 2026-11-30, not measured).**
 
