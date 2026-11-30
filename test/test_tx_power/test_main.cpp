@@ -27,15 +27,11 @@ void test_range_and_clamp() {
 
 void test_next_menu_step() {
   TEST_ASSERT_EQUAL(5, wh::nextMenuDbm(2));
-  TEST_ASSERT_EQUAL(8, wh::nextMenuDbm(5));
-  TEST_ASSERT_EQUAL(10, wh::nextMenuDbm(8));
-  TEST_ASSERT_EQUAL(12, wh::nextMenuDbm(10));
-  TEST_ASSERT_EQUAL(14, wh::nextMenuDbm(12));
-  TEST_ASSERT_EQUAL(17, wh::nextMenuDbm(14));
-  TEST_ASSERT_EQUAL(20, wh::nextMenuDbm(17));
+  TEST_ASSERT_EQUAL(10, wh::nextMenuDbm(5));
+  TEST_ASSERT_EQUAL(20, wh::nextMenuDbm(10));
   TEST_ASSERT_EQUAL(2, wh::nextMenuDbm(20));  // wraps
   // from values between the steps
-  TEST_ASSERT_EQUAL(14, wh::nextMenuDbm(13));
+  TEST_ASSERT_EQUAL(20, wh::nextMenuDbm(13));
   TEST_ASSERT_EQUAL(5, wh::nextMenuDbm(3));
   TEST_ASSERT_EQUAL(20, wh::nextMenuDbm(18));
   TEST_ASSERT_EQUAL(2, wh::nextMenuDbm(25));
