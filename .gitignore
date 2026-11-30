@@ -9,7 +9,7 @@ include/credentials.h
 .vscode/c_cpp_properties.json
 
 # ESP-IDF build ([env:receiver_idf]): generated
-sdkconfig.receiver_idf
+sdkconfig.receiver_idf*
 sdkconfig.old
 managed_components/
 dependencies.lock
