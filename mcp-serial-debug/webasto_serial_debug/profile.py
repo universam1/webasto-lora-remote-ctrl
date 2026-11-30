@@ -13,7 +13,8 @@ INFO_UUID = "7e5a0002-4b1d-4c5e-9a3f-2f6d0c1b8a10"
 STATUS_UUID = "7e5a0003-4b1d-4c5e-9a3f-2f6d0c1b8a10"
 COMMAND_UUID = "7e5a0004-4b1d-4c5e-9a3f-2f6d0c1b8a10"
 RESULT_UUID = "7e5a0005-4b1d-4c5e-9a3f-2f6d0c1b8a10"
-HISTORY_UUID = "7e5a0006-4b1d-4c5e-9a3f-2f6d0c1b8a10"  # notify, receiver only (history chunks, not decoded here)
+HISTORY_UUID = "7e5a0006-4b1d-4c5e-9a3f-2f6d0c1b8a10"  # notify, receiver only (history chunks, see ble.summarize_history)
+AUTH_UUID = "7e5a0007-4b1d-4c5e-9a3f-2f6d0c1b8a10"  # write + notify, plain: handshake (docs/ble-app-auth.md)
 
 STATUS_VERSION = 1
 INFO_VERSION = 1

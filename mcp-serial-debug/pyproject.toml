@@ -8,6 +8,7 @@ dependencies = [
     "mcp>=1.2,<2",
     "pyserial>=3.5",
     "bleak>=1.0",
+    "cryptography>=41",
 ]
 
 [project.optional-dependencies]
