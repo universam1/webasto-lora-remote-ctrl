@@ -1,4 +1,5 @@
 #pragma once
+#include "../webasto_core/ui_text.h"
 
 #include <Arduino.h>
 #include <cstdint>
@@ -128,19 +129,19 @@ inline const char *menuItemToStr(MenuItem item)
   switch (item)
   {
   case MenuItem::Start:
-    return "Heizen";
+    return UI_TXT("Heizen", "Heat");
   case MenuItem::Stop:
-    return "Aus";
+    return UI_TXT("Aus", "Off");
   case MenuItem::ClimateOn:
-    return "Klima an";
+    return UI_TXT("Klima an", "Climate on");
   case MenuItem::QueryStatus:
-    return "Abfrage";
+    return UI_TXT("Abfrage", "Query");
   case MenuItem::BleClear:
-    return "Bindungen loeschen";
+    return UI_TXT("Bindungen loeschen", "Clear bonds");
   case MenuItem::RangeTest:
-    return "Ping-Pong";
+    return UI_TXT("Ping-Pong", "Ping-Pong");
   case MenuItem::TxPower:
-    return "TX-Leistung";
+    return UI_TXT("TX-Leistung", "TX power");
   default:
     return "-";
   }

@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  var P = window.Parser, U = window.Util, H = window.Hist, C = window.Charts;
+  var P = window.Parser, U = window.Util, H = window.Hist, C = window.Charts, I = window.I18n, _t = I.t;
   var $ = function (id) { return document.getElementById(id); };
   var reduce = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
   var MIN = 60000;
@@ -17,7 +17,7 @@
   var target = +store('target') || 20, duration = +store('duration') || 120;
 
   function haptic(p) { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) { /* unsupported */ } }
-  function nf(n) { return n.toLocaleString('de-DE'); }
+  function nf(n) { return n.toLocaleString(I.locale); }
   function clockFmt(t) { return U.clock(t, !settings.clock24); }
 
   // ---------- number tween ----------
@@ -96,7 +96,7 @@
     $('stateText').textContent = sum.title;
     var sub = [];
     if (sum.sub) sub.push(sum.sub);
-    if (sum.flags.length) sub.push('Daten ' + sum.flags.join(', '));
+    if (sum.flags.length) sub.push(_t('Daten {0}', sum.flags.join(', ')));
     $('stateSub').textContent = sub.join('. ');
 
     // Hero: interior against the target of a running climate session. Without a sensor value the
@@ -110,22 +110,22 @@
     setNum($('vOutside'), s.outside, fmtC);
     setNum($('vCoolant'), s.coolant, fmtC);
     var burning = s.phase === 2;
-    setNum($('vPower'), burning ? s.powerW / 1000 : 0, function (v) { return burning ? U.fmtNum(v, 1) + ' kW' : 'aus'; });
+    setNum($('vPower'), burning ? s.powerW / 1000 : 0, function (v) { return burning ? U.fmtNum(v, 1) + ' kW' : _t('aus'); });
     setNum($('vVoltage'), s.voltage, function (v) { return U.fmtNum(v, 1) + ' V'; });
     var rate = burning ? U.fmtNum(s.fuelRateLph, 2) + ' l/h' : '';
     if (settings.fuelUnit === 'lph') {
-      $('fuelLbl').textContent = 'Verbrauchsrate';
+      $('fuelLbl').textContent = _t('Verbrauchsrate');
       setNum($('vFuel'), burning ? s.fuelRateLph : null, function (v) { return U.fmtNum(v, 2) + ' l/h'; });
-      $('vFuelSub').textContent = s.fuelUsedMl ? 'letzter Lauf ' + nf(s.fuelUsedMl) + ' ml' : '';
+      $('vFuelSub').textContent = s.fuelUsedMl ? _t('letzter Lauf {0} ml', nf(s.fuelUsedMl)) : '';
     } else {
-      $('fuelLbl').textContent = burning ? 'Verbrauch, dieser Lauf' : 'Verbrauch, letzter Lauf';
+      $('fuelLbl').textContent = _t(burning ? 'Verbrauch, dieser Lauf' : 'Verbrauch, letzter Lauf');
       setNum($('vFuel'), s.fuelUsedMl ? s.fuelUsedMl : null, function (v) { return nf(Math.round(v)) + ' ml'; });
       $('vFuelSub').textContent = rate;
     }
     $('vOdo').textContent = s.odometer === null ? '–' : nf(s.odometer) + ' km';
-    $('vTransport').textContent = s.transportHealthy ? 'in Ordnung' : 'gestört';
-    $('vLastCmd').textContent = s.lastCmdId ? 'Nr. ' + s.lastCmdId + ', ' + P.resultText(s.lastCmdResult) : '–';
-    $('vIgnition').textContent = s.ignitionOn ? 'an' : 'aus';
+    $('vTransport').textContent = _t(s.transportHealthy ? 'in Ordnung' : 'gestört');
+    $('vLastCmd').textContent = s.lastCmdId ? _t('Nr. {0}, {1}', s.lastCmdId, P.resultText(s.lastCmdResult)) : '–';
+    $('vIgnition').textContent = _t(s.ignitionOn ? 'an' : 'aus');
     var veh = U.vehicleText(s);
     $('vEngine').textContent = veh.engine;
     $('vEngineCoolant').textContent = veh.engineCoolant;
@@ -143,7 +143,7 @@
     if (hasErr) {
       var info = U.errorInfo(s.errorCode);
       $('errTitle').textContent = info.title; $('errHelp').textContent = info.help;
-      var ex = []; if (s.errorStored) ex.push('Fehler ist gespeichert'); if (s.kl30Lost) ex.push('Klemme 30 verloren');
+      var ex = []; if (s.errorStored) ex.push(_t('Fehler ist gespeichert')); if (s.kl30Lost) ex.push(_t('Klemme 30 verloren'));
       $('errExtra').textContent = ex.join(', ');
     }
     eb.hidden = !hasErr;
@@ -151,22 +151,24 @@
     // Climate tab: same wording as the overview. The ring is the running session, the duration
     // card below sets the next one.
     var rem = s.climateActive && s.remainingMin > 0;
-    $('climState').textContent = s.climateActive ? sum.title : 'Keine Klima-Sitzung';
+    $('climState').textContent = s.climateActive ? sum.title : _t('Keine Klima-Sitzung');
     var cs = [];
-    if (sum.target !== null) cs.push('Ziel ' + sum.target + ' °C');
-    if (rem) cs.push('bis ' + U.clock(Date.now() + s.remainingMin * MIN, !settings.clock24));
-    $('climSub').textContent = s.climateActive ? cs.join(', ') : 'Wähle Ziel und Dauer und starte eine Sitzung.';
+    if (sum.target !== null) cs.push(_t('Ziel {0} °C', sum.target));
+    if (rem) cs.push(_t('bis {0}', U.clock(Date.now() + s.remainingMin * MIN, !settings.clock24)));
+    $('climSub').textContent = s.climateActive ? cs.join(', ') : _t('Wähle Ziel und Dauer und starte eine Sitzung.');
     var dur = s.durationMin || 0;
     $('ringFg').style.strokeDashoffset = rem && dur > 0 ? 100 - Math.max(0, Math.min(100, 100 * s.remainingMin / dur)) : 100;
     $('ringVal').textContent = rem ? U.hm(s.remainingMin) + ' h' : '–';
-    $('ringLbl').textContent = rem ? 'noch' : 'aus';
+    $('ringLbl').textContent = _t(rem ? 'noch' : 'aus');
     $('remainRing').setAttribute('role', 'img');
-    $('remainRing').setAttribute('aria-label', rem ? 'Klima-Sitzung noch ' + P.formatDuration(s.remainingMin) : 'Keine Klima-Sitzung');
+    $('remainRing').setAttribute('aria-label', rem ? _t('Klima-Sitzung noch {0}', P.formatDuration(s.remainingMin)) : _t('Keine Klima-Sitzung'));
 
     var la = $('linkAge');
     if (roleOfDevice === 1) {
       la.hidden = false;
-      la.textContent = 'Funkkontakt zum Fahrzeug ' + (s.linkAgeSaturated ? 'vor mehr als 4 min' : 'vor ' + s.linkAgeS + ' s') + ', Empfang ' + (s.rssi > -100 ? 'gut' : s.rssi > -115 ? 'schwach' : 'sehr schwach') + ' (' + String(s.rssi).replace('-', '−') + ' dBm, Rauschabstand ' + String(s.snr).replace('-', '−') + ' dB)';
+      var recv = _t(s.rssi > -100 ? 'gut' : s.rssi > -115 ? 'schwach' : 'sehr schwach'), rs = String(s.rssi).replace('-', '−'), sn = String(s.snr).replace('-', '−');
+      la.textContent = s.linkAgeSaturated ? _t('Funkkontakt zum Fahrzeug vor mehr als 4 min, Empfang {0} ({1} dBm, Rauschabstand {2} dB)', recv, rs, sn)
+        : _t('Funkkontakt zum Fahrzeug vor {3} s, Empfang {0} ({1} dBm, Rauschabstand {2} dB)', recv, rs, sn, s.linkAgeS);
     } else la.hidden = true;
     $('btnShare').hidden = !navigator.share;
 
@@ -184,7 +186,7 @@
     var last = hist.last(), now = Date.now(), age = last ? Math.ceil((now - last.t) / MIN) + 2 : 0;
     if (age >= 24 * 60) age = 0;  // 0 = everything the receiver has (24 h at most)
     ble.fetchHistory(age).then(function (r) {
-      if (!r.ok && !r.unsupported) toast('Verlauf vom Receiver konnte nicht geladen werden: ' + r.text, 'err');
+      if (!r.ok && !r.unsupported) toast(_t('Verlauf vom Receiver konnte nicht geladen werden: {0}', r.text), 'err');
     });
   }
   function receiveHistory(download) {
@@ -203,10 +205,10 @@
 
   function updateAge() {
     var age = lastStatusAt ? Date.now() - lastStatusAt : null;
-    $('ageText').textContent = lastStatusAt ? 'Aktualisiert ' + U.agoText(age) : 'Noch keine Daten';
+    $('ageText').textContent = lastStatusAt ? _t('Aktualisiert {0}', U.agoText(age)) : _t('Noch keine Daten');
     var stale = connected && lastStatusAt && U.isStale(age);
     $('staleBanner').hidden = !stale;
-    if (stale) $('staleText').textContent = 'Daten veraltet, letzte Aktualisierung ' + U.agoText(age) + '.';
+    if (stale) $('staleText').textContent = _t('Daten veraltet, letzte Aktualisierung {0}.', U.agoText(age));
   }
 
   var connKind = 'off', devLabel = '', searching = false, retryable = false;
@@ -223,7 +225,7 @@
     $('btnConnect').hidden = connKind === 'ok' || connKind === 'busy';
     $('btnDisconnect').hidden = !(connKind === 'ok' || connKind === 'busy');
     $('btnRetry').hidden = !(retryable && connKind === 'off');
-    $('btnDisconnect').textContent = searching ? 'Abbrechen' : 'Trennen';
+    $('btnDisconnect').textContent = _t(searching ? 'Abbrechen' : 'Trennen');
     var load = connKind === 'busy' && !lastStatus;
     $('stateTile').classList.toggle('loading', load); $('values').classList.toggle('loading', load); $('conn').classList.toggle('loading', load);
     updateButtons(); updateAge();
@@ -231,8 +233,8 @@
 
   function updateButtons() {
     var reason = '';
-    if (!connected) reason = 'Nicht verbunden.';
-    else if (busy) reason = 'Befehl läuft …';
+    if (!connected) reason = _t('Nicht verbunden.');
+    else if (busy) reason = _t('Befehl läuft …');
     ['btnClimOn', 'btnClimOff', 'btnHeat', 'btnStop', 'btnQuery'].forEach(function (id) { $(id).disabled = !!reason; });
     $('reason').textContent = reason;
     updateTx();
@@ -244,9 +246,9 @@
   function renderInfoLine() {
     if (!lastInfo) return;
     var d = lastStatus ? lastStatus.txDbm : null;
-    $('devInfo').textContent = U.roleLabel(lastInfo.role) + (lastInfo.role === 1 ? ', Status über Funk vom Fahrzeug' : '');
-    $('devTech').textContent = (devLabel || U.roleLabel(lastInfo.role)) + ': ' + U.roleLabel(lastInfo.role) + ', ' +
-      U.transportLabel(lastInfo.transport) + ', Firmware ' + (lastInfo.fw || '?') + (d ? ', Sendeleistung ' + P.txSettingText(d, lastStatus.txAuto) : '');
+    $('devInfo').textContent = U.roleLabel(lastInfo.role) + (lastInfo.role === 1 ? _t(', Status über Funk vom Fahrzeug') : '');
+    $('devTech').textContent = _t('{0}: {1}, {2}, Firmware {3}', devLabel || U.roleLabel(lastInfo.role), U.roleLabel(lastInfo.role),
+      U.transportLabel(lastInfo.transport), lastInfo.fw || '?') + (d ? _t(', Sendeleistung {0}', P.txSettingText(d, lastStatus.txAuto)) : '');
   }
   // Renders the control. The slider follows the device unless the user is dragging it or has a
   // pending value of their own. Event listeners are added once in bindTx(), never here.
@@ -265,28 +267,26 @@
       b.disabled = !c || c.disabled;
       b.setAttribute('aria-pressed', c && c.pressed ? 'true' : 'false');
     });
-    $('txDevice').textContent = 'Verbundenes Gerät: ' + (connected ? (devLabel || (lastInfo ? lastInfo.roleText : '?')) : '–');
-    $('txHint').textContent = (connected && st.current === null ? 'Anzeige erst ab neuer Firmware. ' : '') +
-      'Gilt nur für das verbundene Gerät, nichts geht über Funk. Auto beginnt mit 5 dBm und geht bei fehlender Antwort in 5-dB-Schritten bis 20 dBm; das Fahrzeug folgt der Fernbedienung. Nach einem Neustart gilt wieder Auto.';
+    $('txDevice').textContent = _t('Verbundenes Gerät: {0}', connected ? (devLabel || (lastInfo ? lastInfo.roleText : '?')) : '–');
+    $('txHint').textContent = (connected && st.current === null ? _t('Anzeige erst ab neuer Firmware. ') : '') +
+      _t('Gilt nur für das verbundene Gerät, nichts geht über Funk. Auto beginnt mit 5 dBm und geht bei fehlender Antwort in 5-dB-Schritten bis 20 dBm; das Fahrzeug folgt der Fernbedienung. Nach einem Neustart gilt wieder Auto.');
   }
   async function setTxPower(dbm) {
     if (dbm === 0) {  // Auto: no confirmation, the level is chosen by the device
       txPending = null; updateTx();
-      await run(P.OP.TX_POWER, { auto: true }, 'Sendeleistung Auto');
+      await run(P.OP.TX_POWER, { auto: true }, _t('Sendeleistung Auto'));
       return;
     }
     if (P.txNeedsConfirm(dbm)) {
       var ok = await confirmSheet({
-        title: 'Sendeleistung ' + dbm + ' dBm?',
-        text: dbm + ' dBm sind etwa ' + P.txMilliwattText(dbm) + ' mW und liegen über dem Standard von 10 dBm ' +
-          '(erlaubt sind 10 mW ERP im 433-MHz-Band, je nach Antennengewinn). Nur für den Antennentest verwenden. ' +
-          'Nach einem Neustart gilt wieder Standard.',
-        ok: dbm + ' dBm setzen'
+        title: _t('Sendeleistung {0} dBm?', dbm),
+        text: _t('{0} dBm sind etwa {1} mW und liegen über dem Standard von 10 dBm (erlaubt sind 10 mW ERP im 433-MHz-Band, je nach Antennengewinn). Nur für den Antennentest verwenden. Nach einem Neustart gilt wieder Standard.', dbm, P.txMilliwattText(dbm)),
+        ok: _t('{0} dBm setzen', dbm)
       });
       if (!ok) return;
     }
     txPending = dbm; updateTx();
-    await run(P.OP.TX_POWER, { dbm: dbm }, 'Sendeleistung ' + dbm + ' dBm');
+    await run(P.OP.TX_POWER, { dbm: dbm }, _t('Sendeleistung {0} dBm', dbm));
   }
   function bindTx() {
     var sl = $('txSlider');
@@ -312,7 +312,7 @@
     onStatus: renderStatus,
     onHistory: receiveHistory,
     onAuthFailed: function () { renderAuth(); showView('einstellungen'); $('passphrase').focus(); },
-    onError: function (m) { setCmdLine(m, 'err'); toast(m, 'err'); if (/^Verbindung fehlgeschlagen/.test(m)) openPairHelp(); },
+    onError: function (m) { setCmdLine(m, 'err'); toast(m, 'err'); if (m.indexOf(_t('Verbindung fehlgeschlagen')) === 0) openPairHelp(); },
     onBusy: function (b) { busy = b; updateButtons(); },
     onResult: function (r, t) { setCmdLine(t, r.stage === 4 ? 'err' : ''); }
   };
@@ -426,8 +426,8 @@
   // ---------- charts ----------
   var RANGES = [[30, '30 min'], [120, '2 h'], [720, '12 h'], [1440, '24 h']];
   var SERIES = [
-    { key: 'interior', name: 'Innen', color: 'var(--s1)' }, { key: 'outside', name: 'Außen', color: 'var(--s3)' },
-    { key: 'coolant', name: 'Kühlmittel', color: 'var(--s2)' }, { key: 'targetC', name: 'Ziel', color: 'var(--muted)', dash: true }
+    { key: 'interior', name: _t('Innen'), color: 'var(--s1)' }, { key: 'outside', name: _t('Außen'), color: 'var(--s3)' },
+    { key: 'coolant', name: _t('Kühlmittel'), color: 'var(--s2)' }, { key: 'targetC', name: _t('Ziel'), color: 'var(--muted)', dash: true }
   ];
 
   function pts(samples, key, scale) { return samples.map(function (s) { return { t: s.t, v: s[key] === null ? null : s[key] * (scale || 1), g: s.g, p: s.p }; }); }
@@ -452,38 +452,38 @@
     if (tab !== 'verlauf') return;
     Array.prototype.forEach.call($('rangeChips').children, function (b) { b.setAttribute('aria-pressed', +b.dataset.min === rangeMin); });
     var now = Date.now(), t0 = now - rangeMin * MIN, samples = hist.since(t0), w = Math.max(240, $('chTemp').clientWidth || 320);
-    var common = { t0: t0, t1: now, fmtX: clockFmt, animate: animate, emptyText: 'Noch keine Daten in diesem Zeitraum' };
+    var common = { t0: t0, t1: now, fmtX: clockFmt, animate: animate, emptyText: _t('Noch keine Daten in diesem Zeitraum'), runName: _t('Lauf') };
     function opt(o) { for (var k in common) o[k] = common[k]; return o; }
     // keep an open tooltip while the user reads values
     function redraw(id, fn) { var h = $(id); if (!animate && h.querySelector('.tip:not([hidden])')) return; fn(h); }
 
     redraw('chTemp', function (h) {
       C.line(h, opt({
-        height: 210, label: 'Temperaturverlauf', fmtY: String, fmtV: fmtC,
+        height: 210, label: _t('Temperaturverlauf'), fmtY: String, fmtV: fmtC,
         series: SERIES.map(function (s) { return { key: s.key, name: s.name, color: s.color, dash: s.dash, hidden: !!hidden[s.key], data: thin(pts(samples, s.key), t0, now, w / 2) }; })
       }));
     });
     redraw('chPower', function (h) {
       C.line(h, opt({
-        height: 170, label: 'Heizleistung in kW', yMin: 0, yMax: 5, fmtY: function (v) { return U.fmtNum(v, v % 1 ? 1 : 0); },
+        height: 170, label: _t('Heizleistung in kW'), yMin: 0, yMax: 5, fmtY: function (v) { return U.fmtNum(v, v % 1 ? 1 : 0); },
         fmtV: function (v) { return U.fmtNum(v, 2) + ' kW'; }, bands: H.bands(samples),
-        series: [{ key: 'powerW', name: 'Leistung', color: 'var(--s2)', area: true, data: thin(pts(samples, 'powerW', 0.001), t0, now, w / 2) }]
+        series: [{ key: 'powerW', name: _t('Leistung'), color: 'var(--s2)', area: true, data: thin(pts(samples, 'powerW', 0.001), t0, now, w / 2) }]
       }));
     });
     redraw('chVolt', function (h) {
       C.line(h, opt({
-        height: 170, label: 'Bordspannung in Volt', yMin: 11.5, yMax: 13, fmtY: function (v) { return U.fmtNum(v, 1); },
+        height: 170, label: _t('Bordspannung in Volt'), yMin: 11.5, yMax: 13, fmtY: function (v) { return U.fmtNum(v, 1); },
         fmtV: function (v) { return U.fmtNum(v, 2) + ' V'; },
-        series: [{ key: 'voltage', name: 'Spannung', color: 'var(--s1)', data: thin(pts(samples, 'voltage'), t0, now, w / 2) }]
+        series: [{ key: 'voltage', name: _t('Spannung'), color: 'var(--s1)', data: thin(pts(samples, 'voltage'), t0, now, w / 2) }]
       }));
     });
     var fr = H.fuelRuns(samples);
-    $('fuelTotal').textContent = 'Gesamt ' + nf(Math.round(fr.total)) + ' ml';
+    $('fuelTotal').textContent = _t('Gesamt {0} ml', nf(Math.round(fr.total)));
     redraw('chFuel', function (h) {
-      C.bars(h, opt({ height: 160, label: 'Verbrauch je Heizlauf in ml', runs: fr.runs, color: 'var(--s2)', fmtY: String, fmtV: function (v) { return nf(Math.round(v)) + ' ml'; } }));
+      C.bars(h, opt({ height: 160, label: _t('Verbrauch je Heizlauf in ml'), runs: fr.runs, color: 'var(--s2)', fmtY: String, fmtV: function (v) { return nf(Math.round(v)) + ' ml'; } }));
     });
     var first = hist.samples()[0];
-    $('histInfo').textContent = hist.size() ? nf(hist.size()) + ' Messpunkte seit ' + clockFmt(first.t) + (hist.remoteCount() ? ', davon ' + nf(hist.remoteCount()) + ' Messpunkte vom Receiver (letzte 24 h)' : '') + (db && storageOk === false ? ' (nur im Arbeitsspeicher)' : '') : 'Noch kein Verlauf aufgezeichnet.';
+    $('histInfo').textContent = hist.size() ? _t('{0} Messpunkte seit {1}', nf(hist.size()), clockFmt(first.t)) + (hist.remoteCount() ? _t(', davon {0} Messpunkte vom Receiver (letzte 24 h)', nf(hist.remoteCount())) : '') + (db && storageOk === false ? _t(' (nur im Arbeitsspeicher)') : '') : _t('Noch kein Verlauf aufgezeichnet.');
     $('btnCsv').disabled = !hist.size();
   }
 
@@ -503,20 +503,20 @@
     db.save(hist.rows()).then(function (ok) { storageOk = ok; });
   }
   function downloadCsv() {
-    var csv = '﻿' + hist.toCsv({ phaseText: P.PHASE_TEXT });
+    var csv = '﻿' + hist.toCsv({ phaseText: P.PHASE_TEXT, decimal: I.dec, header: I.csvHeader(null) });
     try {
       var url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })), a = document.createElement('a');
       a.href = url; a.download = 'standheizung-verlauf.csv'; document.body.appendChild(a); a.click(); document.body.removeChild(a);
       setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
-      toast('CSV exportiert', 'ok');
-    } catch (e) { toast('Export fehlgeschlagen', 'err'); }
+      toast(_t('CSV exportiert'), 'ok');
+    } catch (e) { toast(_t('Export fehlgeschlagen'), 'err'); }
   }
   async function clearHistory() {
-    var ok = await confirmSheet({ title: 'Verlauf löschen?', text: 'Alle aufgezeichneten Messwerte werden entfernt. Das kann nicht rückgängig gemacht werden.', ok: 'Löschen' });
+    var ok = await confirmSheet({ title: _t('Verlauf löschen?'), text: _t('Alle aufgezeichneten Messwerte werden entfernt. Das kann nicht rückgängig gemacht werden.'), ok: _t('Löschen') });
     if (!ok) return;
     hist.clear(); dirty = false;
     if (db) await db.clear();
-    renderCharts(true); updateSparks(); toast('Verlauf gelöscht', 'ok');
+    renderCharts(true); updateSparks(); toast(_t('Verlauf gelöscht'), 'ok');
   }
 
   // ---------- settings ----------
@@ -547,8 +547,8 @@
     $('fuelUnit').addEventListener('change', function () { settings.fuelUnit = this.value; store('fuelUnit', this.value); if (lastStatus) { var s = lastStatus; $('vFuel')._v = null; renderStatus(s); } });
     $('clock24').addEventListener('change', function () { settings.clock24 = this.checked; store('clock24', this.checked ? '1' : '0'); renderCharts(true); });
     $('wake').addEventListener('change', function () { settings.wake = this.checked; store('wake', this.checked ? '1' : '0'); applyWake(); });
-    if (!navigator.wakeLock) { $('wake').disabled = true; $('wakeHint').textContent = 'Wird von diesem Browser nicht unterstützt.'; }
-    else $('wakeHint').textContent = 'Hält den Bildschirm an, solange die App sichtbar ist.';
+    if (!navigator.wakeLock) { $('wake').disabled = true; $('wakeHint').textContent = _t('Wird von diesem Browser nicht unterstützt.'); }
+    else $('wakeHint').textContent = _t('Hält den Bildschirm an, solange die App sichtbar ist.');
     $('demoToggle').addEventListener('change', function () {
       store('demo', this.checked ? '1' : '0');
       location.replace(location.pathname + (this.checked ? '?demo=1' : '') + location.hash);
@@ -557,12 +557,12 @@
     window.addEventListener('beforeinstallprompt', function (e) {
       e.preventDefault(); installEvt = e; $('btnInstall').hidden = false; $('installHint').hidden = true;
     });
-    window.addEventListener('appinstalled', function () { installEvt = null; $('btnInstall').hidden = true; toast('App installiert', 'ok'); });
+    window.addEventListener('appinstalled', function () { installEvt = null; $('btnInstall').hidden = true; toast(_t('App installiert'), 'ok'); });
     $('btnInstall').addEventListener('click', function () {
       if (!installEvt) return;
       installEvt.prompt(); installEvt.userChoice.then(function () { installEvt = null; $('btnInstall').hidden = true; });
     });
-    if (window.matchMedia && matchMedia('(display-mode: standalone)').matches) $('installHint').textContent = 'Die App ist installiert.';
+    if (window.matchMedia && matchMedia('(display-mode: standalone)').matches) $('installHint').textContent = _t('Die App ist installiert.');
     document.addEventListener('visibilitychange', function () {
       applyWake();
       if (document.visibilityState === 'hidden') persist();
@@ -573,7 +573,7 @@
 
   function renderAuth() {
     var have = window.Ble && window.Ble.hasKey && window.Ble.hasKey();
-    $('authState').textContent = have ? 'Passphrase gespeichert.' : 'Keine Passphrase gespeichert. Ohne sie lässt das Gerät keine Verbindung zu.';
+    $('authState').textContent = have ? _t('Passphrase gespeichert.') : _t('Keine Passphrase gespeichert. Ohne sie lässt das Gerät keine Verbindung zu.');
   }
 
   function bindAuth() {
@@ -583,7 +583,7 @@
       try {
         $('authSave').disabled = true;
         await window.Ble.setPassphrase(v);
-        $('passphrase').value = ''; renderAuth(); toast('Passphrase gespeichert', 'ok');
+        $('passphrase').value = ''; renderAuth(); toast(_t('Passphrase gespeichert'), 'ok');
         if (!ble.isConnected()) autoConnect(true);
       } catch (e) { toast(e.message, 'err'); }
       finally { $('authSave').disabled = false; }
@@ -597,21 +597,21 @@
     $('btnRetry').addEventListener('click', function () { retryable = false; autoConnect(true); });
 
     $('btnConnect').addEventListener('click', function () {
-      ble.connect().catch(function (e) { var m = 'Verbindung fehlgeschlagen: ' + (e && e.name ? e.name + ' – ' : '') + (e && e.message ? e.message : e); setCmdLine(m, 'err'); toast(m, 'err'); setConn('Getrennt', 'off'); openPairHelp(); });
+      ble.connect().catch(function (e) { var m = _t('Verbindung fehlgeschlagen: {0}', (e && e.name ? e.name + ' – ' : '') + (e && e.message ? e.message : e)); setCmdLine(m, 'err'); toast(m, 'err'); setConn(_t('Getrennt'), 'off'); openPairHelp(); });
     });
     $('btnDisconnect').addEventListener('click', function () { ble.disconnect(); });
-    $('btnHeat').addEventListener('click', function () { run(P.OP.HEAT, null, 'Heizen'); });
+    $('btnHeat').addEventListener('click', function () { run(P.OP.HEAT, null, _t('Heizen')); });
     $('btnStop').addEventListener('click', async function () {
       var running = lastStatus && (lastStatus.phase === 2 || lastStatus.phase === 3 || lastStatus.phase === 4);
-      if (running && !(await confirmSheet({ title: 'Heizung ausschalten?', text: 'Das Heizgerät läuft gerade (' + P.PHASE_TEXT[lastStatus.phase] + '). Es wird abgeschaltet und läuft kurz nach.', ok: 'Ausschalten' }))) return;
-      run(P.OP.STOP, null, 'Aus');
+      if (running && !(await confirmSheet({ title: _t('Heizung ausschalten?'), text: _t('Das Heizgerät läuft gerade ({0}). Es wird abgeschaltet und läuft kurz nach.', P.PHASE_TEXT[lastStatus.phase]), ok: _t('Ausschalten') }))) return;
+      run(P.OP.STOP, null, _t('Aus'));
     });
-    $('btnQuery').addEventListener('click', function () { run(P.OP.QUERY, null, 'Abfragen'); });
-    $('btnClimOff').addEventListener('click', function () { run(P.OP.CLIMATE_OFF, null, 'Klima aus'); });
-    $('btnClimOn').addEventListener('click', function () { run(P.OP.CLIMATE_SET, { targetC: target, durationMin: duration }, 'Klima starten'); });
+    $('btnQuery').addEventListener('click', function () { run(P.OP.QUERY, null, _t('Abfragen')); });
+    $('btnClimOff').addEventListener('click', function () { run(P.OP.CLIMATE_OFF, null, _t('Klima aus')); });
+    $('btnClimOn').addEventListener('click', function () { run(P.OP.CLIMATE_SET, { targetC: target, durationMin: duration }, _t('Klima starten')); });
     $('btnShare').addEventListener('click', function () {
       if (!lastStatus || !navigator.share) return;
-      navigator.share({ title: 'Standheizung', text: U.shareText(lastStatus, { phaseText: P.PHASE_TEXT, hour12: !settings.clock24, now: lastStatusAt }) }).catch(function () { /* cancelled */ });
+      navigator.share({ title: _t('Standheizung'), text: U.shareText(lastStatus, { phaseText: P.PHASE_TEXT, hour12: !settings.clock24, now: lastStatusAt }) }).catch(function () { /* cancelled */ });
     });
     $('btnCsv').addEventListener('click', downloadCsv);
     $('btnClearHist').addEventListener('click', clearHistory);
@@ -620,24 +620,24 @@
 
   // Reconnect without the chooser (only once the device was paired through the chooser).
   function openPairHelp() { var d = $('pairHelp'); if (d) d.open = true; }
-  var AUTO_TEXT = { unsupported: 'Automatisches Verbinden wird hier nicht unterstützt. Bitte „Verbinden“ wählen.', none: 'Noch kein Gerät gekoppelt. Bitte einmal „Verbinden“ wählen.' };
+  var AUTO_TEXT = { unsupported: _t('Automatisches Verbinden wird hier nicht unterstützt. Bitte „Verbinden“ wählen.'), none: _t('Noch kein Gerät gekoppelt. Bitte einmal „Verbinden“ wählen.') };
   function autoConnect(manual) {
     if (demo || !ble.autoConnect) return;
     var p = manual ? ble.resume() : ble.autoConnect();
     p.then(function (r) {
-      if (AUTO_TEXT[r] && !connected) { $('devInfo').textContent = AUTO_TEXT[r]; setConn('Getrennt', 'off'); }
-    }).catch(function (e) { setConn('Getrennt', 'off'); setCmdLine('Verbindung fehlgeschlagen: ' + (e && e.message ? e.message : e), 'err'); });
+      if (AUTO_TEXT[r] && !connected) { $('devInfo').textContent = AUTO_TEXT[r]; setConn(_t('Getrennt'), 'off'); }
+    }).catch(function (e) { setConn(_t('Getrennt'), 'off'); setCmdLine(_t('Verbindung fehlgeschlagen: {0}', e && e.message ? e.message : e), 'err'); });
   }
 
   function init() {
-    applyTheme(); buildClimate(); buildChartUi(); bind(); bindSettings();
+    I.apply(document); applyTheme(); buildClimate(); buildChartUi(); bind(); bindSettings();
     if (!demo && !window.Ble.supported()) { $('unsupported').hidden = false; $('btnConnect').disabled = true; }
     ble = demo ? window.Demo.create(callbacks) : window.Ble.create(callbacks);
     showView(location.hash.slice(1), true);
-    setConn('Getrennt', 'off');
+    setConn(_t('Getrennt'), 'off');
     if (demo) {
       hist.addMany(ble.backfill()); hist.compact(Date.now());
-      $('devName').textContent = 'Demo-Modus'; ble.connect(); renderCharts(true); updateSparks();
+      $('devName').textContent = _t('Demo-Modus'); ble.connect(); renderCharts(true); updateSparks();
     } else {
       db.load().then(function (rows) { storageOk = rows !== null; if (rows) hist.load(rows); renderCharts(true); updateSparks(); });
       autoConnect(false);

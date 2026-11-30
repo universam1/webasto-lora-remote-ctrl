@@ -252,7 +252,7 @@
     interact(host, f.svg, plot, function (px) {
       var best = null;
       geo.forEach(function (g) { if (best === null || Math.abs(g.x - px) < Math.abs(best.x - px)) best = g; });
-      return best ? { x: best.x, title: o.fmtX(best.r.t0), rows: [{ name: 'Lauf', text: o.fmtV(best.r.ml), color: o.color }] } : null;
+      return best ? { x: best.x, title: o.fmtX(best.r.t0), rows: [{ name: o.runName || 'Lauf', text: o.fmtV(best.r.ml), color: o.color }] } : null;
     });
   }
 

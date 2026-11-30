@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+
+#include "ui_text.h"
 #include <string.h>
 
 #include "heater_types.h"
@@ -136,10 +138,10 @@ inline void setStr(char* dst, size_t n, const char* src) {
   dst[i] = 0;
 }
 
-// Tenths -> "-12,5" (decimal comma).
+// Tenths -> "-12,5" (decimal comma; "-12.5" with UI_LANG_EN).
 inline void fmtTenths(char* dst, size_t n, int tenths) {
   unsigned a = (unsigned)(tenths < 0 ? -tenths : tenths);
-  snprintf(dst, n, "%s%u,%u", tenths < 0 ? "-" : "", a / 10u, a % 10u);
+  snprintf(dst, n, "%s%u" UI_DEC_FMT "%u", tenths < 0 ? "-" : "", a / 10u, a % 10u);
 }
 
 // Integer degrees from 0.1 degC, rounded half away from zero.
@@ -147,19 +149,19 @@ inline int roundDeg(int dC) { return dC >= 0 ? (dC + 5) / 10 : -((-dC + 5) / 10)
 
 inline const char* errorText(uint8_t code) {
   switch (code) {
-    case 1: return "Batt leer";
-    case 2: return "Tank leer";
-    case 3: return "Heizg. defekt";
-    case 4: return "Crash";
-    case 5: return "Stoerung";
-    case 6: return "Ueberhitzung";
-    default: return "Stoerung";
+    case 1: return UI_TXT("Batt leer", "Battery low");
+    case 2: return UI_TXT("Tank leer", "Tank empty");
+    case 3: return UI_TXT("Heizg. defekt", "Heater fault");
+    case 4: return UI_TXT("Crash", "Crash");
+    case 5: return UI_TXT("Stoerung", "Fault");
+    case 6: return UI_TXT("Ueberhitzung", "Overheat");
+    default: return UI_TXT("Stoerung", "Fault");
   }
 }
 
 inline void fmtRate(char* dst, size_t n, uint16_t mlph) {
   unsigned h = ((unsigned)mlph + 5u) / 10u;  // hundredths of l/h
-  snprintf(dst, n, "%u,%02u l/h", h / 100u, h % 100u);
+  snprintf(dst, n, "%u" UI_DEC_FMT "%02u l/h", h / 100u, h % 100u);
 }
 
 }  // namespace oled_detail
@@ -173,10 +175,10 @@ inline PageText formatPage(OledPage page, const OledPageInput& in) {
   size_t len = 0;
   switch (page) {
     case OledPage::Power:
-      setStr(t.title, sizeof(t.title), "LEISTUNG");
+      setStr(t.title, sizeof(t.title), UI_TXT("LEISTUNG", "POWER"));
       if (in.powerW >= 1000) {
         unsigned tenths = ((unsigned)in.powerW + 50u) / 100u;
-        snprintf(t.value, sizeof(t.value), "%u,%u", tenths / 10u, tenths % 10u);
+        snprintf(t.value, sizeof(t.value), "%u" UI_DEC_FMT "%u", tenths / 10u, tenths % 10u);
         setStr(t.unit, sizeof(t.unit), "kW");
       } else {
         snprintf(t.value, sizeof(t.value), "%u", (unsigned)in.powerW);
@@ -185,13 +187,13 @@ inline PageText formatPage(OledPage page, const OledPageInput& in) {
       fmtRate(t.sub, sizeof(t.sub), in.fuelRate_mlph);
       break;
     case OledPage::Fuel:
-      setStr(t.title, sizeof(t.title), "VERBRAUCH");
+      setStr(t.title, sizeof(t.title), UI_TXT("VERBRAUCH", "FUEL"));
       snprintf(t.value, sizeof(t.value), "%u", (unsigned)in.fuelUsedMl);
       setStr(t.unit, sizeof(t.unit), "ml");
       fmtRate(t.sub, sizeof(t.sub), in.fuelRate_mlph);
       break;
     case OledPage::Temps:
-      setStr(t.title, sizeof(t.title), "KUEHLMITTEL");
+      setStr(t.title, sizeof(t.title), UI_TXT("KUEHLMITTEL", "COOLANT"));
       if (in.coolant_dC != kUnknownDC) {
         snprintf(t.value, sizeof(t.value), "%d", roundDeg(in.coolant_dC));
       } else {
@@ -200,37 +202,37 @@ inline PageText formatPage(OledPage page, const OledPageInput& in) {
       setStr(t.unit, sizeof(t.unit), "C");
       if (in.interiorValid) {
         fmtTenths(tmp, sizeof(tmp), in.interior_dC);
-        snprintf(t.sub, sizeof(t.sub), "Innen %s", tmp);
+        snprintf(t.sub, sizeof(t.sub), UI_TXT("Innen %s", "In %s"), tmp);
         len = strlen(t.sub);
       }
       if (in.outsideValid) {
         fmtTenths(tmp, sizeof(tmp), in.outside_dC);
-        snprintf(t.sub + len, sizeof(t.sub) - len, "%sAussen %s", len ? "  " : "", tmp);
+        snprintf(t.sub + len, sizeof(t.sub) - len, UI_TXT("%sAussen %s", "%sOut %s"), len ? "  " : "", tmp);
       }
       break;
     case OledPage::Voltage: {
-      setStr(t.title, sizeof(t.title), "SPANNUNG");
+      setStr(t.title, sizeof(t.title), UI_TXT("SPANNUNG", "VOLTAGE"));
       unsigned tenths = ((unsigned)in.voltage_mV + 50u) / 100u;
-      snprintf(t.value, sizeof(t.value), "%u,%u", tenths / 10u, tenths % 10u);
+      snprintf(t.value, sizeof(t.value), "%u" UI_DEC_FMT "%u", tenths / 10u, tenths % 10u);
       setStr(t.unit, sizeof(t.unit), "V");
       break;
     }
     case OledPage::Climate:
-      setStr(t.title, sizeof(t.title), "KLIMA");
+      setStr(t.title, sizeof(t.title), UI_TXT("KLIMA", "CLIMATE"));
       snprintf(t.value, sizeof(t.value), "%u", (unsigned)in.climateTargetC);
       setStr(t.unit, sizeof(t.unit), "C");
       if (in.interiorValid) {
         fmtTenths(tmp, sizeof(tmp), in.interior_dC);
-        snprintf(t.sub, sizeof(t.sub), "Innen %s", tmp);
+        snprintf(t.sub, sizeof(t.sub), UI_TXT("Innen %s", "In %s"), tmp);
         len = strlen(t.sub);
       }
       if (in.climateRemainingMin > 0) {
         unsigned m = in.climateRemainingMin;
-        snprintf(t.sub + len, sizeof(t.sub) - len, "%sRest %uh%02u", len ? "  " : "", m / 60u, m % 60u);
+        snprintf(t.sub + len, sizeof(t.sub) - len, UI_TXT("%sRest %uh%02u", "%sLeft %uh%02u"), len ? "  " : "", m / 60u, m % 60u);
       }
       break;
     case OledPage::Error:
-      setStr(t.title, sizeof(t.title), "FEHLER");
+      setStr(t.title, sizeof(t.title), UI_TXT("FEHLER", "ERROR"));
       setStr(t.value, sizeof(t.value), errorText(in.errorCode));
       t.alert = true;
       break;
