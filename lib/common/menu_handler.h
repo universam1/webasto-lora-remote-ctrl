@@ -13,10 +13,9 @@ enum class MenuState
 
 enum class MenuItem
 {
+  Stop,         // Aus: first item, stops everything (heater, climate session; sender: range test too)
   Start,        // Heizen
-  Stop,         // Aus
   ClimateOn,    // Klima an (stored target and duration)
-  ClimateOff,   // Klima aus
   QueryStatus,  // Abfrage
   BleClear,     // Bindungen loeschen (only while the BLE stack runs; pairing needs only the passkey)
   RangeTest,    // Ping-Pong LoRa range test (sender only)
@@ -24,11 +23,10 @@ enum class MenuItem
   Count         // Number of menu items (sentinel)
 };
 
-// Item masks (bit i = MenuItem i). Order and numeric values of the existing items are unchanged.
+// Item masks (bit i = MenuItem i). The menu shows the visible items in enum order.
 constexpr uint16_t kMenuCommonMask = (1u << static_cast<uint8_t>(MenuItem::Start)) |
                                      (1u << static_cast<uint8_t>(MenuItem::Stop)) |
                                      (1u << static_cast<uint8_t>(MenuItem::ClimateOn)) |
-                                     (1u << static_cast<uint8_t>(MenuItem::ClimateOff)) |
                                      (1u << static_cast<uint8_t>(MenuItem::QueryStatus));
 constexpr uint16_t kMenuBleMask = 1u << static_cast<uint8_t>(MenuItem::BleClear);
 constexpr uint16_t kMenuRangeMask = 1u << static_cast<uint8_t>(MenuItem::RangeTest);
@@ -105,7 +103,7 @@ class MenuHandler
  private:
   uint8_t buttonPin = GPIO_NUM_0;
   MenuState currentState = MenuState::Hidden;
-  MenuItem selectedItem = MenuItem::Start;
+  MenuItem selectedItem = MenuItem::Stop;
   uint32_t lastButtonMs = 0;
   uint32_t buttonPressStartMs = 0;
   bool buttonWasPressed = false;
@@ -135,8 +133,6 @@ inline const char *menuItemToStr(MenuItem item)
     return "Aus";
   case MenuItem::ClimateOn:
     return "Klima an";
-  case MenuItem::ClimateOff:
-    return "Klima aus";
   case MenuItem::QueryStatus:
     return "Abfrage";
   case MenuItem::BleClear:

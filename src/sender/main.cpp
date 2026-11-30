@@ -353,7 +353,6 @@ static const char *menuLabel(MenuItem item)
   case MenuItem::Start: return "Heizen";
   case MenuItem::Stop: return "Aus";
   case MenuItem::ClimateOn: return "Klima an";
-  case MenuItem::ClimateOff: return "Klima aus";
   case MenuItem::QueryStatus: return "Abfrage";
   case MenuItem::BleClear: return "Bindungen loesch.";
   case MenuItem::RangeTest: return "Ping-Pong";
@@ -752,9 +751,8 @@ static bool submit(proto::CommandKind kind, uint8_t targetC, uint16_t minutes)
   return true;
 }
 
-// Menu mapping (menu_handler.h is owned by another package, its enum is unchanged):
-//   Start->Heizen, Stop->Aus, Run10min->Klima an, Run20min->Klima aus, QueryStatus->Abfrage,
-//   Run30min/Run90min unused (no action).
+// Menu: Aus (Stop) is first and covers heater, climate session and range test; there is no separate
+// "Klima aus" item.
 static uint32_t gMenuFlashStartMs = 0;
 static bool gMenuFlashActive = false;
 
@@ -771,9 +769,13 @@ static void handleMenuSelection(MenuItem item)
   switch (item)
   {
   case MenuItem::Start: submit(proto::CommandKind::Start, 0, gLastMinutes); break;
-  case MenuItem::Stop: submit(proto::CommandKind::Stop, 0, 0); break;
+  case MenuItem::Stop:
+    // "Aus" stops everything: a running range test, and the Stop command ends the heater and the
+    // climate session on the receiver (an accepted Stop ends the session there).
+    if (gRange.active()) rangeStop("stopped by menu (Aus)");
+    submit(proto::CommandKind::Stop, 0, 0);
+    break;
   case MenuItem::ClimateOn: submit(proto::CommandKind::ClimateSet, gClimateTargetC, gClimateMinutes); break;
-  case MenuItem::ClimateOff: submit(proto::CommandKind::ClimateOff, 0, 0); break;
   case MenuItem::QueryStatus: submit(proto::CommandKind::QueryStatus, 0, 0); break;
   case MenuItem::TxPower:
     requestTxDbm(wh::nextMenuSetting(gTxPending >= 0 ? gTxPending : (gTxAuto ? 0 : gTxDbm)), -1);
