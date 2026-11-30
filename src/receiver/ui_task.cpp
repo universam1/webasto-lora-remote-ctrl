@@ -79,7 +79,6 @@ void handleMenu(MenuItem item) {
     case MenuItem::Stop: pushMenuCommand(rt::CmdType::Stop); break;  // an accepted Stop also ends the climate session
     case MenuItem::ClimateOn: pushMenuCommand(rt::CmdType::ClimateSet); break;  // stored target and duration
     case MenuItem::QueryStatus: pushMenuCommand(rt::CmdType::Query); break;
-    case MenuItem::BleClear: ctx().bleClearRequest.store(true); break;
     case MenuItem::TxPower: {
       const int next = wh::nextMenuSetting(ctx().txAuto.load() ? 0 : ctx().txDbm.load());  // 0 = Auto
       rt::Command c{};
@@ -242,8 +241,6 @@ void uiTaskFn(void*) {
 
   for (;;) {
     const uint32_t now = millis();
-    // BLE items only while the BLE stack runs (the build flag alone is not enough: begin may fail).
-    g_menu.setVisibleMask(kMenuCommonMask | kMenuTxPowerMask | (c.bleOk.load() ? kMenuBleMask : 0));
     pollSerial();
     g_menu.update();
     MenuItem activated;
@@ -305,7 +302,7 @@ void startUiTask() {
   g_ui.render();
   g_pages.begin(g_ui.display());
   g_menu.begin(MENU_BUTTON_PIN);
-  g_menu.setVisibleMask(kMenuCommonMask | kMenuTxPowerMask);  // BLE items: see uiTaskFn; no range test on the receiver
+  g_menu.setVisibleMask(kMenuCommonMask | kMenuTxPowerMask);  // no range test on the receiver
   rt::TaskSpec spec = {"uiTask", uiTaskFn, rt::kStackUi, 1, 1, nullptr};
   rt::startTask(spec);
 }

@@ -41,7 +41,6 @@ void bleTaskFn(void*) {
   rt::LoopTimer timer(kPeriodMs);
   for (;;) {
     const uint32_t now = millis();
-    if (c.clearRequest.exchange(false)) g_ble.clearBonds();
     g_ble.service(now);
     rt::CmdEvent ev;
     while (c.events.pop(ev)) g_ble.notifyResult(ev);

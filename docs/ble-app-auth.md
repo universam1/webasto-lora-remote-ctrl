@@ -4,8 +4,8 @@ Status 2026-11-30: implemented, builds and host tests pass; not yet tested on a 
 
 ## Why
 
-Bonding with a 6-digit passkey needs a pairing dialog per phone, a bond slot per phone (max 3)
-and re-pairing after `clearBonds()`. Decision 2026-11-30: no BLE pairing at all. The phone knows a
+This replaces the earlier BLE passkey bonding, which needed a pairing dialog and a bond slot per
+phone. Decision 2026-11-30: no BLE pairing at all. The phone knows a
 long passphrase; authentication and encryption run in the application. Sender and receiver use
 the same `BleServer`, so both switch.
 
@@ -63,8 +63,8 @@ NVS after the first derivation.
 - [x] `lib/webasto_core/ble_session.h`: layouts, counter check, frame build/parse (pure)
 - [x] `lib/ble_gatt/ble_crypto.{h,cpp}`: PBKDF2, HMAC, GCM via mbedtls
 - [x] `BleServer`: Auth characteristic, slots with session, per-connection notify, timeout,
-      security flags and passkey removed
-- [x] sender + receiver: `BLE_PASSPHRASE` instead of `BLE_PASSKEY`, config checks, template
+      BLE security off, bonding and the "clear bonds" menu item removed
+- [x] sender + receiver: `BLE_PASSPHRASE`, config checks, template
 - [x] native tests (`test/test_ble_session`)
 - [x] PWA: passphrase entry, `blecrypto.js` (WebCrypto), handshake in `ble.js`, tests
 - [x] README / power-concept: pairing text updated
