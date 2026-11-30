@@ -72,6 +72,17 @@ static_assert(sizeof(BLE_PASSPHRASE) - 1 >= 12, "include/credentials.h: BLE_PASS
 #define RX_OLED_TIMEOUT_MS 60000
 #endif
 
+// Receiver automatic light sleep (lib/webasto_core/power_policy.h, docs/power-concept.md). Needs the
+// IDF build ([env:receiver_idf_sleep]); 0 = never sleep (default). Untested on a device.
+#ifndef RX_LIGHT_SLEEP
+#define RX_LIGHT_SLEEP 0
+#endif
+// With RX_LIGHT_SLEEP: a dominant level on CAN RX (another unit woke the bus) wakes the receiver for
+// a passive window. Assumes RX stays quiet while the bus sleeps; to confirm in the car.
+#ifndef RX_SLEEP_CAN_WAKE
+#define RX_SLEEP_CAN_WAKE 1
+#endif
+
 // -------------------------
 // LoRa radio configuration
 // -------------------------

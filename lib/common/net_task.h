@@ -29,6 +29,11 @@ void netTaskSetDiagnostics(int loraRssi, float loraSnr, const char* cmdSource, b
 // Link state for the OLED: 0 = no WiFi, 1 = WiFi only, 2 = WiFi and MQTT. Wait-free, any task.
 uint8_t netTaskLinkState();
 
+// Light sleep: publish the state at the next cycle (any task), and the number of state publishes
+// so far (a change tells the caller that it went out).
+void netTaskRequestPublish();
+uint32_t netTaskPublishCount();
+
 // Number of MQTT commands dropped because the command queue was full.
 uint32_t netTaskDroppedCommands();
 

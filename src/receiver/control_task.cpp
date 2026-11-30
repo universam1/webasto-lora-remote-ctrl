@@ -133,6 +133,7 @@ void controlTaskFn(void*) {
     rt::Command cmd;
     while (c.cmdQueue.pop(cmd)) {
       c.lastCmdSource.store((uint8_t)cmd.src);
+      c.cmdCount.fetch_add(1);
       if (cmd.type == rt::CmdType::TxPower) {  // radio setting: loraTask applies it, the router never sees it
         forwardTxPower(cmd);
         continue;

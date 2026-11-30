@@ -37,6 +37,9 @@ class IHeater {
   virtual const char* transport() const = 0;  // "can" / "wbus"
   virtual bool supportsVentilation() const = 0;
   virtual bool supportsRunMinutes() const = 0;
+  // Light sleep: release the transport driver (TWAI holds a power-management lock) while no request
+  // runs. A submitted request resumes it. Any task; default: not supported.
+  virtual void setSuspended(bool) {}
   virtual ~IHeater() {}
 };
 

@@ -3,6 +3,8 @@
 #include <Arduino.h>
 #include <esp_heap_caps.h>
 
+#include <atomic>
+
 namespace rt {
 
 namespace {
@@ -10,7 +12,10 @@ constexpr int kMaxTasks = 12;
 struct Entry { const char* name; TaskHandle_t h; uint32_t stack; };
 Entry g_tasks[kMaxTasks];
 int g_count = 0;
+std::atomic<uint32_t> g_floorTicks{0};
 }  // namespace
+
+void setLoopFloorMs(uint32_t ms) { g_floorTicks.store(pdMS_TO_TICKS(ms)); }
 
 TaskHandle_t startTask(const TaskSpec& s) {
   TaskHandle_t h = nullptr;
@@ -47,8 +52,10 @@ LoopTimer::LoopTimer(uint32_t periodMs)
       maxJitterMs_(0) {}
 
 void LoopTimer::waitNext() {
-  expected_ = last_ + period_;
-  vTaskDelayUntil(&last_, period_);
+  const TickType_t floor = g_floorTicks.load();
+  const TickType_t period = period_ < floor ? floor : period_;
+  expected_ = last_ + period;
+  vTaskDelayUntil(&last_, period);
   const TickType_t late = xTaskGetTickCount() - expected_;  // unsigned, wrap safe
   if (late < (TickType_t)0x80000000u) {
     const uint32_t ms = (uint32_t)late * portTICK_PERIOD_MS;

@@ -49,6 +49,12 @@ class BleServer {
   bool begin(CommandQueue& cmdQueue, uint8_t role, uint8_t transport, const char* fw,
              const char* deviceName, const char* passphrase);
 
+  // Light sleep (no 32 kHz crystal): BLE must be fully off. stop() drops all links and deinits the
+  // stack; start() brings it back with the key from begin() (no second PBKDF2). Owner task only.
+  void stop();
+  bool start();
+  bool running() const { return chrStatus_ != nullptr; }
+
   void setStatusProvider(StatusProvider p) { provider_ = p; }
   // Receiver only: source of OP_HISTORY_GET. Without it (sender) the op is answered with Unsupported.
   void setHistorySource(wh::hist::Source* s) { history_ = s; }
@@ -100,6 +106,7 @@ class BleServer {
     ble::auth::Session sess;
   };
 
+  bool startStack();
   void pushIn(const InEvent& ev);
   bool popIn(InEvent& ev);
   ConnSlot* slotFor(uint16_t handle);
@@ -120,6 +127,7 @@ class BleServer {
   StatusProvider provider_ = nullptr;
   uint8_t key_[ble::auth::kKeyLen] = {0};
   uint8_t info_[3 + 16] = {0};
+  const char* name_ = nullptr;  // caller's buffer, must outlive the server
   size_t infoLen_ = 0;
 
   std::atomic<uint8_t> connCount_{0};

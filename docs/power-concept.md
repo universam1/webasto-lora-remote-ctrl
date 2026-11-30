@@ -61,6 +61,71 @@ is not active.
 capable) can wake the ESP32, which then reads voltage, outside temperature, odometer and fuel
 without waking the bus itself. To test: does the RX pin stay quiet while the bus sleeps?
 
+## Power states, triggers and timeouts (overview)
+
+Status 2026-11-30: logic in `lib/webasto_core/power_policy.h` (native tests in
+`test/test_power_policy/`), applied by `src/receiver/power_task.cpp`. It is only active in
+`[env:receiver_idf_sleep]` (`RX_LIGHT_SLEEP=1`); all other builds never sleep. Not tested on a
+device yet.
+
+**What runs in each state**
+
+| | Sleep | Passive | Active |
+| --- | --- | --- | --- |
+| CPU | automatic light sleep whenever all tasks wait; 40 MHz between, 240 MHz when busy | as Sleep, but CAN driver on | as today (240 MHz) |
+| LoRa SX1276 | continuous RX, DIO0 wakes the CPU | continuous RX | continuous RX |
+| BLE | off (`NimBLEDevice::deinit`), no 32 kHz crystal | off | on, advertising every 1.0 s |
+| WiFi / MQTT | stays associated (modem sleep at DTIM) | connected, publishes once | connected |
+| CAN (TWAI) | driver uninstalled, TX recessive, Rs high (standby) | listen-only, one wake frame after WiFi is up | as today |
+| Task periods | at least 100 ms each (`rt::setLoopFloorMs`) | normal (2–100 ms) | normal |
+| OLED | own rule: off 60 s after the menu closed (`RX_OLED_TIMEOUT_MS`), in every state | | |
+
+**Transitions**
+
+| From | Trigger | To | Notes |
+| --- | --- | --- | --- |
+| Boot | power on | Active | first passive window 12 h after boot |
+| Active | no activity for 10 min | Sleep | activity: LoRa command, routed command, menu open, BLE connection; Heating, RunOn, Ventilating, a climate start or a pending heater request hold Active |
+| Sleep | valid LoRa command from the sender | Active | DIO0 high wakes the CPU, loraTask reads the packet |
+| Sleep | menu opened (long press GPIO0) | Active | GPIO0 low wakes the CPU; a short press only wakes the CPU and does not count |
+| Sleep | MQTT command | Active | arrives over the associated WiFi |
+| Sleep | timer: next passive time reached | Passive | `esp_sleep_enable_timer_wakeup` to that time |
+| Sleep | CAN RX (GPIO25) goes dominant, i.e. another unit woke the bus | Passive, without own wake frame | level wake source armed only in Sleep and outside the 30 min hold-off after a window; assumes RX stays quiet while the bus sleeps (`RX_SLEEP_CAN_WAKE`), to confirm in the car |
+| Passive | no MQTT connection within 30 s | Sleep | bus is **not** woken; retry after the back-off below |
+| Passive | MQTT up | (Listen) | one wake frame (skipped after a CAN RX wake), listen 6 s |
+| Passive (Listen) | 6 s passed | (Publish) | forced state publish |
+| Passive (Publish) | publish done | Sleep | next window in 12 h, failure counter cleared |
+| Passive (Publish) | no publish within 10 s | Sleep | counted as failure, back-off |
+| Passive | LoRa, menu, MQTT or BLE | Active | |
+
+**Timeouts and intervals**
+
+| Name | Value | Where | Meaning |
+| --- | --- | --- | --- |
+| `activeIdleMs` | 10 min | `PowerParams` | Active without activity, then Sleep |
+| `passiveIntervalMs` | 12 h | `PowerParams` | timer between passive windows |
+| `wifiWaitMs` | 30 s | `PowerParams` | Passive: wait for MQTT |
+| `listenMs` | 6 s | `PowerParams` | Passive: listen after the wake frame |
+| `publishWaitMs` | 10 s | `PowerParams` | Passive: wait for the publish |
+| `wifiRetryDelayMs()` | 10, 20, 40, 80 … min, at most 12 h | `power_policy.h` | back-off after failed windows |
+| `canWakeHoldoffMs` | 30 min | `PowerParams` | CAN RX wake ignored after a window |
+| sleep floor | 100 ms | `power_task.cpp` | minimum task period in Sleep |
+| `RX_OLED_TIMEOUT_MS` | 60 s | `project_config.h` | OLED off |
+| `LORA_SENDER_ACTIVE_MS` | 30 min | `project_config.h` | LoRa status window (unchanged) |
+| `CAN_WAKE_INTERVAL_MS` | 60 s | `project_config.h` | wake frames while heating (unchanged, Active only) |
+| BLE auth timeout | 5 s | `ble_session.h` | unauthenticated link dropped |
+
+**Open in this design**
+
+- Climate mode: `climateMeasureIntervalMs()` (2/5/10 min by distance to the target) exists but is
+  not wired. Today an active climate session simply does not hold Active, so the receiver sleeps
+  between the 100 ms ctrlTask ticks and measures as before.
+- CAN RX wake: assumed quiet while the bus sleeps (decision 2026-11-30); confirm in the installed state. If it is not quiet, build with `-D RX_SLEEP_CAN_WAKE=0`.
+- DIO0 wake uses a high-level interrupt (GPIO wake is level only). The LoRa ISR clears the IRQ
+  flags, so the level drops at once; to check on the device, including TxDone.
+- BLE restart after Sleep: `BleServer::start()` reuses the derived key; heap after several
+  stop/start cycles to check.
+
 ## Open questions (to answer before building)
 
 1. MQTT / Home Assistant control: with WiFi off in sleep, a command waits for the next wake-up

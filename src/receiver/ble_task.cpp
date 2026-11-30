@@ -96,7 +96,14 @@ void bleTaskFn(void*) {
   rt::LoopTimer timer(kPeriodMs);
   for (;;) {
     const uint32_t now = millis();
-    if (c.bleClearRequest.exchange(false)) g_ble.clearBonds();
+    const bool wanted = c.bleWanted.load();
+    if (!wanted && g_ble.running()) {
+      g_ble.stop();
+      Serial.println("[ble] stopped (sleep)");
+    } else if (wanted && !g_ble.running()) {
+      Serial.println(g_ble.start() ? "[ble] started" : "[ble] start failed");
+    }
+    if (c.bleClearRequest.exchange(false) && g_ble.running()) g_ble.clearBonds();
     g_ble.service(now);
     rt::CmdEvent ev;
     while (c.bleEvents.pop(ev)) g_ble.notifyResult(ev);
