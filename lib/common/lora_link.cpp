@@ -302,6 +302,9 @@ bool LoRaLink::recv(proto::Packet& pkt, int& rssi, float& snr) {
   } else {
     // No interrupt flag - poll for packet (backwards compatibility). Never touch the radio during TX.
     if (txInFlight) return false;
+    // With the DIO0 interrupt armed the ISR owns the radio: an SPI transaction here that the
+    // interrupt preempts makes the ISR block on the SPI lock (interrupt watchdog, seen on IDF).
+    if (interruptMode && !pollingMode) return false;
     pktSize = LoRa.parsePacket();
     if (pktSize <= 0) return false;
     
