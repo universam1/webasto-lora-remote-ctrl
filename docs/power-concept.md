@@ -1,7 +1,8 @@
 # Power saving concept for the receiver (draft, not implemented)
 
-Status 2026-11-29: analysis only. Nothing was measured; all current figures are estimates from
-datasheets. Open questions at the end must be answered before building.
+Status 2026-11-30: analysis only. Nothing was measured; all current figures are estimates from
+datasheets. The open questions were answered on 2026-11-30, see "Decisions and findings
+2026-11-30" below. Measurement is still the first step.
 
 ## Where we stand
 
@@ -79,12 +80,96 @@ without waking the bus itself. To test: does the RX pin stay quiet while the bus
 ## Suggested order
 
 1. **Measure** the current at the 12 V input: as is, with the OLED off, idle.
-2. **Quick wins without a redesign:** OLED off after 60 s, CPU at 80 MHz, BLE advertising
-   interval 1 s, relaxed MQTT cadence. Low risk.
+2. **Quick wins without a redesign:** OLED off after 60 s, BLE advertising interval 1 s
+   (done 2026-11-30; 80 MHz and a relaxed MQTT cadence were dropped, see below). Low risk.
 3. **Light-sleep prototype:** sleep with the LoRa wake source first, then the passive windows,
    then the climate logic.
 
 Measurements and results go into this file.
+
+## Decisions and findings 2026-11-30
+
+**Decisions (user):**
+
+- Power source is an own battery (board battery), so sleep matters. Target in Ah per day: still
+  to be set after the first measurement.
+- WiFi should stay connected in sleep if that is technically possible with WPA2-Enterprise.
+- BLE low-power advertising in sleep should be checked.
+- Passive wake times: both a fixed timer (fallback) and events (for example ignition off).
+- Move to ESP-IDF (Arduino as a component) if feasible; the quick wins are done in any case.
+- The board (TTGO LoRa32 SX1276 OLED, see README "Pinout defaults") has **no 32 kHz crystal**.
+- The CAN transceiver is a WCMCU-230 (SN65HVD230) with Rs hard-wired to GND; wiring Rs to a
+  GPIO needs a manual solder joint. Research below.
+
+**WiFi connected in sleep (PEAP).** Modem sleep (radio wakes at DTIM beacons) is a driver
+feature and independent of the authentication method; no PEAP-specific blocker was found, but
+the combination is not confirmed. Typical ESP32 figures: about 80-145 mA without power save,
+15-20 mA in modem sleep, 2-3 mA with automatic light sleep
+([Espressif NimBLE power_save README](https://github.com/espressif/esp-idf/blob/v6.0.1/examples/bluetooth/nimble/power_save/README.md),
+[Mischianti](https://mischianti.org/esp32-practical-power-saving-manage-wifi-and-cpu-1)).
+Manual `esp_light_sleep_start()` drops the association, so staying connected needs automatic
+light sleep (`CONFIG_PM_ENABLE` + tickless idle). The precompiled arduino-esp32 libs do not
+enable it ([PlatformIO forum](https://community.platformio.org/t/esp32-auto-light-sleep-arduino-idf/13676)),
+hence the IDF build. The repo calls `esp_wifi_set_ps` nowhere; the current setting was not
+checked. The LoRa radio in continuous receive (about 11 mA) stays the largest consumer anyway.
+
+**BLE advertising in sleep.** The advertising interval is 475-500 ms (`kAdvMin`/`kAdvMax` =
+760/800 in `lib/ble_gatt/ble_server.cpp`). On the classic ESP32, light sleep with BLE needs a
+32 kHz crystal; the main XTAL only allows modem sleep (14.1 mA vs 1.9 mA with crystal per
+Espressif's table). Without the crystal, BLE and light sleep exclude each other on this board.
+So in sleep BLE is off and the receiver is woken first (button, sender, LoRa), or BLE stays on
+in modem sleep at about 14 mA.
+
+**BLE without a bonded connection (side question).** Status as an encrypted advertising
+broadcast is possible only with a shortened status (43 B does not fit 31+31 B) or extended
+advertising, which the classic ESP32 probably lacks (not verified). Commands and history need a
+GATT connection because a web page cannot send advertising packets. Option: a connection
+without bonding and passkey, with an application-level challenge-response (nonce from the
+receiver, key from the passphrase via PBKDF2 in WebCrypto, AES-GCM and a counter per command).
+Cost: a recorded handshake allows offline guessing of a weak passphrase; LE Secure Connections
+"Just Works" without bonding underneath still gives ECDH against eavesdroppers (not tested with
+Chrome on Android). `watchAdvertisements()` exists only in Chrome. **Decided and implemented
+2026-11-30:** application-level authentication only, no BLE pairing; see `docs/ble-app-auth.md`.
+
+**CAN transceiver Rs pin.** SN65HVD230 supply current is 10 mA typical (17 mA max) in normal
+mode and 370 uA (600 uA max) in standby, with the receiver still active
+([TI datasheet SLOS346O](https://www.ti.com/lit/ds/symlink/sn65hvd230.pdf)). Rs above
+0.75 x VCC selects standby (driver off, listen only); below 1.2 V it transmits. Saving is about
+9.6 mA at 3.3 V, close to the LoRa receive current. Rs should get a 1-10 kOhm pull-down so it
+does not float, and the pin must be low whenever the node transmits. Standby keeps listening, so
+a CAN RX wake (GPIO25) still works. Worth doing if consumption matters; confirm the WCMCU
+board really ties Rs to GND and decide after the first measurement.
+
+**IDF build probe (Docker, 2026-11-30).** Not yet buildable; no image, so no size or heap
+figures. With espressif32 6.12.0 (Arduino 2.0.17 on IDF 4.4.7) as `framework = arduino, espidf`
+the application code compiles after these changes: own `src/CMakeLists.txt` (replaces
+`build_src_filter`), `sdkconfig.defaults` with `CONFIG_PM_ENABLE`, `CONFIG_FREERTOS_USE_TICKLESS_IDLE`,
+`CONFIG_BT_ENABLED`, `CONFIG_BT_NIMBLE_ENABLED`, and `CONFIG_ARDUINO_VARIANT="ttgo-lora32-v1"`
+(the IDF build ignores the board variant, so `LED_BUILTIN` was missing), plus `-Wno-error`
+for `-Werror=switch` in `mqtt_client.cpp`. Still failing: NimBLE-Arduino (`NimBLEClient.cpp`,
+macro `BLE_HS_HCI_ERR`) on `-Werror=int-in-bool-context`; `-Wno-error` does not lift an explicit
+`-Werror=<warning>`. Untested next step: `-Wno-int-in-bool-context`. The generated sdkconfig
+confirms `CONFIG_ESP32_RTC_CLK_SRC_INT_RC=y` and `CONFIG_BTDM_CTRL_LPCLK_SEL_MAIN_XTAL=y`, so
+automatic light sleep is only possible while BLE is off (`NimBLEDevice::deinit`). The latest
+platform (Arduino 3.x / IDF 5.5.5) does not build the project (`rt::Source::Serial0` conflict).
+A clean IDF build takes 7-9 min. Probe copy: `~/.cache/idfprobe/work`, logs `build4..10.log`.
+
+**Quick wins (implemented 2026-11-30, not measured).**
+
+- OLED off after 60 s without input (`RX_OLED_TIMEOUT_MS`, 0 = never); `OledUi::setPowerSave`
+  existed but was never called. The first button press opens the menu and turns the display
+  on; there is no "wake only" press.
+- CPU at 80 MHz: tried and **dropped** 2026-11-30. The receiver is meant to sleep most of the
+  time, so a lower clock saves little there, while it stretches PBKDF2 at BLE start and the
+  PEAP handshake and adds timing risk. With automatic light sleep (IDF build) the power manager
+  lowers the clock in idle by itself. The CPU stays at 240 MHz.
+- BLE advertising 1.0-1.05 s (was 475-500 ms). The PWA waits up to 8 s for an advertisement.
+- WiFi modem sleep: already on. arduino-esp32 2.0.17 sets `WIFI_PS_MIN_MODEM` by default and
+  BLE coexistence requires it; no change.
+- MQTT cadence: left as is (on change at most every 10 s, else 60 s). WiFi stays connected, so
+  publishing less saves little; revisit with a sleep design.
+- Build (espressif32 6.12.0): receiver RAM 18.4 %, image 1 339 296 bytes (68.1 % of the app
+  slot); native tests pass.
 
 ## WiFi connect and recovery
 
