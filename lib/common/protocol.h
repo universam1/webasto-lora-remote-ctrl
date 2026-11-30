@@ -19,14 +19,6 @@ namespace proto {
 // rejects every packet, so sender and receiver must be flashed together.
 static constexpr uint8_t kMagicVersion = 0x36;  // 'WLR6'
 
-// Default pre-shared key for AES-128-CTR encryption
-// CHANGE THIS FOR PRODUCTION: Use a unique key per device pair
-// Key must be exactly 16 bytes
-static constexpr uint8_t kDefaultPSK[16] = {
-  0x57, 0x65, 0x62, 0x61, 0x73, 0x74, 0x6F, 0x4C,  // "WbastoL"
-  0x6F, 0x52, 0x61, 0x32, 0x30, 0x32, 0x36, 0x00   // "oRa2026"
-};
-
 enum class MsgType : uint8_t {
   Command = 1,
   Status = 2,
