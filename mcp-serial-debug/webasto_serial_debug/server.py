@@ -2,8 +2,8 @@
 
 Serial: attach without resetting the board, background ring buffer, grep/since reads,
 commands with wait-for-regex, reset with boot capture, health summary.
-BLE: scan, pair (BlueZ agent with passkey), read/decode info + status, commands with result
-stages, status watch.
+BLE: scan, auth test, read/decode info + status, commands with result stages, history download,
+status watch. Every BLE call authenticates with BLE_PASSPHRASE (no BLE pairing).
 """
 
 from __future__ import annotations
@@ -32,8 +32,9 @@ mcp = FastMCP(
     instructions=(
         "Debug the Webasto ESP32 boards (receiver, sender, simulator). Serial: attach opens WITHOUT "
         "resetting the board; read_log/send_command/health work on a background buffer. Call detach_all "
-        "before flashing with PlatformIO or opening a port elsewhere. BLE: ble_scan, ble_pair (needs the "
-        "BLE passkey, no menu step on the device), ble_read, ble_command, ble_watch. The CAN "
+        "before flashing with PlatformIO or opening a port elsewhere. BLE (no pairing; every call runs the "
+        "app-level handshake with BLE_PASSPHRASE from include/credentials.h): ble_scan, ble_auth, ble_read, "
+        "ble_command (incl. history_get), ble_watch. The CAN "
         "sniffer is handled by the webasto-can-capture server."
     ),
 )
@@ -214,60 +215,53 @@ async def health(device: str, window_s: float = 60) -> str:
 @mcp.tool()
 async def ble_scan(timeout_s: float = 8) -> str:
     """Scan for Webasto BLE devices (name prefix `Webasto-` or the profile's service UUID). Returns address,
-    name, RSSI and whether this PC holds a bond, plus bonded Webasto devices that are not advertising
-    (a device stops advertising while a phone/PWA is connected)."""
+    name and RSSI. A device stops advertising while a phone/PWA is connected to it."""
     t = max(1.0, min(float(timeout_s), 30.0))
     return _j(await B.guarded(ble_tool.scan(t), t + 20))
 
 
 @mcp.tool()
-async def ble_pair(name_or_address: str, passkey: int | None = None) -> str:
-    """Pair (bond) this PC with a board. No menu step on the device: the passkey is enough.
-    `name_or_address`: receiver | sender, a BLE name (Webasto-RX-89CA), a unique part of
-    it, or a MAC. Passkey: parameter, else env WEBASTO_BLE_PASSKEY, else BLE_PASSKEY from
-    include/credentials.h (the firmware has no default passkey). A BlueZ agent (KeyboardOnly) answers the
-    passkey request; it is registered once per server process. Returns ok or the failure reason; a
-    half-made bond is removed again."""
-    return _j(await B.guarded(ble_tool.pair(name_or_address, passkey), 90))
+async def ble_auth(name_or_address: str, wrong_passphrase: bool = False, passphrase: str | None = None) -> str:
+    """Run only the application-level handshake (HELLO, CHALLENGE, PROOF, OK; docs/ble-app-auth.md) and
+    report ok, connect and handshake time and the decoded info. There is no BLE pairing.
+    `name_or_address`: receiver | sender, a BLE name (Webasto-RX-89CA), a unique part of it, or a MAC.
+    Passphrase: parameter, else env WEBASTO_BLE_PASSPHRASE, else BLE_PASSPHRASE from include/credentials.h
+    (never logged). wrong_passphrase=True uses a random wrong key, expects the server MAC check to fail,
+    sends the unchecked proof and reports whether the device answers FAIL and drops the link."""
+    return _j(await B.guarded(ble_tool.auth(name_or_address, passphrase, wrong_passphrase), 60))
 
 
 @mcp.tool()
-async def ble_unpair(name_or_address: str) -> str:
-    """Remove the bond (and BlueZ's device entry) for a board on this PC. The device keeps its own bond
-    entry until it is re-paired or cleared on the device."""
-    return _j(await B.guarded(ble_tool.unpair(name_or_address), 20))
-
-
-@mcp.tool()
-async def ble_read(name_or_address: str) -> str:
-    """Connect to a bonded board, read and decode info (role, transport, fw) and status (phase, flags,
-    error code + name, temperatures with "--" for unknown, voltage, odometer, climate session, LoRa
-    rssi/snr/link age, last command id + result name), then disconnect."""
-    return _j(await B.guarded(ble_tool.read(name_or_address), 60))
+async def ble_read(name_or_address: str, passphrase: str | None = None) -> str:
+    """Connect, authenticate, and decode the sealed info (role, transport, fw) and the first sealed status
+    notification (phase, flags, error code + name, temperatures with "--" for unknown, voltage, odometer,
+    climate session, LoRa rssi/snr/link age, last command id + result name), then disconnect."""
+    return _j(await B.guarded(ble_tool.read(name_or_address, passphrase), 60))
 
 
 @mcp.tool()
 async def ble_command(name_or_address: str, op: str, target_c: int | None = None,
                       duration_min: int | None = None, timeout_s: float = 25,
-                      dbm: int | None = None) -> str:
-    """Send a GATT command to a bonded board and follow it. `op`: heat | stop | climate_set | climate_off |
-    query | tx_power, or 1..6. climate_set needs `target_c` and `duration_min`; tx_power needs `dbm`
-    (2..20, standard 10, or 0 = Auto; above 10 dBm is over the legal limit, antenna tests only) and only changes
-    the LoRa power of THAT board, nothing goes over the air. Subscribes to result + status,
-    writes [op][cmdId][args], collects result notifications until stage done/failed or `timeout_s`,
-    and returns the stage sequence (queued -> sent -> acked -> done/failed with CmdResult names), the
-    status notifications seen meanwhile and the final decoded status. heat/stop/climate_* really switch
-    the heater."""
+                      dbm: int | None = None, max_age_min: int = 0, passphrase: str | None = None) -> str:
+    """Send a sealed GATT command to an authenticated board and follow it. `op`: heat | stop | climate_set |
+    climate_off | query | tx_power | history_get, or 1..7. climate_set needs `target_c` and `duration_min`;
+    tx_power needs `dbm` (2..20, standard 10, or 0 = Auto; above 10 dBm is over the legal limit, antenna
+    tests only) and only changes the LoRa power of THAT board, nothing goes over the air. history_get
+    (receiver only, `max_age_min` 0 = everything) also collects the history chunks and returns a summary
+    (header: total records, tier sizes, ages and periods; record count; end marker; complete). Returns the
+    stage sequence (queued -> sent -> acked -> done/failed with CmdResult names), the status notifications
+    seen meanwhile and the last decoded status. heat/stop/climate_* really switch the heater."""
     t = max(2.0, min(float(timeout_s), 120.0))
-    return _j(await B.guarded(ble_tool.command(name_or_address, op, target_c, duration_min, t, dbm), t + 60))
+    return _j(await B.guarded(ble_tool.command(name_or_address, op, target_c, duration_min, t, dbm, max_age_min,
+                                               passphrase), t + 60))
 
 
 @mcp.tool()
-async def ble_watch(name_or_address: str, seconds: float = 10) -> str:
-    """Subscribe to a bonded board's status notifications for `seconds` (max 120) and return the decoded
-    sequence (the initial read plus every change; consecutive duplicates removed)."""
+async def ble_watch(name_or_address: str, seconds: float = 10, passphrase: str | None = None) -> str:
+    """Authenticate, subscribe to the sealed status notifications for `seconds` (max 120) and return the
+    decoded sequence (the first status after subscribing plus every change; consecutive duplicates removed)."""
     s = max(1.0, min(float(seconds), 120.0))
-    return _j(await B.guarded(ble_tool.watch(name_or_address, s), s + 60))
+    return _j(await B.guarded(ble_tool.watch(name_or_address, s, passphrase), s + 60))
 
 
 async def serve() -> None:

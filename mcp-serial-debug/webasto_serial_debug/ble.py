@@ -1,29 +1,30 @@
-"""BLE side: scan, pair (BlueZ D-Bus agent), read, command, watch for the Webasto GATT profile.
+"""BLE side: scan, auth test, read, command, watch for the Webasto GATT profile v2.
 
-All functions run on the server's single asyncio loop; BleTool serializes them with a lock and
-puts a hard timeout on every step, because BlueZ can hang (e.g. reading the encrypted info
-characteristic without a bond waits ~30 s instead of failing).
+There is no BLE pairing. Every connection runs the application-level handshake on the Auth
+characteristic (docs/ble-app-auth.md, ble_auth.py); Info, Status, Result and History arrive as
+sealed notifications and commands are written sealed. All functions run on the server's single
+asyncio loop; BleTool serializes them with a lock and puts a hard timeout on every step.
 """
 
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import itertools
 import logging
 import os
 import re
+import struct
 import time
-from pathlib import Path
 from typing import Any, Awaitable, Callable, Iterable
 
+from . import ble_auth as A
 from . import profile as P
 
 logger = logging.getLogger("webasto-serial-debug")
 
 NAME_PREFIX = "Webasto-"
-AGENT_PATH = "/webasto/debug_agent"
 MAC_RE = re.compile(r"^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$")
-CREDENTIALS_H = Path(__file__).resolve().parents[2] / "include" / "credentials.h"
 
 # Board aliases from serial_link.ALIASES (kept here to avoid importing serial for BLE-only use).
 BLE_ALIASES = {
@@ -39,27 +40,6 @@ class BleError(RuntimeError):
 
 
 # ---------------------------------------------------------------------- pure helpers
-
-def resolve_passkey(passkey: int | str | None, credentials_path: Path = CREDENTIALS_H) -> tuple[int, str]:
-    """Return (passkey, source). Order: parameter, env WEBASTO_BLE_PASSKEY, BLE_PASSKEY define in
-    include/credentials.h (only that line is read). The firmware has no default passkey, so without
-    a source this raises BleError."""
-    if passkey not in (None, ""):
-        return int(passkey), "parameter"
-    env = os.environ.get("WEBASTO_BLE_PASSKEY", "").strip()
-    if env:
-        return int(env), "env WEBASTO_BLE_PASSKEY"
-    try:
-        with open(credentials_path, encoding="utf-8", errors="replace") as f:
-            for line in f:
-                m = re.match(r"\s*#\s*define\s+BLE_PASSKEY\s+(\d+)[uUlL]*\b", line)
-                if m:
-                    return int(m.group(1)), f"BLE_PASSKEY in {credentials_path}"
-    except OSError:
-        pass
-    raise BleError(f"no BLE passkey: pass `passkey`, set env WEBASTO_BLE_PASSKEY or define BLE_PASSKEY in "
-                   f"{credentials_path} (the firmware has no default passkey)")
-
 
 def is_webasto(name: str | None, service_uuids: Iterable[str] | None = None) -> bool:
     if name and name.startswith(NAME_PREFIX):
@@ -149,142 +129,159 @@ def decode_status_safe(b: bytes) -> dict[str, Any]:
         return {"error": str(e)}
 
 
-# ---------------------------------------------------------------------- BlueZ D-Bus
+def summarize_history(chunks: list[bytes]) -> dict[str, Any]:
+    """Check and summarize the opened history chunks (layout lib/webasto_core/history_ble.h,
+    reader pwa/parser.js): header, data records (8 bytes each), end marker."""
+    out: dict[str, Any] = {"chunks": len(chunks), "header": None, "records": 0, "valid_records": 0,
+                           "end": None, "complete": False, "errors": []}
+    seq = 0
+    data_chunks = 0
+    for c in chunks:
+        if len(c) < 2:
+            out["errors"].append(f"chunk too short: {c.hex()}")
+            continue
+        kind, sq = c[0], c[1]
+        if sq != seq & 0xFF:
+            out["errors"].append(f"sequence gap: got {sq}, expected {seq & 0xFF}")
+        seq = sq + 1
+        if kind == 0 and len(c) >= 19:
+            total, n2, age1, age2 = struct.unpack_from("<HHII", c, 4)
+            out["header"] = {"version": c[2], "cmd_id": c[3], "total_records": total, "tier2_records": n2,
+                             "tier1_records": total - n2, "age_tier1_s": age1 // 1000, "age_tier2_s": age2 // 1000,
+                             "period_tier1_s": c[16], "period_tier2_s": c[17], "record_len": c[18]}
+        elif kind == 1:
+            data_chunks += 1
+            recs = c[2:]
+            if len(recs) % 8:
+                out["errors"].append(f"data chunk {sq}: {len(recs)} bytes is not a multiple of 8")
+            for o in range(0, len(recs) - len(recs) % 8, 8):
+                out["records"] += 1
+                out["valid_records"] += bool(recs[o] & 0x08)
+        elif kind == 2 and len(c) >= 7:
+            n_chunks, n_recs = struct.unpack_from("<HH", c, 2)
+            out["end"] = {"chunks": n_chunks, "records": n_recs, "status": "ok" if c[6] == 0 else f"aborted({c[6]})"}
+        else:
+            out["errors"].append(f"unknown chunk kind {kind} ({len(c)} bytes)")
+    h, e = out["header"], out["end"]
+    out["complete"] = bool(h and e and e["status"] == "ok" and e["records"] == out["records"] == h["total_records"]
+                           and e["chunks"] == data_chunks + 1 and not out["errors"])
+    return out
 
-class _BlueZ:
-    """Small D-Bus helper: device list with Paired/Bonded, RemoveDevice, passkey agent."""
 
-    def __init__(self):
-        self.bus = None
-        self.agent = None
-        self.agent_registered = False
-        self.agent_log: list[str] = []
+# ---------------------------------------------------------------------- authenticated link
 
-    async def _ensure_bus(self):
-        from dbus_fast import BusType
-        from dbus_fast.aio import MessageBus
+class Link:
+    """One connected and authenticated GATT link. Every notification is opened with the session
+    (one rx counter for all characteristics, in arrival order) and routed to a queue; frames that
+    do not open (forged, replayed, wrong characteristic) are counted in `rejected`."""
 
-        if self.bus is None or not self.bus.connected:
-            self.bus = await MessageBus(bus_type=BusType.SYSTEM).connect()
-            self.agent_registered = False
-        return self.bus
+    def __init__(self, client, session: A.Session):
+        self.client = client
+        self.sess = session
+        self.info: dict[str, Any] | None = None
+        self.results: asyncio.Queue[bytes] = asyncio.Queue()
+        self.history: list[bytes] = []
+        self.statuses: list[tuple[float, bytes]] = []
+        self.rejected = 0
+        self.t0 = time.monotonic()
+        self.auth_ms: float | None = None
 
-    async def managed_objects(self) -> dict[str, Any]:
-        from dbus_fast import Message
+    def _sealed(self, chr_: int, sink: Callable[[bytes], None]) -> Callable[[Any, bytearray], None]:
+        def cb(_c, data: bytearray) -> None:
+            pt = self.sess.open(chr_, bytes(data))
+            if pt is None:
+                self.rejected += 1
+            else:
+                sink(pt)
+        return cb
 
-        bus = await self._ensure_bus()
-        reply = await bus.call(Message(destination="org.bluez", path="/", interface="org.freedesktop.DBus.ObjectManager",
-                                       member="GetManagedObjects"))
-        if reply.message_type.name == "ERROR":
-            raise BleError(f"BlueZ GetManagedObjects failed: {reply.body}")
-        return reply.body[0]
+    async def subscribe(self, history: bool = False) -> None:
+        c = self.client
+        await asyncio.wait_for(c.start_notify(P.RESULT_UUID, self._sealed(A.CHR_RESULT, self.results.put_nowait)), 10)
+        if history:
+            await asyncio.wait_for(c.start_notify(P.HISTORY_UUID, self._sealed(A.CHR_HISTORY, self.history.append)), 10)
+        # Status last: the device then notifies the current status once.
+        await asyncio.wait_for(c.start_notify(P.STATUS_UUID, self._sealed(
+            A.CHR_STATUS, lambda b: self.statuses.append((time.monotonic() - self.t0, b)))), 10)
 
-    async def devices(self) -> dict[str, dict[str, Any]]:
-        out = {}
-        for path, ifaces in (await self.managed_objects()).items():
-            d = ifaces.get("org.bluez.Device1")
-            if not d:
-                continue
-            g = lambda k, default=None: d[k].value if k in d else default  # noqa: E731
-            addr = g("Address", "").upper()
-            out[addr] = {
-                "path": path, "address": addr, "name": g("Name") or g("Alias"),
-                "paired": bool(g("Paired", False)), "bonded": bool(g("Bonded", g("Paired", False))),
-                "trusted": bool(g("Trusted", False)), "connected": bool(g("Connected", False)),
-                "rssi": g("RSSI"), "uuids": [u.lower() for u in g("UUIDs", [])],
-            }
-        return out
+    async def write_command(self, payload: bytes) -> None:
+        await asyncio.wait_for(self.client.write_gatt_char(P.COMMAND_UUID, self.sess.seal(A.CHR_COMMAND, payload),
+                                                           response=True), 10)
 
-    async def remove_device(self, dev_path: str) -> None:
-        from dbus_fast import Message
+    async def first_status(self, timeout_s: float = 6.0) -> bytes:
+        end = time.monotonic() + timeout_s
+        while not self.statuses:
+            if time.monotonic() > end:
+                raise BleError(f"no status notification within {timeout_s:.0f} s after subscribing")
+            await asyncio.sleep(0.05)
+        return self.statuses[0][1]
 
-        bus = await self._ensure_bus()
-        adapter = dev_path.rsplit("/", 1)[0]
-        reply = await bus.call(Message(destination="org.bluez", path=adapter, interface="org.bluez.Adapter1",
-                                       member="RemoveDevice", signature="o", body=[dev_path]))
-        if reply.message_type.name == "ERROR":
-            raise BleError(f"RemoveDevice failed: {reply.error_name} {reply.body}")
 
-    async def ensure_agent(self, passkey: int) -> str:
-        """Register a KeyboardOnly agent once per process; later calls only update the passkey."""
-        from dbus_fast.service import ServiceInterface, method
+async def handshake(client, k: bytes, timeout_s: float = 5.0, *, wrong_probe: bool = False) -> dict[str, Any]:
+    """Run HELLO / CHALLENGE / PROOF / OK on the Auth characteristic. Returns {ok, session, info,
+    ms, ...}. The server MAC is checked before the proof is sent; with a mismatch the proof is not
+    sent (wrong passphrase or fake device), unless `wrong_probe` asks to send the unchecked proof to
+    see the device answer FAIL and drop the link (wrong-passphrase test only)."""
+    sess = A.Session(k)
+    inbox: asyncio.Queue[bytes] = asyncio.Queue()
+    t0 = time.monotonic()
+    await asyncio.wait_for(client.start_notify(P.AUTH_UUID, lambda _c, d: inbox.put_nowait(bytes(d))), 10)
 
-        bus = await self._ensure_bus()
-        if self.agent is not None and self.agent_registered:
-            self.agent.passkey = passkey
-            return "agent already registered"
-        log = self.agent_log
-
-        class Agent(ServiceInterface):
-            def __init__(self, pk):
-                super().__init__("org.bluez.Agent1")
-                self.passkey = pk
-
-            @method()
-            def Release(self):  # noqa: N802
-                log.append("Release")
-
-            @method()
-            def RequestPasskey(self, device: "o") -> "u":  # noqa: F821,N802
-                log.append(f"RequestPasskey {device}")
-                return self.passkey
-
-            @method()
-            def DisplayPasskey(self, device: "o", passkey: "u", entered: "q"):  # noqa: F821,N802
-                log.append(f"DisplayPasskey {passkey:06d}")
-
-            @method()
-            def RequestConfirmation(self, device: "o", passkey: "u"):  # noqa: F821,N802
-                log.append(f"RequestConfirmation {passkey:06d}")
-
-            @method()
-            def RequestAuthorization(self, device: "o"):  # noqa: F821,N802
-                log.append("RequestAuthorization")
-
-            @method()
-            def AuthorizeService(self, device: "o", uuid: "s"):  # noqa: F821,N802
-                pass
-
-            @method()
-            def Cancel(self):  # noqa: N802
-                log.append("Cancel")
-
-        if self.agent is None:
-            self.agent = Agent(passkey)
-            bus.export(AGENT_PATH, self.agent)
-        self.agent.passkey = passkey
-        intro = await bus.introspect("org.bluez", "/org/bluez")
-        mgr = bus.get_proxy_object("org.bluez", "/org/bluez", intro).get_interface("org.bluez.AgentManager1")
+    async def nxt(what: str) -> bytes:
         try:
-            await mgr.call_register_agent(AGENT_PATH, "KeyboardOnly")
-        except Exception as e:
-            if "AlreadyExists" not in str(e):
-                raise
-        note = "agent registered"
+            return await asyncio.wait_for(inbox.get(), timeout_s)
+        except asyncio.TimeoutError:
+            raise BleError(f"auth: no {what} within {timeout_s:.0f} s") from None
+
+    await asyncio.wait_for(client.write_gatt_char(P.AUTH_UUID, sess.hello(), response=True), 10)
+    ch = await nxt("CHALLENGE")
+    proof = sess.proof(ch)
+    if proof is None:
+        res: dict[str, Any] = {"ok": False, "stage": "challenge",
+                               "reason": "server MAC does not match: wrong passphrase or not a genuine device; "
+                                         "no proof sent"}
+        if not wrong_probe or len(ch) != A.CHALLENGE_LEN:
+            return res
+        await asyncio.wait_for(client.write_gatt_char(P.AUTH_UUID, sess.proof_unchecked(ch), response=True), 10)
         try:
-            await mgr.call_request_default_agent(AGENT_PATH)
-            note += " (default)"
-        except Exception as e:  # another default agent, e.g. a desktop applet
-            note += f" (not default: {e})"
-        self.agent_registered = True
-        return note
+            ans = await nxt("FAIL")
+            res["device_answer"] = "FAIL" if ans[:1] == bytes([A.FAIL]) else ans[:1].hex()
+        except BleError as e:
+            res["device_answer"] = str(e)
+        end = time.monotonic() + 3
+        while client.is_connected and time.monotonic() < end:
+            await asyncio.sleep(0.05)
+        res["device_dropped_link"] = not client.is_connected
+        res["drop_after_ms"] = round((time.monotonic() - t0) * 1000)
+        return res
+    await asyncio.wait_for(client.write_gatt_char(P.AUTH_UUID, proof, response=True), 10)
+    ok = await nxt("OK")
+    ms = round((time.monotonic() - t0) * 1000)
+    if ok[:1] != bytes([A.OK]):
+        return {"ok": False, "stage": "proof", "reason": f"device answered {ok[:1].hex()} (FAIL) to the proof", "ms": ms}
+    info_pt = sess.open(A.CHR_INFO, ok[1:])
+    if info_pt is None:
+        return {"ok": False, "stage": "ok", "reason": "sealed info in OK did not open", "ms": ms}
+    return {"ok": True, "session": sess, "info": P.decode_info(info_pt), "ms": ms}
 
 
 # ---------------------------------------------------------------------- tool implementation
 
 class BleTool:
-    def __init__(self, bluez: _BlueZ | None = None):
+    def __init__(self, passphrase_resolver: Callable[[str | None], tuple[str, str]] = A.resolve_passphrase):
         self.lock = asyncio.Lock()
-        self.bluez = bluez or _BlueZ()
+        self._resolve_pp = passphrase_resolver
+        self._keys: dict[str, bytes] = {}  # source + SHA-256 of the passphrase -> K (PBKDF2 once per process)
         self._cmd_ids = itertools.cycle(range(1, 256))
         self._seen: dict[str, tuple[str | None, Any]] = {}  # address -> (name, BLEDevice)
 
-    async def _bonded_map(self) -> dict[str, dict[str, Any]]:
-        try:
-            return await asyncio.wait_for(self.bluez.devices(), 5)
-        except Exception as e:
-            logger.info("BlueZ device query failed: %s", e)
-            return {}
+    def _key(self, passphrase: str | None) -> tuple[bytes, str]:
+        pp, source = self._resolve_pp(passphrase)
+        tag = source + ":" + hashlib.sha256(pp.encode()).hexdigest()
+        k = self._keys.get(tag)
+        if k is None:
+            k = self._keys[tag] = A.derive_key(pp)
+        return k, source
 
     async def _scan(self, timeout_s: float) -> dict[str, tuple[Any, Any]]:
         from bleak import BleakScanner
@@ -295,11 +292,10 @@ class BleTool:
         return found
 
     async def _resolve(self, query: str, scan_s: float = 8.0) -> tuple[Any, str, str | None]:
-        """(BLEDevice or address str, address, name). Scans if the device was not seen recently."""
+        """(BLEDevice, address, name). Scans if the device was not seen recently."""
         from bleak import BleakScanner
 
-        bonded = await self._bonded_map()
-        cands = [(a, n) for a, (n, _) in self._seen.items()] + [(a, d["name"]) for a, d in bonded.items()]
+        cands = [(a, n) for a, (n, _) in self._seen.items()]
         addr = match_device(cands, query)
         if addr is None:
             await self._scan(scan_s)
@@ -308,7 +304,7 @@ class BleTool:
         if addr is None:
             raise BleError(f"no BLE device matching {query!r} found (scanned {scan_s:.0f} s); is it powered and "
                            "advertising? Another central (phone/PWA) connected to it stops its advertising.")
-        name = self._seen.get(addr, (None, None))[0] or bonded.get(addr, {}).get("name")
+        name = self._seen.get(addr, (None, None))[0]
         dev = await asyncio.wait_for(BleakScanner.find_device_by_address(addr, timeout=scan_s), scan_s + 5)
         if dev is None:
             raise BleError(f"{addr} ({name}) not advertising right now (scanned {scan_s:.0f} s)")
@@ -330,167 +326,113 @@ class BleTool:
         except Exception as e:
             logger.info("disconnect failed: %s", e)
 
-    @staticmethod
-    async def _read(client, uuid: str, timeout_s: float = 8.0) -> bytes:
+    async def _open_link(self, query: str, passphrase: str | None, history: bool = False):
+        """Resolve, connect, authenticate, subscribe. Returns (link, address, name); the caller
+        disconnects link.client (also on error: the client is attached to the raised BleError)."""
+        k, _source = self._key(passphrase)
+        dev, addr, name = await self._resolve(query)
+        client = await self._connect(dev)
         try:
-            return bytes(await asyncio.wait_for(client.read_gatt_char(uuid), timeout_s))
-        except asyncio.TimeoutError:
-            raise BleError(f"read {uuid[4:8]} timed out after {timeout_s:.0f} s (no bond? an encrypted read "
-                           "without a bond hangs; run ble_pair first)") from None
-
-    async def _require_bond(self, addr: str) -> dict[str, Any] | None:
-        bonded = await self._bonded_map()
-        d = bonded.get(addr)
-        if d is not None and not d["paired"]:
-            raise BleError(f"{addr} is not bonded with this PC; run ble_pair first")
-        return d
+            hs = await handshake(client, k)
+            if not hs["ok"]:
+                raise BleError(f"authentication failed at {hs['stage']}: {hs['reason']}")
+            link = Link(client, hs["session"])
+            link.info, link.auth_ms = hs["info"], hs["ms"]
+            await link.subscribe(history=history and link.info.get("role") == "receiver")
+            return link, addr, name
+        except BaseException:
+            await self._disconnect(client)
+            raise
 
     # -- tools
     async def scan(self, timeout_s: float) -> dict[str, Any]:
         async with self.lock:
             found = await self._scan(timeout_s)
-            bonded = await self._bonded_map()
             out = []
             for addr, (dev, adv) in found.items():
                 name = adv.local_name or dev.name
-                if not is_webasto(name, adv.service_uuids):
-                    continue
-                b = bonded.get(addr.upper(), {})
-                out.append({"address": addr.upper(), "name": name, "rssi": adv.rssi,
-                            "bonded": b.get("paired", False), "connected_to_this_pc": b.get("connected", False)})
-            seen = {d["address"] for d in out}
-            not_seen = [{"address": a, "name": d["name"], "bonded": d["paired"], "connected_to_this_pc": d["connected"]}
-                        for a, d in bonded.items() if a not in seen and is_webasto(d["name"], d["uuids"])]
+                if is_webasto(name, adv.service_uuids):
+                    out.append({"address": addr.upper(), "name": name, "rssi": adv.rssi})
             out.sort(key=lambda d: -(d["rssi"] or -999))
-            return {"advertising": out, "known_to_bluez_not_advertising": not_seen}
+            return {"advertising": out}
 
-    async def pair(self, query: str, passkey: int | str | None) -> dict[str, Any]:
+    async def auth(self, query: str, passphrase: str | None, wrong_passphrase: bool = False) -> dict[str, Any]:
+        """Handshake only. wrong_passphrase: use a random wrong key, expect the server MAC check to
+        fail, then send the unchecked proof and report whether the device answers FAIL and drops."""
         async with self.lock:
-            pk, source = resolve_passkey(passkey)
+            if wrong_passphrase:
+                k, source = A.derive_key("wrong-" + os.urandom(8).hex()), "random wrong passphrase"
+            else:
+                k, source = self._key(passphrase)
             dev, addr, name = await self._resolve(query)
-            pre = (await self._bonded_map()).get(addr)
-            if pre and pre["paired"]:
-                return {"ok": True, "address": addr, "name": name, "already_bonded": True,
-                        "message": "already bonded; ble_unpair first to pair again"}
-            agent_note = await asyncio.wait_for(self.bluez.ensure_agent(pk), 10)
-            self.bluez.agent_log.clear()
             client = None
-            step = "connect"
             try:
+                t0 = time.monotonic()
                 client = await self._connect(dev)
-                step = "pair"
-                await asyncio.wait_for(client.pair(), 40)
-                step = "verify (read info)"
-                await asyncio.sleep(0.5)
-                if not client.is_connected:
-                    raise BleError("device dropped the connection right after pairing: the passkey is "
-                                   "probably wrong (it must match BLE_PASSKEY in the firmware's credentials.h)")
-                info = P.decode_info(await self._read(client, P.INFO_UUID, 10))
-                return {"ok": True, "address": addr, "name": name, "passkey_source": source, "agent": agent_note,
-                        "agent_log": list(self.bluez.agent_log), "info": info}
-            except Exception as e:
-                reason = f"{step}: {type(e).__name__}: {e}"
-                if step == "verify (read info)" and client is not None and not client.is_connected:
-                    reason += " (device disconnected: wrong passkey?)"
-                removed = False
-                post = (await self._bonded_map()).get(addr)
-                if post and post["paired"]:  # half bond on our side only: drop it, it would not work
-                    try:
-                        await self._disconnect(client)
-                        client = None
-                        await self.bluez.remove_device(post["path"])
-                        removed = True
-                    except Exception as e2:
-                        reason += f"; removing stale bond failed: {e2}"
-                return {"ok": False, "address": addr, "name": name, "reason": reason, "passkey_source": source,
-                        "agent_log": list(self.bluez.agent_log), "stale_bond_removed": removed,
-                        "hint": "check that the passkey equals BLE_PASSKEY of the flashed firmware, remove stale "
-                                "bonds with ble_unpair (and 'Bindungen loeschen' on the device), then retry"}
+                connect_ms = round((time.monotonic() - t0) * 1000)
+                hs = await handshake(client, k, wrong_probe=wrong_passphrase)
+                hs.pop("session", None)
+                return {"address": addr, "name": name, "passphrase_source": source, "connect_ms": connect_ms,
+                        "handshake_ms": hs.pop("ms", None), **hs}
             finally:
                 await self._disconnect(client)
 
-    async def unpair(self, query: str) -> dict[str, Any]:
+    async def read(self, query: str, passphrase: str | None = None) -> dict[str, Any]:
         async with self.lock:
-            bonded = await self._bonded_map()
-            cands = [(a, d["name"]) for a, d in bonded.items()]
-            addr = match_device(cands, query)
-            if addr is None or addr not in bonded:
-                return {"ok": False, "reason": f"{query!r} not known to BlueZ", "known": [c for c in cands]}
-            await asyncio.wait_for(self.bluez.remove_device(bonded[addr]["path"]), 10)
-            self._seen.pop(addr, None)
-            return {"ok": True, "address": addr, "name": bonded[addr]["name"], "was_paired": bonded[addr]["paired"]}
-
-    async def read(self, query: str) -> dict[str, Any]:
-        async with self.lock:
-            dev, addr, name = await self._resolve(query)
-            await self._require_bond(addr)
-            client = None
+            link, addr, name = await self._open_link(query, passphrase)
             try:
-                client = await self._connect(dev)
-                info = P.decode_info(await self._read(client, P.INFO_UUID))
-                status = decode_status_safe(await self._read(client, P.STATUS_UUID))
-                return {"address": addr, "name": name, "info": info, "status": status}
+                raw = await link.first_status()
+                return {"address": addr, "name": name, "handshake_ms": link.auth_ms, "info": link.info,
+                        "status_len": len(raw), "status": decode_status_safe(raw)}
             finally:
-                await self._disconnect(client)
+                await self._disconnect(link.client)
 
     async def command(self, query: str, op: str | int, target_c: int | None, duration_min: int | None,
-                      timeout_s: float, dbm: int | None = None) -> dict[str, Any]:
+                      timeout_s: float, dbm: int | None = None, max_age_min: int = 0,
+                      passphrase: str | None = None) -> dict[str, Any]:
         async with self.lock:
             cmd_id = next(self._cmd_ids)
-            payload = P.encode_command(op, cmd_id, target_c, duration_min, dbm)
-            dev, addr, name = await self._resolve(query)
-            await self._require_bond(addr)
-            results: asyncio.Queue[bytes] = asyncio.Queue()
-            statuses: list[tuple[float, bytes]] = []
-            t0 = time.monotonic()
-            client = None
+            payload = P.encode_command(op, cmd_id, target_c, duration_min, dbm, max_age_min=max_age_min)
+            is_hist = payload[0] == P.OP["history_get"]
+            link, addr, name = await self._open_link(query, passphrase, history=is_hist)
             try:
-                client = await self._connect(dev)
-                await asyncio.wait_for(client.start_notify(P.RESULT_UUID, lambda _c, d: results.put_nowait(bytes(d))), 10)
-                await asyncio.wait_for(
-                    client.start_notify(P.STATUS_UUID, lambda _c, d: statuses.append((time.monotonic() - t0, bytes(d)))), 10)
-                await asyncio.wait_for(client.write_gatt_char(P.COMMAND_UUID, payload, response=True), 10)
-                seq = await collect_results(results, cmd_id, timeout_s)
-                final_status = None
-                try:
-                    final_status = decode_status_safe(await self._read(client, P.STATUS_UUID))
-                except Exception as e:
-                    final_status = {"error": str(e)}
-                return {
-                    "address": addr, "name": name, "op": P.OP_NAME[payload[0]], "payload": payload.hex(" "),
-                    **seq,
+                await link.first_status()
+                await link.write_command(payload)
+                seq = await collect_results(link.results, cmd_id, timeout_s)
+                if is_hist:
+                    await asyncio.sleep(0.5)  # trailing chunks
+                await asyncio.sleep(0.3)
+                res = {
+                    "address": addr, "name": name, "handshake_ms": link.auth_ms, "op": P.OP_NAME[payload[0]],
+                    "payload": payload.hex(" "), **seq,
                     "status_notifications": [
                         {"t_s": round(t, 2), "phase": s.get("phase"), "error": s.get("error", {}).get("name")
                          if isinstance(s.get("error"), dict) else s.get("error"),
                          "climate": s.get("climate", {}).get("status") if isinstance(s.get("climate"), dict) else None,
                          "last_cmd": s.get("last_cmd")}
-                        for t, s in ((t, decode_status_safe(b)) for t, b in dedup_consecutive(statuses))
+                        for t, s in ((t, decode_status_safe(b)) for t, b in dedup_consecutive(link.statuses))
                     ],
-                    "final_status": final_status,
+                    "final_status": decode_status_safe(link.statuses[-1][1]) if link.statuses else None,
+                    "rejected_frames": link.rejected,
                 }
+                if is_hist:
+                    res["history"] = summarize_history(link.history)
+                return res
             finally:
-                await self._disconnect(client)
+                await self._disconnect(link.client)
 
-    async def watch(self, query: str, seconds: float) -> dict[str, Any]:
+    async def watch(self, query: str, seconds: float, passphrase: str | None = None) -> dict[str, Any]:
         async with self.lock:
-            dev, addr, name = await self._resolve(query)
-            await self._require_bond(addr)
-            statuses: list[tuple[float, bytes]] = []
-            client = None
+            link, addr, name = await self._open_link(query, passphrase)
             try:
-                client = await self._connect(dev)
-                t0 = time.monotonic()
-                first = await self._read(client, P.STATUS_UUID)
-                statuses.append((0.0, first))
-                await asyncio.wait_for(
-                    client.start_notify(P.STATUS_UUID, lambda _c, d: statuses.append((time.monotonic() - t0, bytes(d)))), 10)
+                await link.first_status()
                 await asyncio.sleep(seconds)
-                uniq = dedup_consecutive(statuses)
-                return {"address": addr, "name": name, "seconds": seconds,
-                        "notifications": len(statuses) - 1, "distinct": len(uniq),
+                uniq = dedup_consecutive(link.statuses)
+                return {"address": addr, "name": name, "seconds": seconds, "handshake_ms": link.auth_ms,
+                        "notifications": len(link.statuses), "distinct": len(uniq), "rejected_frames": link.rejected,
                         "sequence": [{"t_s": round(t, 2), **decode_status_safe(b)} for t, b in uniq]}
             finally:
-                await self._disconnect(client)
+                await self._disconnect(link.client)
 
 
 async def guarded(coro: Awaitable[dict[str, Any]], timeout_s: float) -> dict[str, Any]:
@@ -499,10 +441,10 @@ async def guarded(coro: Awaitable[dict[str, Any]], timeout_s: float) -> dict[str
         return await asyncio.wait_for(coro, timeout_s)
     except asyncio.TimeoutError:
         return {"ok": False, "error": f"BLE operation exceeded {timeout_s:.0f} s and was cancelled"}
-    except BleError as e:
+    except (BleError, A.AuthError) as e:
         return {"ok": False, "error": str(e)}
     except ImportError as e:
-        return {"ok": False, "error": f"bleak/dbus-fast not installed: {e}"}
+        return {"ok": False, "error": f"bleak/cryptography not installed: {e}"}
     except Exception as e:
         logger.warning("BLE error: %s", e, exc_info=True)
         return {"ok": False, "error": f"{type(e).__name__}: {e}"}

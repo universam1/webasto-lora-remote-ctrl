@@ -8,7 +8,7 @@ from mcp.client.stdio import stdio_client
 
 EXPECTED = {
     "list_devices", "attach", "detach", "detach_all", "read_log", "send_command", "reset_device", "health",
-    "ble_scan", "ble_pair", "ble_unpair", "ble_read", "ble_command", "ble_watch",
+    "ble_scan", "ble_auth", "ble_read", "ble_command", "ble_watch",
 }
 
 
@@ -25,4 +25,5 @@ def test_server_lists_tools_over_stdio():
 
     names, text = asyncio.run(run())
     assert EXPECTED <= names
+    assert not {"ble_pair", "ble_unpair"} & names  # no BLE pairing any more
     assert text == "nothing attached"

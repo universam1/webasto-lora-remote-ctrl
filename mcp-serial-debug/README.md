@@ -72,11 +72,10 @@ Call `detach_all()` (or `detach(device)`) first, then attach again after flashin
 
 | Tool | What it does |
 |---|---|
-| `ble_scan(timeout_s=8)` | Webasto devices (name `Webasto-*` or service UUID) with address, name, RSSI and bond state; also bonded devices that are not advertising. |
-| `ble_pair(name_or_address, passkey=None)` | Bonds this PC with the device through a BlueZ passkey agent. |
-| `ble_unpair(name_or_address)` | Removes the bond on this PC. |
-| `ble_read(name_or_address)` | Reads and decodes info (role, transport, fw) and status (phase, flags, error, temperatures, voltage, odometer, climate session, LoRa link, last command). |
-| `ble_command(name_or_address, op, target_c=None, duration_min=None, timeout_s=25)` | `heat`, `stop`, `climate_set`, `climate_off`, `query` (or 1..5). Returns the result stages (queued, sent, acked, done/failed with CmdResult name), the status notifications seen and the final status. |
+| `ble_scan(timeout_s=8)` | Webasto devices (name `Webasto-*` or service UUID) with address, name and RSSI. |
+| `ble_auth(name_or_address, wrong_passphrase=False, passphrase=None)` | Runs only the handshake and reports ok, connect and handshake time and the info. `wrong_passphrase=True` uses a random wrong key and reports whether the device answers FAIL and drops the link. |
+| `ble_read(name_or_address)` | Decodes the sealed info (role, transport, fw) and the first status notification (phase, flags, error, temperatures, voltage, odometer, climate session, LoRa link, last command). |
+| `ble_command(name_or_address, op, target_c=None, duration_min=None, timeout_s=25, dbm=None, max_age_min=0)` | `heat`, `stop`, `climate_set`, `climate_off`, `query`, `tx_power`, `history_get` (or 1..7). Returns the result stages (queued, sent, acked, done/failed with CmdResult name), the status notifications seen and the last status; `history_get` also returns a summary of the downloaded history (header with total records and tiers, record count, end marker). |
 | `ble_watch(name_or_address, seconds=10)` | Decoded status sequence from notifications, consecutive duplicates removed. |
 
 `name_or_address` is `receiver`, `sender`, the full BLE name, a unique part of it (`RX`, `89F2`) or a
@@ -84,23 +83,22 @@ MAC. The decoders live in `webasto_serial_debug/profile.py` and mirror `lib/weba
 and `pwa/parser.js`.
 
 BLE calls run one at a time on the server's asyncio loop. Every step has its own timeout, every call
-has an overall limit, and the connection is always closed at the end. An encrypted read without a
-bond would otherwise hang for about 30 s. A device that a phone or the PWA is connected to stops
-advertising, so it will not show up in a scan.
+has an overall limit, and the connection is always closed at the end. A device that a phone or the
+PWA is connected to stops advertising, so it will not show up in a scan.
 
-### Pairing
+### Authentication
 
-- **No pairing window:** a central that knows the passkey can bond at any time, there is no menu
-  step on the device. With a wrong passkey the device drops the connection right after pairing, and
-  `ble_pair` reports that and removes the half-made bond on the PC.
-- **Passkey source, in this order:** the `passkey` parameter, env `WEBASTO_BLE_PASSKEY`, the
-  `BLE_PASSKEY` define in `../include/credentials.h` (the server reads only that line). The
-  firmware has no default passkey; without a source `ble_pair` fails.
-- A BlueZ agent (KeyboardOnly) on the system D-Bus answers the passkey request. It is registered once
-  per server process and becomes the default agent if no other one is.
+There is no BLE pairing (`docs/ble-app-auth.md`). Every call connects, runs HELLO, CHALLENGE, PROOF
+and OK on the Auth characteristic and then exchanges only sealed frames (AES-128-GCM, one counter
+per direction, the characteristic number as AAD). `webasto_serial_debug/ble_auth.py` mirrors
+`lib/webasto_core/ble_session.h` and `pwa/blecrypto.js`; it checks the server MAC before it sends the
+proof and drops frames that are forged, replayed or moved to another characteristic.
 
-`ble_read`, `ble_command` and `ble_watch` refuse to run if BlueZ knows the device but it is not
-bonded.
+- **Passphrase source, in this order:** the `passphrase` parameter, env `WEBASTO_BLE_PASSPHRASE`, the
+  `BLE_PASSPHRASE` define in `../include/credentials.h` (the server parses only that line). It is
+  never logged or returned. The key (PBKDF2, 20000 iterations) is derived once per server process.
+- A device that gets a wrong proof answers FAIL and drops the link; a link that does not
+  authenticate within 5 s is dropped too.
 
 ## Tests
 
@@ -111,6 +109,8 @@ bonded.
 - `test_serial_pty.py`: a fake ESP32 on a pseudo-terminal: attach without reset, grep/since, send
   with wait_for, reset pulse, health counts, recovery after read errors. A guard fails any test that
   tries to open a non-pty port.
-- `test_ble_logic.py`: name/address matching, passkey source, result-stage collection, and a full
-  command/read/watch flow against a fake client.
+- `test_ble_logic.py`: the reference vector (K, MACs, SK, sealed command), seal/open with counters,
+  replay, wrong characteristic and tampering, wrong server MAC, passphrase source, name/address
+  matching, result-stage collection, the history summary, and handshake/read/command/watch/
+  history flows against a fake device that runs the server end of the protocol.
 - `test_stdio.py`: starts the server over stdio and lists its tools.
