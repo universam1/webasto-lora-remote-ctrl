@@ -25,13 +25,13 @@ open points are listed below.
 | Heater status | 0x3E5 | 8 bytes | every 200 ms while the bus is awake, see layout |
 | Heater active echo | 0x3E3 | byte 4 `01`/`00` | about 40–120 ms after 0x3E5 |
 
-All known IDs in one place: `can-t5-id-reference.md`.
+All known IDs in one place: `can-t5-komfort-can.md`.
 
 The bus runs at 100 kbit/s. Tap point: radio Quadlock **A9 = CAN-H, A10 = CAN-L**, plus GND.
 **No terminating resistor**: the vehicle bus is already terminated. The WCMCU-230 module carries
 a 120 Ohm resistor (R2, `docs/hw/wcmcu-230-schematic.png`); it is removed on the receiver's module
 (2026-11-30). The bus is low-speed fault-tolerant CAN (ISO 11898-3), measured: asleep, CAN-L
-sits at 5-12 V and CAN-H at 0 V (`can-t5-id-reference.md`, Conventions); high-speed CAN would
+sits at 5-12 V and CAN-H at 0 V (`can-t5-komfort-can.md`, Conventions); high-speed CAN would
 idle both at about 2.5 V. On FT-CAN every node terminates CAN-H and CAN-L to its own RTH/RTL
 pins (total about 100 Ohm over all nodes); a 120 Ohm across CAN-H/CAN-L is not part of that
 scheme and loads the bus.
@@ -499,7 +499,7 @@ see "Vent tests on 2026-11-29". Steps 1–2 and 7 are still open; repeat B, C, E
 - Status poll without side effects: repeat the roof unit's current 0x5D3 value as a wake frame
   and read 0x3E5 for about 1 s.
 
-**3. Drive test on the Komfort-CAN** (protocol in `can-t5-vehicle-signals.md`)
+**3. Drive test on the Komfort-CAN** (protocol in `can-t5-komfort-can.md`)
 - Ignition off, on, off; voltage against the multimeter (0x571); engine start and 2000 rpm.
 - Doors, lights, turn signals, reverse gear (0x470).
 - Steady 30, 50 and 80 km/h against GPS: find speed (0x351/0x320) and RPM (0x353).
