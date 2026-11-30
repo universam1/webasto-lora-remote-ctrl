@@ -64,7 +64,7 @@ without waking the bus itself. To test: does the RX pin stay quiet while the bus
 
 Status 2026-11-30: logic in `lib/webasto_core/power_policy.h` (native tests in
 `test/test_power_policy/`), applied by `src/receiver/power_task.cpp`. It is only active in
-`[env:receiver_idf_sleep]` (`RX_LIGHT_SLEEP=1`); all other builds never sleep. Bench-tested 2026-11-30 (Active -> Sleep after 60 s, LoRa query answered from Sleep, no current measurement yet); not tested in a
+the receiver (`[env:receiver]`, IDF only since 2026-11-30). Bench-tested 2026-11-30 (Active -> Sleep after 60 s, LoRa query answered from Sleep, no current measurement yet); not tested in a
 device yet.
 
 **What runs in each state**
@@ -77,7 +77,7 @@ device yet.
 | WiFi / MQTT | stays associated (modem sleep at DTIM) | connected, publishes once | connected |
 | CAN (TWAI) | driver uninstalled, TX recessive, Rs high (standby) | listen-only, one wake frame after WiFi is up | as today |
 | Task periods | at least 100 ms each (`rt::setLoopFloorMs`) | normal (2–100 ms) | normal |
-| OLED | own rule: off 10 min after the last input (`RX_OLED_TIMEOUT_MS`), in every state | | |
+| OLED | off | off | on (follows the power state, no own timeout since 2026-11-30) |
 
 **Transitions**
 
@@ -109,7 +109,6 @@ device yet.
 | `wifiRetryDelayMs()` | 10, 20, 40, 80 … min, at most 12 h | `power_policy.h` | back-off after failed windows |
 | `canWakeHoldoffMs` | 30 min | `PowerParams` | CAN RX wake ignored after a window |
 | sleep floor | 100 ms | `power_task.cpp` | minimum task period in Sleep |
-| `RX_OLED_TIMEOUT_MS` | 10 min | `project_config.h` | OLED off |
 | `LORA_SENDER_ACTIVE_MS` | 30 min | `project_config.h` | LoRa status window (unchanged) |
 | `CAN_WAKE_INTERVAL_MS` | 60 s | `project_config.h` | wake frames while heating (unchanged, Active only) |
 | BLE auth timeout | 5 s | `ble_session.h` | unauthenticated link dropped |
@@ -226,8 +225,8 @@ of `HeaterCan::begin()`.
 
 Until the wire is soldered GPIO33 drives nothing, so flashing earlier is harmless.
 
-**IDF build (`pio run -e receiver_idf`, 2026-11-30).** Builds; not yet flashed or tested on a
-device. Receiver as Arduino 2.0.17 on IDF 4.4.7 (`framework = arduino, espidf`, platform pinned
+**IDF build (`pio run -e receiver`, 2026-11-30).** The only build of sender and receiver since
+2026-11-30; flashed and bench-tested (see "Bench results"). Receiver as Arduino 2.0.17 on IDF 4.4.7 (`framework = arduino, espidf`, platform pinned
 to espressif32 6.12.0 for all environments). Static RAM 16.5 % (54 028 B; Arduino build 18.5 %),
 flash 65.8 % (1 294 069 B of 1 966 080; Arduino build 67.9 %). A clean build takes 7-9 min.
 
@@ -243,7 +242,7 @@ What it needs compared to `[env:receiver]`:
 | `-D CONFIG_NIMBLE_CPP_IDF=1` | esp-nimble-cpp as a PIO library does not see its Kconfig default (2.3.4 failed without it) |
 | `-Wno-int-in-bool-context`, `-Wno-error=switch` | warnings that this build treats as errors |
 
-Generated and ignored by git: `sdkconfig.receiver_idf`, `managed_components/`, `dependencies.lock`.
+Generated and ignored by git: `sdkconfig.receiver`, `sdkconfig.sender`, `managed_components/`, `dependencies.lock`.
 
 Facts from the generated sdkconfig: `CONFIG_ESP32_RTC_CLK_SRC_INT_RC=y` and
 `CONFIG_BTDM_CTRL_LPCLK_SEL_MAIN_XTAL=y`, so automatic light sleep is only possible while BLE is
@@ -257,7 +256,7 @@ sizes), BLE with esp-nimble-cpp (handshake, two phones), then `esp_pm_configure(
 
 **Quick wins (implemented 2026-11-30, not measured).**
 
-- OLED off after 10 min without input (`RX_OLED_TIMEOUT_MS`, 0 = never); `OledUi::setPowerSave`
+- OLED off with the power state (was: 10 min without input); `OledUi::setPowerSave`
   existed but was never called. The first button press opens the menu and turns the display
   on; there is no "wake only" press.
 - CPU at 80 MHz: tried and **dropped** 2026-11-30. The receiver is meant to sleep most of the
@@ -340,3 +339,20 @@ path 1.2 s from `WiFi.begin` to IP on WRES.
 [esp_wpa.h](https://sourcevu.sysprogs.com/espressif/esp-idf/files/components/wpa_supplicant/esp_supplicant/include/esp_wpa.h)),
 and a PMKSA would not survive a reboot anyway. Not worth pursuing on this core; the full EAP
 exchange with the fast path already takes about 1 s.
+
+
+## Bench results (2026-11-30, TTGO receiver, IDF 4.4.7, no current measurement yet)
+
+- `esp_pm_configure` needs `min_freq_mhz` equal to the crystal (`rtc_clk_xtal_freq_get()`, 26 MHz on
+  the TTGO); a fixed 40 returned `ESP_ERR_INVALID_ARG`.
+- Proof of sleep: the CPU cycle counter stops in light sleep, `esp_timer` does not. In Sleep the mean
+  CPU clock is 27 to 30 MHz over 10 s windows (awake: 240 MHz), so the CPU sleeps most of the time.
+  `CONFIG_PM_PROFILING=y` and the power task print the PM lock table and mode times.
+- What still wakes the CPU: `rtos0`/`rtos1` (tasks with a 100 ms floor, about 20 % and 8 %), the WiFi
+  lock (about 9 %). Next: stretch the task floors in Sleep, find the Core 0 task.
+- Wake sources tested: LoRa packet (DIO0), MQTT command (over the associated WiFi), timer (passive
+  window, `RX_PASSIVE_INTERVAL_MS` shortened for the bench), CAN RX (a passive window starts at the first
+  dominant bit; seen right after boot, source not confirmed). The wake reason is logged with every
+  state change (`lora= button= cmd= ble= canRx= timer=`).
+- Build-time BLE key: `tools/ble_key.py` derives K from `BLE_PASSPHRASE` (same salt and iterations as
+  `ble_session.h`), the device skips PBKDF2. Sender boot to BLE advertising: 2 s (was 12 s).

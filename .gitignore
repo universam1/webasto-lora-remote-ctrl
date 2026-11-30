@@ -9,7 +9,9 @@ include/credentials.h
 .vscode/c_cpp_properties.json
 
 # ESP-IDF build ([env:receiver_idf]): generated
-sdkconfig.receiver_idf*
+sdkconfig.receiver*
+sdkconfig.sender*
 sdkconfig.old
 managed_components/
 dependencies.lock
+include/ble_key.h

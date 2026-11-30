@@ -920,10 +920,8 @@ void setup()
   Serial.println("[SETUP] Menu button initialized on GPIO0");
 
   // Initialize battery ADC (GPIO35 on TTGO LoRa32 v1.0)
-#ifdef ARDUINO_ARCH_ESP32
   adcAttachPin(VBAT_ADC_PIN);
   analogSetPinAttenuation(VBAT_ADC_PIN, ADC_11db);
-#endif
 
   // Enable LoRa interrupt LAST to avoid any interference from other setup
   if (ok) {
