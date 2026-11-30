@@ -11,6 +11,7 @@
 #include "ble_server.h"
 #include "can_monitor.h"
 #include "history_store.h"
+#include "ble_key.h"
 #include "project_config.h"
 #include "status_codec.h"
 #include "task_stacks.h"
@@ -19,7 +20,7 @@
 #ifndef FW_VERSION
 #define FW_VERSION "phase-d"
 #endif
-// BLE_PASSPHRASE comes from include/credentials.h (project_config.h stops the build without it).
+// kBleKey is derived from BLE_PASSPHRASE of include/credentials.h at build time (tools/ble_key.py).
 
 namespace rx {
 namespace {
@@ -128,7 +129,7 @@ void startBleTask() {
   }
   Serial.printf("[setup] BLE name: %s\n", name);
   if (!g_ble.begin(ctx().cmdQueue, ble::RoleReceiver, transport, FW_VERSION, name,
-                   BLE_PASSPHRASE)) {
+                   kBleKey)) {
     Serial.println("[setup] BLE begin failed");
     return;  // bleOk stays false
   }

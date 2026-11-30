@@ -192,7 +192,6 @@ void uiTaskFn(void*) {
   uint32_t lastRx = 0, lastTx = 0;
   bool lastOn = false;
   bool ledInit = false;
-  uint32_t lastActivityMs = millis();
   bool oledOn = true;
 
   for (;;) {
@@ -221,12 +220,11 @@ void uiTaskFn(void*) {
 
     const bool menuOpen = g_menu.getState() == MenuState::Visible;
     const bool pageReq = g_menu.consumePageRequest();
-    if (menuOpen || g_menu.isButtonDown() || pageReq) lastActivityMs = now;
     const wh::HomeInput homeIn = makeHomeInput(snap, haveSnap);
     // A press that only wakes the display does not step the page.
     if (pageReq && oledOn) g_nav.press(now, homeIn);
     c.menuOpen.store(menuOpen);
-    const bool wantOn = RX_OLED_TIMEOUT_MS == 0 || (uint32_t)(now - lastActivityMs) < RX_OLED_TIMEOUT_MS;
+    const bool wantOn = ctx().displayOn.load();
     if (wantOn != oledOn) {
       oledOn = wantOn;
       g_ui.setPowerSave(!oledOn);

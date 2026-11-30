@@ -8,9 +8,8 @@
 namespace ble {
 namespace auth {
 
-// K = PBKDF2-HMAC-SHA256(passphrase, kSalt, kPbkdf2Iter). Takes about 1-2 s on the ESP32; call
-// once at BLE start. Returns false on an mbedtls error.
-bool deriveKey(const char* passphrase, uint8_t out[kKeyLen]);
+// K = PBKDF2-HMAC-SHA256(passphrase, kSalt, kPbkdf2Iter) is computed at build time
+// (tools/ble_key.py); the device never runs PBKDF2.
 
 // HMAC-SHA256 and AES-128-GCM through mbedtls.
 const Crypto& mbedCrypto();

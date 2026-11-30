@@ -20,11 +20,7 @@ uint32_t LoRaLink::txStartMs = 0;
 // radio must be re-armed with receive() after every TX. That is done in service(), not in the ISR (SPI access).
 static const uint32_t kTxTimeoutMs = 4000;  // lost TxDone IRQ: airtime of the largest packet is ~1.65 s at SF12/BW125/CR4-5, 2.2 s at CR4-8
 
-#if defined(ARDUINO_ARCH_ESP32)
 #define LORA_ISR_ATTR IRAM_ATTR
-#else
-#define LORA_ISR_ATTR
-#endif
 
 void LORA_ISR_ATTR LoRaLink::onTxDoneISR() {
   txDoneFlag = true;

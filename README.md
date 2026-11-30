@@ -175,6 +175,10 @@ Or CLI:
 - `pio run -e sender -t upload`
 - `pio run -e receiver -t upload`
 
+Both are ESP-IDF builds (Arduino as a component, `sdkconfig.defaults`); a clean build takes 2 to 9 min.
+The BLE key is derived from `BLE_PASSPHRASE` at build time (`tools/ble_key.py`, writes the ignored
+`include/ble_key.h`), so the devices do not run PBKDF2 at boot.
+
 ## Bench W-BUS simulator (ESP32 Dev Module)
 
 This repo includes a third firmware target:

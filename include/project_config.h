@@ -76,18 +76,10 @@ static_assert(sizeof(BLE_PASSPHRASE) - 1 >= 12, "include/credentials.h: BLE_PASS
 
 // OLED language: German by default; add -D UI_LANG_EN to build_flags for English texts and decimal
 // points (lib/webasto_core/ui_text.h). The PWA follows the browser language instead.
-// Receiver power: OLED off after this many ms without the menu open (0 = never).
-#ifndef RX_OLED_TIMEOUT_MS
-#define RX_OLED_TIMEOUT_MS 600000
-#endif
+// The receiver OLED is on only in the Active power state (power_task.cpp) and off in Sleep/Passive.
 
-// Receiver automatic light sleep (lib/webasto_core/power_policy.h, docs/power-concept.md). Needs the
-// IDF build ([env:receiver_idf_sleep]); 0 = never sleep (default). Untested on a device.
-#ifndef RX_LIGHT_SLEEP
-#define RX_LIGHT_SLEEP 0
-#endif
-// With RX_LIGHT_SLEEP: a dominant level on CAN RX (another unit woke the bus) wakes the receiver for
-// a passive window. Assumes RX stays quiet while the bus sleeps; to confirm in the car.
+// A dominant level on CAN RX (another unit woke the bus) wakes the receiver from Sleep for a passive
+// window. Assumes RX stays quiet while the bus sleeps; to confirm in the car.
 #ifndef RX_SLEEP_CAN_WAKE
 #define RX_SLEEP_CAN_WAKE 1
 #endif

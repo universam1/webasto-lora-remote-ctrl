@@ -57,17 +57,6 @@ const Crypto kMbed = {hmac3, gcmSeal, gcmOpen};
 
 }  // namespace
 
-bool deriveKey(const char* passphrase, uint8_t out[kKeyLen]) {
-  mbedtls_md_context_t ctx;
-  mbedtls_md_init(&ctx);
-  bool ok = mbedtls_md_setup(&ctx, sha256(), 1) == 0 &&
-            mbedtls_pkcs5_pbkdf2_hmac(&ctx, (const unsigned char*)passphrase, strlen(passphrase),
-                                      (const unsigned char*)kSalt, strlen(kSalt), kPbkdf2Iter, kKeyLen,
-                                      out) == 0;
-  mbedtls_md_free(&ctx);
-  return ok;
-}
-
 const Crypto& mbedCrypto() { return kMbed; }
 
 void randomNonce(uint8_t out[kNonceLen]) { esp_fill_random(out, kNonceLen); }

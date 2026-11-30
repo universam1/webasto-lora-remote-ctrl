@@ -1,6 +1,6 @@
-# [env:receiver_idf*] and [env:sender_idf] only: replaces build_src_filter (ESP-IDF ignores it).
-# PlatformIO builds every environment in .pio/build/<env>, so the role comes from that name.
-if(CMAKE_BINARY_DIR MATCHES "sender_idf")
+# Replaces build_src_filter (ESP-IDF ignores it). PlatformIO builds every environment in
+# .pio/build/<env>, so the role comes from that name.
+if(CMAKE_BINARY_DIR MATCHES "/sender$")
   file(GLOB_RECURSE SRCS sender/*.cpp ../lib/*/*.cpp)
 else()
   file(GLOB_RECURSE SRCS receiver/*.cpp ../lib/*/*.cpp)

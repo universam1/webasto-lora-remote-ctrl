@@ -1,12 +1,10 @@
 // powerTask (core 0, prio 2, 200 ms): drives wh::PowerPolicy and applies its outputs. Only with
-// RX_LIGHT_SLEEP (IDF build, automatic light sleep). Untested on a device.
+// Automatic light sleep (IDF build, docs/power-concept.md).
 //  - esp_pm_configure(240/40 MHz, light sleep on). The CPU sleeps whenever no task is ready and no
 //    driver holds a PM lock: TWAI (suspended in Sleep), BLE (stopped in Sleep, no 32 kHz crystal).
 //  - Sleep: all LoopTimers wait at least kSleepFloorMs, so the idle task gets long gaps.
 //  - Wake sources: DIO0 high (LoRa RxDone/TxDone), button low, the timer of the next passive window.
 #include "receiver_ctx.h"
-
-#if RX_LIGHT_SLEEP
 
 #include <Arduino.h>
 #include <driver/gpio.h>
@@ -87,7 +85,10 @@ void powerTaskFn(void*) {
   heater::IHeater& h = heater::instance();
   wh::PowerParams params;
 #ifdef RX_ACTIVE_IDLE_MS
-  params.activeIdleMs = RX_ACTIVE_IDLE_MS;  // bench test: do not wait 10 min for the first sleep
+  params.activeIdleMs = RX_ACTIVE_IDLE_MS;  // bench: do not wait 10 min for the first sleep
+#endif
+#ifdef RX_PASSIVE_INTERVAL_MS
+  params.passiveIntervalMs = RX_PASSIVE_INTERVAL_MS;  // bench: do not wait 12 h for a passive window
 #endif
   wh::PowerPolicy policy(params);
   rt::LoopTimer timer(kPeriodMs);
@@ -102,6 +103,7 @@ void powerTaskFn(void*) {
   uint32_t lastPub = netTaskPublishCount();
   uint32_t pubAtRequest = lastPub;
   wh::PowerState lastState = wh::PowerState::Active;
+  uint32_t nextTimerSeen = now + params.passiveIntervalMs;  // only for the log reason
   wh::SystemSnapshot snap;
 
   for (;;) {
@@ -149,13 +151,16 @@ void powerTaskFn(void*) {
 
     const bool sleep = out.state == wh::PowerState::Sleep;
     c.bleWanted.store(out.bleOn);
+    c.displayOn.store(out.state == wh::PowerState::Active);  // the OLED follows the power state
     h.setSuspended(sleep);
     rt::setLoopFloorMs(sleep ? kSleepFloorMs : 0);
+    nextTimerSeen = out.nextTimerMs;
     if (sleep) esp_sleep_enable_timer_wakeup((uint64_t)(uint32_t)(out.nextTimerMs - now) * 1000ULL);
 
     if (out.state != lastState) {
-      Serial.printf("[power] %s -> %s (wifi fails %u)\n", stateName(lastState), stateName(out.state),
-                    policy.wifiFails());
+      Serial.printf("[power] %s -> %s (wifi fails %u; lora=%d button=%d cmd=%d ble=%d canRx=%d timer=%d)\n",
+                    stateName(lastState), stateName(out.state), policy.wifiFails(), in.wakeLora, in.wakeButton,
+                    in.wakeMqtt, in.bleConnected, in.wakeCanRx, (int)((int32_t)(now - nextTimerSeen) >= 0));
       lastState = out.state;
     }
     reportSleepStats(sleep);
@@ -172,4 +177,3 @@ void startPowerTask() {
 
 }  // namespace rx
 
-#endif  // RX_LIGHT_SLEEP

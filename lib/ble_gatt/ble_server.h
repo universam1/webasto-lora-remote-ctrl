@@ -1,5 +1,5 @@
 #pragma once
-// BLE GATT server (NimBLE-Arduino 2.x) shared by sender and receiver.
+// BLE GATT server (esp-nimble-cpp on the IDF NimBLE host) shared by sender and receiver.
 // The body is compiled only with -D ENABLE_BLE=1; otherwise this header declares nothing.
 //
 // SECURITY: no BLE pairing. A client authenticates on the Auth characteristic with a key derived
@@ -43,14 +43,14 @@ class BleServer {
   using StatusProvider = bool (*)(uint8_t out[ble::kStatusLen]);
 
   // role: ble::Role, transport: ble::Transport, fw: ASCII (max 16 bytes used),
-  // deviceName: "Webasto-RX" / "Webasto-TX", passphrase: BLE_PASSPHRASE (>= 12 characters).
-  // Derives the key (PBKDF2, about 1-2 s). `cmdQueue` must outlive the server. Call once from
+  // deviceName: "Webasto-RX" / "Webasto-TX", key: PBKDF2 of BLE_PASSPHRASE, computed at build time
+  // (tools/ble_key.py -> include/ble_key.h). `cmdQueue` must outlive the server. Call once from
   // setup() or the BLE owner task.
   bool begin(CommandQueue& cmdQueue, uint8_t role, uint8_t transport, const char* fw,
-             const char* deviceName, const char* passphrase);
+             const char* deviceName, const uint8_t key[ble::auth::kKeyLen]);
 
   // Light sleep (no 32 kHz crystal): BLE must be fully off. stop() drops all links and deinits the
-  // stack; start() brings it back with the key from begin() (no second PBKDF2). Owner task only.
+  // stack; start() brings it back with the key from begin(). Owner task only.
   void stop();
   bool start();
   bool running() const { return chrStatus_ != nullptr; }

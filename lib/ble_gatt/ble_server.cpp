@@ -86,10 +86,10 @@ bool notifyTo(NimBLECharacteristic* c, uint16_t handle, const uint8_t* d, size_t
 }  // namespace
 
 bool BleServer::begin(CommandQueue& cmdQueue, uint8_t role, uint8_t transport, const char* fw,
-                      const char* deviceName, const char* passphrase) {
+                      const char* deviceName, const uint8_t key[kKeyLen]) {
   queue_ = &cmdQueue;
-  if (!passphrase || strlen(passphrase) < kMinPassphrase) return false;
-  if (!deriveKey(passphrase, key_)) return false;
+  if (!key) return false;
+  memcpy(key_, key, kKeyLen);
 
   info_[0] = ble::kInfoVersion;
   info_[1] = role;

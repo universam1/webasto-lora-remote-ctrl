@@ -52,8 +52,10 @@ struct Ctx {
   std::atomic<bool> bleConnected{false};
   char bleName[ble::kNameLen] = {0};  // written once by startBleTask before bleOk is set
   std::atomic<bool> bleOk{false};  // BLE stack started (set by startBleTask); the OLED shows bleName only then
-  // Light sleep (RX_LIGHT_SLEEP): powerTask -> bleTask. bleTask stops/starts the stack to match.
+  // powerTask -> bleTask/uiTask: BLE and the OLED are on only in the Active power state.
+  // bleTask stops/starts the stack to match; uiTask switches the display.
   std::atomic<bool> bleWanted{true};
+  std::atomic<bool> displayOn{true};
   // Activity for powerTask: commands popped by ctrlTask (any source), menu open (uiTask).
   std::atomic<uint32_t> cmdCount{0};
   std::atomic<bool> menuOpen{false};
@@ -73,8 +75,6 @@ void startUiTask();
 #if defined(ENABLE_BLE) && ENABLE_BLE
 void startBleTask();
 #endif
-#if RX_LIGHT_SLEEP
 void startPowerTask();
-#endif
 
 }  // namespace rx

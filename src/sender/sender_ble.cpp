@@ -8,6 +8,7 @@
 #include <esp_mac.h>
 
 #include "ble_server.h"
+#include "ble_key.h"
 #include "project_config.h"
 #include "sender_ble_map.h"
 #include "task_stacks.h"
@@ -16,7 +17,7 @@
 #ifndef FW_VERSION
 #define FW_VERSION "phase-d"
 #endif
-// BLE_PASSPHRASE comes from include/credentials.h (project_config.h stops the build without it).
+// kBleKey is derived from BLE_PASSPHRASE of include/credentials.h at build time (tools/ble_key.py).
 
 namespace sbl {
 namespace {
@@ -73,7 +74,7 @@ bool start(uint32_t staleAfterMs) {
   Serial.printf("[setup] BLE name: %s\n", c.name);
   // Transport "none": the sender has no heater transport, it relays over LoRa.
   if (!g_ble.begin(c.cmdQueue, ble::RoleSender, ble::TransportNone, FW_VERSION, c.name,
-                   BLE_PASSPHRASE)) {
+                   kBleKey)) {
     Serial.println("[setup] BLE begin failed");
     return false;
   }
