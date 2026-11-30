@@ -89,10 +89,11 @@ bool decodeSpeed(const Frame& f, uint16_t& dKmh) {
   return true;
 }
 
-// Unconfirmed: one reference point so far (d3 = 33 with 33 l on the cluster).
+// Unconfirmed: one reference point so far (d3 = 33 with 33 l on the cluster). A Golf 6 source says
+// bit 7 of d3 is the low-fuel flag (below 10 l), so it is masked off here.
 bool decodeFuelLevel(const Frame& f, uint8_t& litres) {
   if (f.id != kIdFuel || f.dlc < 4) return false;
-  litres = f.d[3];
+  litres = f.d[3] & 0x7F;
   return true;
 }
 

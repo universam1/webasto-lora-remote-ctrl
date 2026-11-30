@@ -33,10 +33,12 @@ const char* stateName(wh::PowerState s) {
   }
 }
 
+// Keeps the receiver Active. An active climate session counts too: the receiver stays awake and
+// measures as usual, only the CAN bus is left to sleep.
 bool heaterBusy(const wh::SystemSnapshot& s, heater::IHeater& h) {
   const wh::HeaterPhase p = s.heater.phase;
-  return h.busy() || p == wh::HeaterPhase::Heating || p == wh::HeaterPhase::RunOn ||
-         p == wh::HeaterPhase::Ventilating || s.climateStatus == wh::ClimateStatus::Starting;
+  return h.busy() || s.climateActive || p == wh::HeaterPhase::Heating || p == wh::HeaterPhase::RunOn ||
+         p == wh::HeaterPhase::Ventilating;
 }
 
 void configureWake() {

@@ -144,13 +144,6 @@ void test_wraparound() {
   TEST_ASSERT_EQUAL(PowerState::Passive, pp.step(at(t0 + 12 * H)).state);
 }
 
-void test_climate_interval() {
-  TEST_ASSERT_EQUAL_UINT32(10 * MIN, climateMeasureIntervalMs(300, 20));
-  TEST_ASSERT_EQUAL_UINT32(5 * MIN, climateMeasureIntervalMs(230, 20));
-  TEST_ASSERT_EQUAL_UINT32(2 * MIN, climateMeasureIntervalMs(210, 20));
-  TEST_ASSERT_EQUAL_UINT32(2 * MIN, climateMeasureIntervalMs(150, 20));
-}
-
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_active_falls_asleep_after_idle);
@@ -163,6 +156,5 @@ int main(int, char**) {
   RUN_TEST(test_can_rx_holdoff_after_passive);
   RUN_TEST(test_user_wake_during_passive);
   RUN_TEST(test_wraparound);
-  RUN_TEST(test_climate_interval);
   return UNITY_END();
 }

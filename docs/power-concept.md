@@ -50,12 +50,11 @@ SX1276 must stay in continuous receive for that.
 3. **Active.** A LoRa command, the button or an MQTT command switches everything on as today.
    After about 10 min without activity (and after run + run-on) fall back to sleep.
 
-**Climate mode.** The DS18B20 is on the receiver, so the controller needs the CAN bus only to
-start the heater. A timer wakes the ESP32 only to measure; the interval follows the distance to
-the target (for example 10 min when far above, 2 min when close). Wake the bus only to start. While the
-heater runs, wake it after the start, shortly before the expected end and after the stop,
-instead of every 60 s. The LoRa status interval in climate mode can be longer when the sender
-is not active.
+**Climate mode (decision 2026-11-30).** An active climate session keeps the receiver in Active
+(no timer-driven measuring in Sleep). The DS18B20 is on the receiver, so the CAN bus is needed
+only to start the heater; the bus may sleep while the receiver stays awake. While the heater
+runs, wake the bus after the start, shortly before the expected end and after the stop, instead
+of every 60 s.
 
 **Free data.** If another unit wakes the bus (door, ignition), the CAN RX pin (GPIO25, RTC
 capable) can wake the ESP32, which then reads voltage, outside temperature, odometer and fuel
@@ -85,7 +84,7 @@ device yet.
 | From | Trigger | To | Notes |
 | --- | --- | --- | --- |
 | Boot | power on | Active | first passive window 12 h after boot |
-| Active | no activity for 10 min | Sleep | activity: LoRa command, routed command, menu open, BLE connection; Heating, RunOn, Ventilating, a climate start or a pending heater request hold Active |
+| Active | no activity for 10 min | Sleep | activity: LoRa command, routed command, menu open, BLE connection; Heating, RunOn, Ventilating, an active climate session or a pending heater request hold Active |
 | Sleep | valid LoRa command from the sender | Active | DIO0 high wakes the CPU, loraTask reads the packet |
 | Sleep | menu opened (long press GPIO0) | Active | GPIO0 low wakes the CPU; a short press only wakes the CPU and does not count |
 | Sleep | MQTT command | Active | arrives over the associated WiFi |
@@ -117,9 +116,8 @@ device yet.
 
 **Open in this design**
 
-- Climate mode: `climateMeasureIntervalMs()` (2/5/10 min by distance to the target) exists but is
-  not wired. Today an active climate session simply does not hold Active, so the receiver sleeps
-  between the 100 ms ctrlTask ticks and measures as before.
+- Climate mode: an active climate session holds Active (decided, implemented in `power_task.cpp`).
+  The idea of a measuring timer in Sleep was dropped.
 - CAN RX wake: assumed quiet while the bus sleeps (decision 2026-11-30); confirm in the installed state. If it is not quiet, build with `-D RX_SLEEP_CAN_WAKE=0`.
 - DIO0 wake uses a high-level interrupt (GPIO wake is level only). The LoRa ISR clears the IRQ
   flags, so the level drops at once; to check on the device, including TxDone.

@@ -73,7 +73,7 @@ bool decodeEngineCoolant(const Frame& f, int16_t& dC);  // 0x35B d3: 0.75 * x - 
 bool decodeOutside(const Frame& f, int16_t& dC);
 bool decodeEngine(const Frame& f, Engine35B& out);      // 0x35B, needs DLC >= 5
 bool decodeSpeed(const Frame& f, uint16_t& dKmh);       // 0x359, 0.1 km/h; false if d2 == 0xFF
-bool decodeFuelLevel(const Frame& f, uint8_t& litres);  // 0x621 d3, unconfirmed (one reference point)
+bool decodeFuelLevel(const Frame& f, uint8_t& litres);  // 0x621 d3 & 0x7F, unconfirmed (one reference point)
 bool decodeBody(const Frame& f, Body470& out);          // 0x470, needs DLC >= 3
 bool decodeCabinBlower(const Frame& f, bool& on);       // 0x5E1 d0 bit 7 clear = on; only meaningful with ignition on
 
