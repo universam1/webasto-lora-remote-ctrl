@@ -35,19 +35,19 @@ void MenuHandler::update()
         buttonPressStartMs = now;
         longPressTriggered = false;  // Reset long press flag
 
-        // If menu is hidden, show it on button press
-        if (currentState == MenuState::Hidden)
-        {
-          show();
-        }
+        // Hidden: nothing yet. A short press requests the next page, holding opens the menu.
       }
       else
       {
         // Button just released
         uint32_t pressDuration = now - buttonPressStartMs;
 
-        // Only process releases in visible state
-        if (currentState == MenuState::Visible)
+        if (currentState == MenuState::Hidden)
+        {
+          if (!longPressTriggered && pressDuration < LONG_PRESS_MS)
+            pageRequested = true;
+        }
+        else if (currentState == MenuState::Visible)
         {
           // If long press was already triggered while holding, do nothing on release
           if (!longPressTriggered && pressDuration < LONG_PRESS_MS)
@@ -60,6 +60,14 @@ void MenuHandler::update()
         }
       }
     }
+  }
+
+  // Hidden and held long enough: open the menu. The release of this press does nothing.
+  if (buttonWasPressed && currentState == MenuState::Hidden && !longPressTriggered &&
+      now - buttonPressStartMs >= LONG_PRESS_MS)
+  {
+    longPressTriggered = true;
+    show();
   }
 
   // Check for long press WHILE button is held (trigger during hold, not on release)
