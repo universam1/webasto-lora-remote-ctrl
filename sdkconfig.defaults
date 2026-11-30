@@ -18,7 +18,9 @@ CONFIG_BT_BLUEDROID_ENABLED=n
 CONFIG_BT_NIMBLE_MAX_CONNECTIONS=2
 CONFIG_BT_NIMBLE_ROLE_CENTRAL=n
 CONFIG_BT_NIMBLE_ROLE_OBSERVER=n
-CONFIG_BT_CTRL_MODEM_SLEEP=y
+# BLE modem sleep off: with it on, ~1 in 4 quick laptop reconnects failed (ATT 0x0E "Unlikely
+# Error" during the handshake). IDF 4.4 symbol; the former BT_CTRL_MODEM_SLEEP is an IDF 5 name.
+CONFIG_BTDM_CTRL_MODEM_SLEEP=n
 # IRAM overflowed by 7 KB with the defaults.
 CONFIG_ESP32_WIFI_IRAM_OPT=n
 CONFIG_ESP32_WIFI_RX_IRAM_OPT=n
