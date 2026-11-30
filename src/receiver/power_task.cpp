@@ -12,7 +12,9 @@
 #include <driver/gpio.h>
 #include <esp_pm.h>
 #include <esp_sleep.h>
+#include <esp_timer.h>
 #include <soc/rtc.h>
+#include <xtensa/hal.h>
 
 #include "heater_iface.h"
 #include "net_task.h"
@@ -55,6 +57,29 @@ void configureWake() {
   gpio_wakeup_enable((gpio_num_t)LORA_DIO0, GPIO_INTR_HIGH_LEVEL);
   gpio_wakeup_enable((gpio_num_t)MENU_BUTTON_PIN, GPIO_INTR_LOW_LEVEL);
   esp_sleep_enable_gpio_wakeup();
+}
+
+// Proof of sleep: the CPU cycle counter stops in light sleep, esp_timer does not. Mean CPU MHz over
+// the window = cycles / microseconds: 240 (or 26 at the PM minimum) means awake, far below the
+// minimum means asleep most of the time. Also lists the PM locks that keep the CPU from sleeping.
+void reportSleepStats(bool sleep) {
+  static int64_t t0 = 0;
+  static uint32_t c0 = 0;
+  const int64_t t = esp_timer_get_time();
+  const uint32_t c = xthal_get_ccount();
+  if (t0 == 0) {
+    t0 = t;
+    c0 = c;
+    return;
+  }
+  if (t - t0 < 10000000LL) return;
+  const uint32_t dc = c - c0;  // wraps every 17 s at 240 MHz: fine for a 10 s window
+  Serial.printf("[power] %s: mean CPU %.1f MHz over %.1f s (awake share of 26 MHz: %.0f %%)\n",
+                sleep ? "sleep" : "awake", (double)dc / (double)(t - t0), (double)(t - t0) / 1e6,
+                100.0 * (double)dc / (26.0 * (double)(t - t0)));
+  if (sleep) esp_pm_dump_locks(stdout);
+  t0 = t;
+  c0 = c;
 }
 
 void powerTaskFn(void*) {
@@ -133,6 +158,7 @@ void powerTaskFn(void*) {
                     policy.wifiFails());
       lastState = out.state;
     }
+    reportSleepStats(sleep);
     timer.waitNext();
   }
 }

@@ -32,3 +32,4 @@ CONFIG_ESP32_XTAL_FREQ_AUTO=y
 # Arduino core default: the task watchdog does not watch IDLE1. The sender derives the BLE key
 # (PBKDF2, 20000 rounds) in setup() on loopTask, which keeps core 1 busy for more than 5 s.
 CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1=n
+CONFIG_PM_PROFILING=y
