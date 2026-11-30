@@ -260,6 +260,73 @@ forums; the SimpleSoft/Raise CAN boxes decode only a few signals for the T5. The
 possibility is the VW "CAN ID database" of other forums that could not be read here
 (`hugovw1976` post, XDA; the CANid database linked from the Dynaudio project).
 
+## Experiment: display in the cluster through BAP
+
+Status 2026-11-30: planned, firmware written (host tests only), **nothing run on a cluster**.
+Idea (user): the RCD 310 was removed and an Android head unit sits in its place. That head unit
+only listens (CAN box), so the cluster's BAP side towards a radio and a phone module may be
+unanswered. A foreign module could take that role and put text pages into the cluster's MFA+.
+
+### What the sources allow (all from PQ Golf/Passat, none from a T5)
+
+- **LSG 0x2B "UHV_SecondaryDisplay"**: the phone module (FSG) sends whole text screens, the
+  cluster (ASG) draws them. IDs: phone to cluster `0x66F`, cluster to phone `0x67C`. Needs no
+  cluster coding, but the **gateway** must be coded in a car (one source: installation list entry
+  "75 telematics"). The user's cluster is coded for radio and phone.
+- **Page**: frame 7 is the phone page. On the cluster tested on the bench it has four visible
+  cells: 0 top small (about 15 characters), 1 middle large (about 9), 2 and 3 bottom left and
+  right (about 8 each). Cells 4 and up are not drawn. Text is UTF-8, icons are private-use
+  characters (a wrong one draws a box).
+- **Cell types** (0x00 string, 0x01 directory, 0x02 file name, 0x03 phone number, 0x04 menu
+  item, 0x05 check box, 0x06 radio button, 0x07 speller, 0x08 sub menu) and attribute bits
+  (0x80 visible, 0x08 activated, 0x04 selected, 0x02 focused, 0x01 selectable). Only plain strings
+  with 0x80 and 0x00/0x81/0x82 were seen in a car log; how the cluster draws the other types is
+  **untested**, which is what the experiment is for.
+- **Keys**: the phone module reads the steering wheel on plain CAN `0x5C1` (`[key] 00 [counter]
+  60`; Passat B7: up `22`, down `23`, left `09`, right `0A`, OK `28`, back `29`). **The user has
+  no steering wheel keys.** The wiper stalk keys (MFA+ up/down/reset) and the cruise control stalk
+  are not on `0x5C1` in our captures; their frames must be found first (capture while pressing,
+  with markers). The firmware has a key map (`bap keymap`, `bap keybyte`, `bap ids`) for this.
+- **Risks** (BAP_RE): an emulated phone made the cluster's ACC page **disappear** in two runs; a
+  wrong BAP version can store a fault in the cluster (clear with VCDS); the cluster drops all
+  data of an LSG 5 s after the heartbeat stops and asks again; a FrameStatus echo closes the
+  page. Do it on a **bench with a spare cluster**, never send on an ID that a module already
+  uses, and do not leave it running while driving.
+
+### Firmware
+
+- `lib/webasto_core/bap_fsg.h`: the FSG protocol as pure logic (BAP_Config reset, GetAll answer
+  with a 44-byte StatusAll, echo of ASG properties 0x10-0x12, FrameStatus answers from the six
+  transitions of the car log, segmented FrameData with at most 7 cells per message, heartbeat
+  rotation, FrameDataAck, spacing of frames, key frames). Host tests in `test/test_bap_fsg/`,
+  including the first screen of the car log (42 bytes).
+- `lib/webasto_core/bap_demo.h`: three demo pages (status values, menu with menu items, check box,
+  radio buttons and a sub menu, one cell of each type). Host tests in `test/test_bap_demo/`.
+- `src/cansniffer/main.cpp`, environment **`cansniffer_bap`** (needs `tx on`): text console
+  commands `bap start | stop | status | page n | key up|down|left|right|ok|back | val ... |
+  set <cell> <type> <attr> <text> | clear | demo | ids | keybyte | keymap | frame | log on|off`.
+  The sniffer frames are still listened to; BAP traffic from the cluster is reassembled and
+  logged (`[bap] rx ...`).
+- **Not known and guessed in the code**: the heartbeat period and the OperationState value of
+  LSG 0x2B (taken from the rear view camera log), the exact StatusAll layout beyond the 44
+  bytes, and the FrameStatus rules for situations that are not in the six car-log lines.
+
+### Steps
+
+1. **Read only first** (stock `cansniffer`, with markers): what does the cluster send on `0x67C`
+   (`GetAll` and `Get BAP_Config` for LSG 0x2B, repeated bursts every about 20 s mean "no phone
+   module here"), who sends `0x66F` and at which period, and which frames the stalk and cruise
+   control keys produce (press every key twice with a marker). Use `lib/webasto_core/bap_reassembly.h`
+   for the segmented frames.
+2. **Bench with a spare cluster** (`cansniffer_bap`, `tx on`, `bap start`): watch `[bap] rx` and
+   `bap status` (acks, visible, unknown FrameStatus). Open the phone page in the cluster menu and
+   try `bap page 0|1|2`, `bap val`, `bap set`. Note which cell types draw, how many characters
+   fit, whether the cluster forgets the page after 5 s without heartbeat.
+3. **Keys**: map the frames found in step 1 with `bap keymap`, then move through the menu pages
+   from the stalk. Until then `bap key ...` on the console works.
+4. **Only then** think about the car: gateway coding, where the foreign FSG listens, what to do
+   with the head unit's CAN box that may also send on `0x66F`.
+
 ## Design decisions that follow
 
 - **Interior temperature:** use our own sensor on the ESP32 (DS18B20, SHT3x or BME280),
