@@ -252,7 +252,7 @@ inline PageText formatHomePage(HomePage pg, const HomeInput& in) {
       }
       if (in.net != HomeNet::None) {
         const char* w = in.net == HomeNet::Up ? UI_TXT("WLAN ok", "WiFi ok") : UI_TXT("WLAN sucht", "WiFi...");
-        if (in.bleShown && in.bleName[0]) snprintf(t.sub, sizeof(t.sub), "%s  %s", w, in.bleName);
+        if (in.bleShown && in.bleName[0]) snprintf(t.sub, sizeof(t.sub), "%.10s  %.15s", w, in.bleName);
         else setStr(t.sub, sizeof(t.sub), w);
       } else if (in.bleShown && in.bleName[0]) {
         setStr(t.sub, sizeof(t.sub), in.bleName);
