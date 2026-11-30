@@ -72,6 +72,11 @@
 #define MENU_BUTTON_PIN GPIO_NUM_0
 #endif
 
+// Receiver power: OLED off after this many ms without the menu open (0 = never).
+#ifndef RX_OLED_TIMEOUT_MS
+#define RX_OLED_TIMEOUT_MS 60000
+#endif
+
 // -------------------------
 // LoRa radio configuration
 // -------------------------
