@@ -355,7 +355,6 @@ static const char *menuLabel(MenuItem item)
   case MenuItem::Stop: return UI_TXT("Aus", "Off");
   case MenuItem::ClimateOn: return UI_TXT("Klima an", "Climate on");
   case MenuItem::QueryStatus: return UI_TXT("Abfrage", "Query");
-  case MenuItem::BleClear: return UI_TXT("Bindungen loesch.", "Clear bonds");
   case MenuItem::RangeTest: return "Ping-Pong";
   case MenuItem::TxPower: return UI_TXT("TX-Leistung", "TX power");
   default: return "-";
@@ -788,9 +787,6 @@ static void handleMenuSelection(MenuItem item)
     else
       rangeStart(0);
     break;
-#if defined(ENABLE_BLE) && ENABLE_BLE
-  case MenuItem::BleClear: sbl::shared().clearRequest.store(true); break;
-#endif
   default: break;
   }
 }
@@ -930,13 +926,10 @@ void setup()
   // Initialize button/menu on GPIO0
   menu.begin(MENU_BUTTON_PIN);
 #if defined(ENABLE_BLE) && ENABLE_BLE
-  // Start BLE before the menu is sized: the BLE items (pairing window, clear bonds) need the stack.
   gJobDone = bleJobDone;
   sbl::start(3 * kSenderStatusIntervalMs);
-  menu.setVisibleMask(kMenuCommonMask | kMenuRangeMask | kMenuTxPowerMask | (sbl::shared().ok.load() ? kMenuBleMask : 0));
-#else
-  menu.setVisibleMask(kMenuCommonMask | kMenuRangeMask | kMenuTxPowerMask);  // no BLE items
 #endif
+  menu.setVisibleMask(kMenuCommonMask | kMenuRangeMask | kMenuTxPowerMask);
   Serial.println("[SETUP] Menu button initialized on GPIO0");
 
   // Initialize battery ADC (GPIO35 on TTGO LoRa32 v1.0)

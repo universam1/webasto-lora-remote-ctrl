@@ -18,7 +18,6 @@ enum class MenuItem
   Start,        // Heizen
   ClimateOn,    // Klima an (stored target and duration)
   QueryStatus,  // Abfrage
-  BleClear,     // Bindungen loeschen (only while the BLE stack runs; pairing needs only the passkey)
   RangeTest,    // Ping-Pong LoRa range test (sender only)
   TxPower,      // LoRa TX power Min / Standard / Power, cycles on activation (both devices)
   Count         // Number of menu items (sentinel)
@@ -29,7 +28,6 @@ constexpr uint16_t kMenuCommonMask = (1u << static_cast<uint8_t>(MenuItem::Start
                                      (1u << static_cast<uint8_t>(MenuItem::Stop)) |
                                      (1u << static_cast<uint8_t>(MenuItem::ClimateOn)) |
                                      (1u << static_cast<uint8_t>(MenuItem::QueryStatus));
-constexpr uint16_t kMenuBleMask = 1u << static_cast<uint8_t>(MenuItem::BleClear);
 constexpr uint16_t kMenuRangeMask = 1u << static_cast<uint8_t>(MenuItem::RangeTest);
 constexpr uint16_t kMenuTxPowerMask = 1u << static_cast<uint8_t>(MenuItem::TxPower);
 
@@ -136,8 +134,6 @@ inline const char *menuItemToStr(MenuItem item)
     return UI_TXT("Klima an", "Climate on");
   case MenuItem::QueryStatus:
     return UI_TXT("Abfrage", "Query");
-  case MenuItem::BleClear:
-    return UI_TXT("Bindungen loeschen", "Clear bonds");
   case MenuItem::RangeTest:
     return UI_TXT("Ping-Pong", "Ping-Pong");
   case MenuItem::TxPower:

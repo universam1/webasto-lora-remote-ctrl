@@ -28,7 +28,7 @@ Branch `worktree-phase-d`. Protocol is **v6 (magic 0x36)**: flash sender and rec
 
   BLE naming and auto-connect: each unit advertises a unique, role-aware name built from the last two bytes of its Bluetooth MAC: `Webasto-RX-XXXX` (receiver) and `Webasto-TX-XXXX` (sender), XXXX in uppercase hex (helper `lib/webasto_core/ble_name.h`). "Verbinden" opens the browser's chooser, which lists every unit with the service; the unique names tell receiver and sender apart. The first connection needs the chooser once; the PWA remembers the chosen unit (to switch: Trennen, then Verbinden). Afterwards the PWA reconnects by itself without the chooser where the browser supports `navigator.bluetooth.getDevices()` and `watchAdvertisements()` (Chrome on Android, possibly behind the flag `enable-web-bluetooth-new-permissions-backend`); otherwise the button stays. It waits up to 8 s for the device's advertisement, only while the page is visible, and retries on the next visibility change or with "Erneut suchen". If no advertisement arrives within 8 s (Chrome on Linux often delivers none for known devices), it tries one direct connect.
 - **Tests**: `tools/run_native_tests.sh` runs the host unit tests (CAN codec and FSM, climate controller, codecs, send policy).
-- **Sender menu**: Aus (first item, stops heater, climate session and range test), Heizen, Klima an, Abfrage, and with BLE also Bindungen loeschen (drops all BLE connections and deletes bonds left from the former pairing firmware).
+- **Sender menu**: Aus (first item, stops heater, climate session and range test), Heizen, Klima an, Abfrage, Ping-Pong (LoRa range test) and TX-Leistung.
 - **Sender over BLE** (`-D ENABLE_BLE=1` in `[env:sender]`, remove it to build without BLE): the sender uses the same GATT profile as the receiver, with role = sender and transport = none in the info characteristic (no heater transport, it relays over LoRa). In the PWA pick `Webasto-TX-XXXX` in the chooser (the receiver is `Webasto-RX-XXXX`). The name is printed once in the serial log at start. Authentication with `BLE_PASSPHRASE` works as on the receiver; both devices use the same passphrase.
   - Status: the last status the sender received over LoRa, with the sender's own RSSI/SNR and the age of that status in the link-age field. Before the first LoRa status, all values are unknown and the stale flag is set. The stale flag is also set when the status is older than 3 receiver status intervals (30 s).
   - Commands: Heat becomes `Start` (with the last run time of the sender), Stop `Stop`, Climate on `ClimateSet` (10..24 C, 10..480 min), Climate off `ClimateOff`, Query `QueryStatus`; each is sent over LoRa with the existing retry/ACK job. Result characteristic: queued, sent, acked, then done or failed (NotAdopted, Unsupported, NoBus and Timeout come from the receiver or the job timeout). While a job runs, further commands get Busy; commands without a LoRa equivalent get Unsupported.
@@ -47,7 +47,7 @@ measurements. From top to bottom:
 
 - **Connection card:** the name of the connected unit (`Webasto-RX-XXXX` in the vehicle,
   `Webasto-TX-XXXX` for the remote) in plain words and the button to disconnect. While not
-  connected it holds "Verbinden" and the pairing guide. The remote also shows its last radio
+  connected it holds "Verbinden" and the connection guide. The remote also shows its last radio
   contact with the vehicle.
 - **Hero:** the interior temperature as the largest element, the target of a running climate
   session next to it and the last 30 minutes as a curve. Below it the heater state in one sentence
@@ -164,9 +164,7 @@ Open this folder in VS Code with PlatformIO installed.
 `include/credentials.h copy.template` to `include/credentials.h` and fill it in (WiFi, MQTT, OTA and
 `#define BLE_PASSPHRASE "<at least 12 characters>"` and `#define LORA_PSK_HEX "<32 hex characters>"`).
 There are no defaults: without the file, without `BLE_PASSPHRASE` of at least 12 characters or without
-a valid `LORA_PSK_HEX`, the build stops. `BLE_PASSKEY` is no longer
-used. The file is
-gitignored. In a git worktree symlink it from the main checkout:
+a valid `LORA_PSK_HEX`, the build stops. The file is gitignored. In a git worktree symlink it from the main checkout:
 `ln -s <main checkout>/include/credentials.h include/credentials.h`.
 
 - Build/Upload sender: select environment `sender`

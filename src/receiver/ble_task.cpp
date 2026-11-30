@@ -103,7 +103,6 @@ void bleTaskFn(void*) {
     } else if (wanted && !g_ble.running()) {
       Serial.println(g_ble.start() ? "[ble] started" : "[ble] start failed");
     }
-    if (c.bleClearRequest.exchange(false) && g_ble.running()) g_ble.clearBonds();
     g_ble.service(now);
     rt::CmdEvent ev;
     while (c.bleEvents.pop(ev)) g_ble.notifyResult(ev);
@@ -131,7 +130,7 @@ void startBleTask() {
   if (!g_ble.begin(ctx().cmdQueue, ble::RoleReceiver, transport, FW_VERSION, name,
                    BLE_PASSPHRASE)) {
     Serial.println("[setup] BLE begin failed");
-    return;  // bleOk stays false: the menu hides the BLE items
+    return;  // bleOk stays false
   }
   rt::logHeap("BLE init + advertising");
   g_ble.setStatusProvider(provideStatus);

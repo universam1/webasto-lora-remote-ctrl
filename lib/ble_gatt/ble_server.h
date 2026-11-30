@@ -12,7 +12,7 @@
 //  * service(now) and notifyResult() are the ONLY places that call notify() / setValue() and the
 //    only ones that touch the sessions. The coordinator must call them from one single task
 //    (service() about every 100 ms). They never block. Do not call them from any other context.
-//  * clearBonds() and the getters are safe from any task.
+//  * The getters are safe from any task.
 #if defined(ENABLE_BLE) && ENABLE_BLE
 
 #include <stddef.h>
@@ -63,9 +63,6 @@ class BleServer {
   void service(uint32_t now);
   // Owner task (same one as service()). Seals and notifies the result to every authenticated link.
   void notifyResult(const rt::CmdEvent& ev);
-
-  // Drops all connections (any task) and deletes bonds left from the pairing firmware.
-  void clearBonds();
 
   bool connected() const { return connCount_.load() > 0; }
   uint8_t connectionCount() const { return connCount_.load(); }

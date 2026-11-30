@@ -49,11 +49,9 @@ struct Ctx {
   std::atomic<uint32_t> eventsDropped{0};      // per-source queue full
   std::atomic<uint32_t> stopEventsDropped{0};  // subset of eventsDropped: events of Stop commands
   std::atomic<uint32_t> eventsUnrouted{0};     // source without a consumer (menu, climate)
-  // uiTask -> bleTask requests (the BLE owner task executes them).
-  std::atomic<bool> bleClearRequest{false};
   std::atomic<bool> bleConnected{false};
   char bleName[ble::kNameLen] = {0};  // written once by startBleTask before bleOk is set
-  std::atomic<bool> bleOk{false};  // BLE stack started (set by startBleTask); the BLE menu items need it
+  std::atomic<bool> bleOk{false};  // BLE stack started (set by startBleTask); the OLED shows bleName only then
   // Light sleep (RX_LIGHT_SLEEP): powerTask -> bleTask. bleTask stops/starts the stack to match.
   std::atomic<bool> bleWanted{true};
   // Activity for powerTask: commands popped by ctrlTask (any source), menu open (uiTask).

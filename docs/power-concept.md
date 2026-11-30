@@ -187,7 +187,7 @@ in modem sleep at about 14 mA.
 broadcast is possible only with a shortened status (43 B does not fit 31+31 B) or extended
 advertising, which the classic ESP32 probably lacks (not verified). Commands and history need a
 GATT connection because a web page cannot send advertising packets. Option: a connection
-without bonding and passkey, with an application-level challenge-response (nonce from the
+without BLE bonding, with an application-level challenge-response (nonce from the
 receiver, key from the passphrase via PBKDF2 in WebCrypto, AES-GCM and a counter per command).
 Cost: a recorded handshake allows offline guessing of a weak passphrase; LE Secure Connections
 "Just Works" without bonding underneath still gives ECDH against eavesdroppers (not tested with

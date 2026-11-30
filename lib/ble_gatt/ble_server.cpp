@@ -175,13 +175,6 @@ bool BleServer::startStack() {
   return true;
 }
 
-void BleServer::clearBonds() {
-  NimBLEDevice::deleteAllBonds();
-  if (server_) {
-    for (uint16_t h : server_->getPeerDevices()) server_->disconnect(h);
-  }
-}
-
 void BleServer::touch() { lastActivity_.store(millis()); }
 
 // ---- host task ------------------------------------------------------------------------------
