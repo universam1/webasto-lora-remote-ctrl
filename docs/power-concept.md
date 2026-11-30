@@ -64,7 +64,7 @@ without waking the bus itself. To test: does the RX pin stay quiet while the bus
 
 Status 2026-11-30: logic in `lib/webasto_core/power_policy.h` (native tests in
 `test/test_power_policy/`), applied by `src/receiver/power_task.cpp`. It is only active in
-`[env:receiver_idf_sleep]` (`RX_LIGHT_SLEEP=1`); all other builds never sleep. Not tested on a
+`[env:receiver_idf_sleep]` (`RX_LIGHT_SLEEP=1`); all other builds never sleep. Bench-tested 2026-11-30 (Active -> Sleep after 60 s, LoRa query answered from Sleep, no current measurement yet); not tested in a
 device yet.
 
 **What runs in each state**

@@ -12,6 +12,7 @@
 #include <driver/gpio.h>
 #include <esp_pm.h>
 #include <esp_sleep.h>
+#include <soc/rtc.h>
 
 #include "heater_iface.h"
 #include "net_task.h"
@@ -44,7 +45,8 @@ bool heaterBusy(const wh::SystemSnapshot& s, heater::IHeater& h) {
 void configureWake() {
   esp_pm_config_esp32_t pm = {};
   pm.max_freq_mhz = 240;
-  pm.min_freq_mhz = 40;  // XTAL
+  // XTAL: 26 MHz on the TTGO (a fixed 40 is no valid divider of it, esp_pm_configure fails).
+  pm.min_freq_mhz = (int)rtc_clk_xtal_freq_get();
   pm.light_sleep_enable = true;
   const esp_err_t e = esp_pm_configure(&pm);
   Serial.printf("[power] esp_pm_configure: %s\n", esp_err_to_name(e));
@@ -58,7 +60,11 @@ void configureWake() {
 void powerTaskFn(void*) {
   Ctx& c = ctx();
   heater::IHeater& h = heater::instance();
-  wh::PowerPolicy policy;
+  wh::PowerParams params;
+#ifdef RX_ACTIVE_IDLE_MS
+  params.activeIdleMs = RX_ACTIVE_IDLE_MS;  // bench test: do not wait 10 min for the first sleep
+#endif
+  wh::PowerPolicy policy(params);
   rt::LoopTimer timer(kPeriodMs);
   uint32_t now = millis();
   policy.begin(now);
