@@ -21,6 +21,11 @@
 #include <driver/twai.h>
 #include <esp_timer.h>
 
+#if defined(SNIFFER_BAP) && SNIFFER_BAP
+#include "bap_demo.h"
+#include "bap_fsg.h"
+#endif
+
 #ifndef CAN_TX_PIN
 #define CAN_TX_PIN 21
 #endif
@@ -223,6 +228,188 @@ static void setTxEnabled(bool on) {
   canStart(gBitrate);  // reinstall in the new mode
 }
 
+#if defined(SNIFFER_BAP) && SNIFFER_BAP
+// ---------------------------------------------------------------------------
+// BAP test FSG (LSG 0x2B). Everything is built from the BAP_RE documentation (Passat B7), nothing
+// is known for the T5. Text console: "bap help".
+// ---------------------------------------------------------------------------
+static wh::BapFsg gBap;
+static wh::BapDemo gDemo;
+static wh::BapCell gCustom[wh::BapFsg::kMaxCells];
+static uint8_t gCustomN = 0;
+static bool gCustomMode = false;
+static bool gBapLog = true;
+
+static void bapPush() {
+  if (gCustomMode) {
+    gBap.setCells(gCustom, gCustomN);
+    return;
+  }
+  wh::BapCell c[wh::BapFsg::kMaxCells];
+  const uint8_t n = gDemo.build(c);
+  gBap.setCells(c, n);
+}
+
+static void bapEvent(const char *what, uint32_t a, uint32_t b) {
+  if (!gBapLog || gBinary) return;
+  Serial.printf("[bap] %s %lX %lX\n", what, (unsigned long)a, (unsigned long)b);
+}
+
+static void bapInit() {
+  gBap.onEvent = bapEvent;
+  bapPush();
+}
+
+static bool bapKeyFromName(const char *s, wh::bap::Key &k) {
+  if (!strcmp(s, "up")) k = wh::bap::KeyUp;
+  else if (!strcmp(s, "down")) k = wh::bap::KeyDown;
+  else if (!strcmp(s, "left")) k = wh::bap::KeyLeft;
+  else if (!strcmp(s, "right")) k = wh::bap::KeyRight;
+  else if (!strcmp(s, "ok")) k = wh::bap::KeyOk;
+  else if (!strcmp(s, "back")) k = wh::bap::KeyBack;
+  else return false;
+  return true;
+}
+
+static void bapKey(wh::bap::Key k) {
+  if (gCustomMode) {  // custom screens have no logic: only report the key
+    Serial.printf("[bap] key %u (custom screen)\n", (unsigned)k);
+    return;
+  }
+  if (!gDemo.onKey(k)) return;
+  Serial.printf("[bap] page %u focus %u %s\n", gDemo.page(), gDemo.focus(), gDemo.lastAction);
+  bapPush();
+}
+
+// Keys of the car (0x5C1 and the like) and the console both come here.
+static void bapPumpKeys() {
+  wh::bap::Key k;
+  while ((k = gBap.takeKey()) != wh::bap::KeyNone) bapKey(k);
+}
+
+static void bapStatus() {
+  Serial.printf("bap: %s tx=%s page=%u focus=%u visible=%d acked=%u lsg=%u custom=%d queued=%u\n",
+                gBap.running() ? "running" : "stopped", txActive() ? "on" : "off", gDemo.page(),
+                gDemo.focus(), gBap.pageVisible(), gBap.lastAckedFrame(), gBap.clusterLsgStatus(),
+                gCustomMode, gBap.queued());
+  Serial.printf("ids: tx 0x%03lX rx 0x%03lX key 0x%03lX keybyte %u frame %u\n", (unsigned long)gBap.txId,
+                (unsigned long)gBap.rxId, (unsigned long)gBap.keyId, gBap.keyByte, gBap.pageFrame);
+  Serial.printf("keymap up/down/left/right/ok/back: %02X %02X %02X %02X %02X %02X\n", gBap.keyCodes[0],
+                gBap.keyCodes[1], gBap.keyCodes[2], gBap.keyCodes[3], gBap.keyCodes[4], gBap.keyCodes[5]);
+  Serial.printf("stats: rx_msgs=%lu tx_frames=%lu dropped=%lu acks=%lu keys=%lu unknown_fs=%lu\n",
+                (unsigned long)gBap.stats.rxMsgs, (unsigned long)gBap.stats.txFrames,
+                (unsigned long)gBap.stats.dropped, (unsigned long)gBap.stats.acks,
+                (unsigned long)gBap.stats.keys, (unsigned long)gBap.stats.unknownFrameStatus);
+}
+
+static void bapHelp() {
+  Serial.println("bap start|stop|status|help|log on|off");
+  Serial.println("bap page <0 status|1 menu|2 types>   bap key up|down|left|right|ok|back");
+  Serial.println("bap val <interior_dC> <target_dC> <coolant_dC> <phase 0-2> <remaining_min>");
+  Serial.println("bap set <cell> <type hex> <attr hex> <text>   (custom screen, cell 0..11)");
+  Serial.println("bap clear | bap demo        (custom screen off / demo screens again)");
+  Serial.println("bap ids <tx hex> <rx hex> <key hex>   bap keybyte <n>   bap frame <1..7>");
+  Serial.println("bap keymap <up> <down> <left> <right> <ok> <back>  (hex codes of the key frame)");
+  Serial.println("needs 'tx on' (build cansniffer_bap). Bench only: sends on the BAP ID of the phone module.");
+}
+
+static void bapCommand(const char *a) {
+  while (*a == ' ') a++;
+  if (!*a || !strcmp(a, "help")) { bapHelp(); return; }
+  if (!strcmp(a, "status")) { bapStatus(); return; }
+  if (!strcmp(a, "start")) {
+    if (!txActive()) { Serial.println("bap: 'tx on' first"); return; }
+    gBap.begin(millis());
+    bapPush();
+    Serial.println("bap: started (config reset queued)");
+    return;
+  }
+  if (!strcmp(a, "stop")) { gBap.stop(); Serial.println("bap: stopped"); return; }
+  if (!strcmp(a, "log on")) { gBapLog = true; return; }
+  if (!strcmp(a, "log off")) { gBapLog = false; return; }
+  if (!strcmp(a, "demo")) { gCustomMode = false; bapPush(); return; }
+  if (!strcmp(a, "clear")) { gCustomN = 0; gCustomMode = true; bapPush(); return; }
+  if (!strncmp(a, "page ", 5)) {
+    const int p = atoi(a + 5);
+    for (int i = 0; i < 6; i++) gDemo.onKey(wh::bap::KeyBack);
+    for (int i = 0; i < p && i < 2; i++) gDemo.onKey(wh::bap::KeyRight);
+    gCustomMode = false;
+    bapPush();
+    return;
+  }
+  if (!strncmp(a, "key ", 4)) {
+    wh::bap::Key k;
+    if (!bapKeyFromName(a + 4, k)) { Serial.println("bap key: up down left right ok back"); return; }
+    bapKey(k);
+    return;
+  }
+  if (!strncmp(a, "val ", 4)) {
+    int i, t, c, p, r;
+    if (sscanf(a + 4, "%d %d %d %d %d", &i, &t, &c, &p, &r) != 5) { Serial.println("bap val: 5 numbers"); return; }
+    gDemo.v.interior_dC = (int16_t)i;
+    gDemo.v.target_dC = (int16_t)t;
+    gDemo.v.coolant_dC = (int16_t)c;
+    gDemo.v.phase = (uint8_t)p;
+    gDemo.v.remainingMin = (uint16_t)r;
+    if (!gCustomMode) bapPush();
+    return;
+  }
+  if (!strncmp(a, "set ", 4)) {
+    unsigned cell, type, attr;
+    int off = 0;
+    if (sscanf(a + 4, "%u %x %x %n", &cell, &type, &attr, &off) < 3 || cell >= wh::BapFsg::kMaxCells) {
+      Serial.println("bap set <cell 0..11> <type hex> <attr hex> <text>");
+      return;
+    }
+    const char *text = a + 4 + off;
+    gCustom[cell].set((uint8_t)type, (uint8_t)attr, off ? text : "");
+    if (cell + 1 > gCustomN) gCustomN = (uint8_t)(cell + 1);
+    gCustomMode = true;
+    bapPush();
+    return;
+  }
+  if (!strncmp(a, "ids ", 4)) {
+    unsigned t, r, k;
+    if (sscanf(a + 4, "%x %x %x", &t, &r, &k) != 3) { Serial.println("bap ids <tx> <rx> <key> (hex)"); return; }
+    gBap.txId = t;
+    gBap.rxId = r;
+    gBap.keyId = k;
+    return;
+  }
+  if (!strncmp(a, "keybyte ", 8)) { gBap.keyByte = (uint8_t)(atoi(a + 8) & 7); return; }
+  if (!strncmp(a, "frame ", 6)) { gBap.pageFrame = (uint8_t)atoi(a + 6); return; }
+  if (!strncmp(a, "keymap ", 7)) {
+    unsigned k[6];
+    if (sscanf(a + 7, "%x %x %x %x %x %x", &k[0], &k[1], &k[2], &k[3], &k[4], &k[5]) != 6) {
+      Serial.println("bap keymap: 6 hex codes");
+      return;
+    }
+    for (int i = 0; i < 6; i++) gBap.keyCodes[i] = (uint8_t)k[i];
+    return;
+  }
+  bapHelp();
+}
+
+// Called from loop(): every received frame, then the FSG's own transmit queue.
+static void bapOnRx(const twai_message_t &m) {
+  if (m.extd || m.rtr) return;
+  gBap.onFrame(m.identifier, m.data, m.data_length_code > 8 ? 8 : m.data_length_code,
+               (uint32_t)(esp_timer_get_time() / 1000));
+}
+
+static void bapLoop() {
+  bapPumpKeys();
+  if (!gBap.running()) return;
+  if (!txActive()) {
+    gBap.stop();
+    Serial.println("bap: tx is off, stopped");
+    return;
+  }
+  wh::BapCan c;
+  if (gBap.poll(millis(), c)) transmit(c.id, false, c.d, c.dlc);
+}
+#endif  // SNIFFER_BAP
+
 // GVRET parser state
 enum class GState { Idle, Cmd, Payload };
 static GState gs = GState::Idle;
@@ -364,6 +551,9 @@ static void scanBitrates() {
 static void printHelp() {
   Serial.println("commands: help | stats | mon on|off | rate <bps> | scan | tx on|off");
   Serial.println("binary GVRET: send E7 E7 (SavvyCAN / mcp-can-capture do this)");
+#if defined(SNIFFER_BAP) && SNIFFER_BAP
+  Serial.println("BAP test FSG: bap help");
+#endif
 }
 
 static char gLine[64];
@@ -385,6 +575,9 @@ static void textCommand(const char *cmd) {
     setTxEnabled(true); printStats(); return;
   }
   if (!strcmp(cmd, "tx off")) { setTxEnabled(false); printStats(); return; }
+#if defined(SNIFFER_BAP) && SNIFFER_BAP
+  if (!strncmp(cmd, "bap", 3) && (cmd[3] == ' ' || cmd[3] == 0)) { bapCommand(cmd + 3); return; }
+#endif
   Serial.println("unknown command, type help");
 }
 
@@ -433,6 +626,9 @@ void setup() {
   if (canStart(gBitrate)) Serial.printf("TWAI listen-only @ %lu bit/s\n", (unsigned long)gBitrate);
   else Serial.println("TWAI start FAILED");
   printHelp();
+#if defined(SNIFFER_BAP) && SNIFFER_BAP
+  bapInit();
+#endif
 }
 
 void loop() {
@@ -443,8 +639,14 @@ void loop() {
     for (int i = 0; i < 64 && twai_receive(&m, 0) == ESP_OK; i++) {
       gStats.rxFrames++;
       emitFrame(m, (uint32_t)esp_timer_get_time());
+#if defined(SNIFFER_BAP) && SNIFFER_BAP
+      bapOnRx(m);
+#endif
     }
   }
+#if defined(SNIFFER_BAP) && SNIFFER_BAP
+  bapLoop();
+#endif
   handleAlerts();
   delay(0);
 }
