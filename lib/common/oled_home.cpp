@@ -1,0 +1,237 @@
+#include "oled_home.h"
+
+// Fonts: 7x13B_tr (state, labels), 6x12_tr (sentences, help), 5x8_tr (long sentences),
+// logisoso32_tn / 24_tn (numbers), logisoso16_tr (short words in large type).
+namespace {
+constexpr int kW = 128;
+constexpr int kH = 64;
+constexpr int kValueBase = 47;  // baseline of the big number
+constexpr int kSubY = 51;       // top of the sentence line
+
+int centerX(int w) { return (kW - w) / 2 > 0 ? (kW - w) / 2 : 0; }
+
+bool isNumber(const char* s) {
+  for (; *s; s++)
+    if (!((*s >= '0' && *s <= '9') || *s == '-' || *s == ',' || *s == '.')) return false;
+  return true;
+}
+
+// ---- 8x8 icons, drawn with primitives (x, y = top left) ----
+void iconRadio(U8G2& d, int x, int y) {  // signal bars
+  for (int i = 0; i < 4; i++) d.drawBox(x + i * 2, y + 7 - (i * 2 + 1), 1, i * 2 + 2);
+}
+void iconWifi(U8G2& d, int x, int y) {
+  const int cx = x + 4, cy = y + 7;
+  d.drawPixel(cx, cy);
+  d.drawCircle(cx, cy, 3, U8G2_DRAW_UPPER_RIGHT | U8G2_DRAW_UPPER_LEFT);
+  d.drawCircle(cx, cy, 6, U8G2_DRAW_UPPER_RIGHT | U8G2_DRAW_UPPER_LEFT);
+}
+void iconBle(U8G2& d, int x, int y) {
+  d.drawVLine(x + 4, y, 8);
+  d.drawLine(x + 4, y, x + 6, y + 2);
+  d.drawLine(x + 6, y + 2, x + 2, y + 5);
+  d.drawLine(x + 2, y + 2, x + 6, y + 5);
+  d.drawLine(x + 6, y + 5, x + 4, y + 7);
+}
+void iconWarn(U8G2& d, int x, int y) {
+  d.drawTriangle(x + 4, y, x, y + 7, x + 8, y + 7);
+  d.setDrawColor(0);
+  d.drawVLine(x + 4, y + 3, 2);
+  d.drawPixel(x + 4, y + 6);
+  d.setDrawColor(1);
+}
+
+// Draws the icons right aligned in the top row; returns the x of the left-most icon.
+int drawIcons(U8G2& d, uint8_t icons) {
+  int x = kW - 9;
+  if (icons & wh::kIconWarn) { iconWarn(d, x, 2); x -= 12; }
+  if (icons & wh::kIconBle) { iconBle(d, x, 2); x -= 12; }
+  if (icons & wh::kIconWifi) { iconWifi(d, x, 2); x -= 12; }
+  if (icons & wh::kIconRadio) { iconRadio(d, x, 2); x -= 12; }
+  return x + 12;
+}
+
+void drawFit(U8G2& d, const char* s, int y, int maxW) {
+  d.setFont(u8g2_font_6x12_tr);
+  if (d.getStrWidth(s) > maxW) d.setFont(u8g2_font_5x8_tr);
+  d.drawStr(centerX(d.getStrWidth(s)), y, s);
+}
+}  // namespace
+
+void OledHome::drawHome(const wh::HomeInput& in) {
+  if (!u8g2_) return;
+  U8G2& d = *u8g2_;
+  const wh::HomeText t = wh::formatHome(in);
+
+  d.clearBuffer();
+  d.setFontMode(1);
+  d.setFontPosTop();
+  if (t.alert) {
+    d.setDrawColor(1);
+    d.drawBox(0, 0, kW, kH);
+    d.setDrawColor(0);
+    d.setFont(u8g2_font_7x13B_tr);
+    d.drawStr(2, 0, t.status);
+    iconWarn(d, kW - 10, 2);  // black on white: the triangle is drawn white, so draw it as a frame
+    d.setFontPosBaseline();
+    d.setFont(u8g2_font_logisoso16_tr);
+    if (d.getStrWidth(t.errTitle) > kW) d.setFont(u8g2_font_7x13B_tr);
+    d.drawStr(centerX(d.getStrWidth(t.errTitle)), 40, t.errTitle);
+    d.setFontPosTop();
+    drawFit(d, t.errHint, kSubY, kW);
+    d.setDrawColor(1);
+    d.sendBuffer();
+    return;
+  }
+
+  d.setDrawColor(1);
+  const int iconsX = drawIcons(d, t.icons);
+  d.setFont(u8g2_font_7x13B_tr);
+  if (d.getStrWidth(t.status) > iconsX - 2) d.setFont(u8g2_font_6x12_tr);
+  d.drawStr(0, 0, t.status);
+
+  // Big value, unit and side text.
+  d.setFontPosBaseline();
+  d.setFont(u8g2_font_7x13B_tr);
+  const int unitW = t.unit[0] ? d.getStrWidth(t.unit) + 2 : 0;
+  d.setFont(u8g2_font_logisoso32_tn);
+  int w = d.getStrWidth(t.value);
+  const bool hasSide = t.side1[0] || t.side2[0];
+  const int sideW = hasSide ? 44 : 0;
+  if (w + unitW + sideW > kW) {
+    d.setFont(u8g2_font_logisoso24_tn);
+    w = d.getStrWidth(t.value);
+  }
+  const int x = hasSide ? 2 : centerX(w + unitW);
+  d.drawStr(x, kValueBase, t.value);
+  if (t.unit[0]) {
+    d.setFont(u8g2_font_7x13B_tr);
+    d.drawStr(x + w + 2, kValueBase - 17, t.unit);
+  }
+  if (hasSide) {
+    d.setFont(u8g2_font_6x12_tr);
+    if (t.side1[0]) d.drawStr(kW - d.getStrWidth(t.side1) - 1, kValueBase - 22, t.side1);
+    if (t.side2[0]) {
+      d.setFont(u8g2_font_7x13B_tr);
+      d.drawStr(kW - d.getStrWidth(t.side2) - 1, kValueBase - 6, t.side2);
+    }
+  }
+
+  d.setFontPosTop();
+  if (t.sub[0]) drawFit(d, t.sub, kSubY, kW);
+  d.sendBuffer();
+}
+
+void OledHome::drawPage(const wh::PageText& t, uint8_t dots, uint8_t cur) {
+  if (!u8g2_) return;
+  U8G2& d = *u8g2_;
+  d.clearBuffer();
+  d.setFontMode(1);
+  d.setDrawColor(1);
+  d.setFontPosTop();
+  d.setFont(u8g2_font_7x13B_tr);
+  d.drawStr(0, 0, t.title);
+
+  d.setFontPosBaseline();
+  d.setFont(u8g2_font_7x13B_tr);
+  const int unitW = t.unit[0] ? d.getStrWidth(t.unit) + 3 : 0;
+  const bool number = isNumber(t.value);
+  d.setFont(number ? u8g2_font_logisoso32_tn : u8g2_font_logisoso16_tr);
+  int w = d.getStrWidth(t.value);
+  if (w + unitW > kW && number) {
+    d.setFont(u8g2_font_logisoso24_tn);
+    w = d.getStrWidth(t.value);
+  }
+  const int x = centerX(w + unitW);
+  d.drawStr(x, number ? kValueBase : kValueBase - 8, t.value);
+  if (t.unit[0]) {
+    d.setFont(u8g2_font_7x13B_tr);
+    d.drawStr(x + w + 3, number ? kValueBase : kValueBase - 8, t.unit);
+  }
+
+  d.setFontPosTop();
+  if (t.sub[0]) drawFit(d, t.sub, kSubY, kW);
+  if (dots > 1) {
+    const int pitch = 8;
+    const int x0 = kW - 3 - (dots - 1) * pitch;
+    for (uint8_t i = 0; i < dots; i++) {
+      if (i == cur) d.drawDisc(x0 + i * pitch, 6, 2);
+      else d.drawCircle(x0 + i * pitch, 6, 1);
+    }
+  }
+  d.sendBuffer();
+}
+
+void OledHome::drawMenu(const char* const* labels, uint8_t count, uint8_t selected, float holdProgress) {
+  if (!u8g2_) return;
+  U8G2& d = *u8g2_;
+  d.clearBuffer();
+  d.setFontMode(1);
+  d.setFontPosTop();
+  d.setFont(u8g2_font_7x13B_tr);
+  const uint8_t start = wh::menuWindowStart(count, selected);
+  for (uint8_t r = 0; r < wh::kMenuRows; r++) {
+    const uint8_t idx = start + r;
+    if (idx >= count) break;
+    const int y = r * 16;
+    const bool sel = idx == selected;
+    d.setDrawColor(1);
+    if (sel) {
+      d.drawBox(0, y, kW - 6, 15);
+      d.setDrawColor(0);
+    }
+    d.drawStr(4, y + 1, labels[idx]);
+  }
+  // Scroll marker on the right edge.
+  if (count > wh::kMenuRows) {
+    d.setDrawColor(1);
+    const int trackH = wh::kMenuRows * 16 - 1;
+    const int barH = trackH * wh::kMenuRows / count;
+    const int barY = (trackH - barH) * start / (count - wh::kMenuRows);
+    d.drawVLine(kW - 3, 0, trackH);
+    d.drawBox(kW - 4, barY, 3, barH);
+  }
+  d.setDrawColor(1);
+  if (holdProgress > 0.0f) {
+    d.drawFrame(0, 52, kW, 12);
+    const int fill = (int)(holdProgress * (kW - 4));
+    if (fill > 0) d.drawBox(2, 54, fill, 8);
+  } else {
+    d.setFont(u8g2_font_6x12_tr);
+    d.drawStr(0, 52, wh::menuHelp());
+  }
+  d.sendBuffer();
+}
+
+void OledHome::drawOverlay(const wh::OledOverlay& o) {
+  if (!u8g2_) return;
+  U8G2& d = *u8g2_;
+  d.clearBuffer();
+  d.setFontMode(1);
+  d.setDrawColor(1);
+  const bool ok = o.kind == wh::OverlayKind::Ok;
+  const bool fail = o.kind == wh::OverlayKind::Fail;
+  if (fail) {  // inverted: the failure stands out
+    d.drawBox(0, 0, kW, kH);
+    d.setDrawColor(0);
+  }
+  if (ok) {  // check mark
+    d.drawLine(52, 10, 59, 17);
+    d.drawLine(53, 10, 60, 17);
+    d.drawLine(59, 17, 74, 2);
+    d.drawLine(60, 17, 75, 2);
+  } else if (fail) {  // cross
+    d.drawLine(55, 3, 71, 17);
+    d.drawLine(56, 3, 72, 17);
+    d.drawLine(71, 3, 55, 17);
+    d.drawLine(72, 3, 56, 17);
+  }
+  d.setFontPosBaseline();
+  d.setFont(u8g2_font_logisoso16_tr);
+  if (d.getStrWidth(o.title) > kW) d.setFont(u8g2_font_7x13B_tr);
+  d.drawStr(centerX(d.getStrWidth(o.title)), o.kind == wh::OverlayKind::Busy ? 34 : 42, o.title);
+  d.setFontPosTop();
+  if (o.sub[0]) drawFit(d, o.sub, 50, kW);
+  d.setDrawColor(1);
+  d.sendBuffer();
+}
