@@ -29,3 +29,6 @@ CONFIG_FREERTOS_PLACE_FUNCTIONS_INTO_FLASH=y
 # The TTGO LoRa32 SX1276 OLED has a 26 MHz crystal; the Arduino libs detect it (XTAL_FREQ_AUTO).
 # A fixed 40 MHz runs every clock at 65 % (UART garbage, no WiFi/BLE).
 CONFIG_ESP32_XTAL_FREQ_AUTO=y
+# Arduino core default: the task watchdog does not watch IDLE1. The sender derives the BLE key
+# (PBKDF2, 20000 rounds) in setup() on loopTask, which keeps core 1 busy for more than 5 s.
+CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1=n
