@@ -1,0 +1,97 @@
+name: Firmware build and native tests
+
+# Builds sender, receiver and receiver_idf and runs the host unit tests on every push to main and
+# every pull request that touches firmware sources or build files. include/credentials.h is not in
+# git: the jobs create it from the template with a dummy BLE passphrase and LoRa key (no real secrets).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'lib/**'
+      - 'include/**'
+      - 'test/**'
+      - 'tools/**'
+      - 'platformio.ini'
+      - 'sdkconfig.defaults'
+      - 'CMakeLists.txt'
+      - 'min_spiffs.csv'
+      - '.github/workflows/firmware.yml'
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'lib/**'
+      - 'include/**'
+      - 'test/**'
+      - 'tools/**'
+      - 'platformio.ini'
+      - 'sdkconfig.defaults'
+      - 'CMakeLists.txt'
+      - 'min_spiffs.csv'
+      - '.github/workflows/firmware.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: firmware-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-native-${{ hashFiles('platformio.ini', 'test/native_project/platformio.ini') }}
+      - run: pip install platformio
+      - run: sh tools/run_native_tests.sh
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-arduino-${{ hashFiles('platformio.ini') }}
+      - run: pip install platformio
+      - name: Dummy credentials
+        run: |
+          sed -e 's/^#define BLE_PASSPHRASE ""$/#define BLE_PASSPHRASE "ci-dummy-passphrase"/' \
+              -e 's/^#define LORA_PSK_HEX ""$/#define LORA_PSK_HEX "00112233445566778899aabbccddeeff"/' \
+            "include/credentials.h copy.template" > include/credentials.h
+          grep -q 'BLE_PASSPHRASE "ci-dummy-passphrase"' include/credentials.h
+          grep -q 'LORA_PSK_HEX "00112233445566778899aabbccddeeff"' include/credentials.h
+      - run: pio run -e sender -e receiver
+
+  build-idf:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-idf-${{ hashFiles('platformio.ini', 'sdkconfig.defaults') }}
+      - run: pip install platformio
+      - name: Dummy credentials
+        run: |
+          sed -e 's/^#define BLE_PASSPHRASE ""$/#define BLE_PASSPHRASE "ci-dummy-passphrase"/' \
+              -e 's/^#define LORA_PSK_HEX ""$/#define LORA_PSK_HEX "00112233445566778899aabbccddeeff"/' \
+            "include/credentials.h copy.template" > include/credentials.h
+          grep -q 'BLE_PASSPHRASE "ci-dummy-passphrase"' include/credentials.h
+          grep -q 'LORA_PSK_HEX "00112233445566778899aabbccddeeff"' include/credentials.h
+      - run: pio run -e receiver_idf
