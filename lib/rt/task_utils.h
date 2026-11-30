@@ -26,6 +26,9 @@ void logStackWatermarks();
 // Logs "[heap] <stage>: free=<8-bit heap> min=<minimum free since boot> largest=<largest block>" (boot breakdown).
 void logHeap(const char* stage);
 
+// Light sleep: every LoopTimer waits at least this long per period (0 = off). Any task.
+void setLoopFloorMs(uint32_t ms);
+
 // Drift-free periodic loop helper. Use from inside one task only.
 class LoopTimer {
  public:

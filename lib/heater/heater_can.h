@@ -29,6 +29,7 @@ class HeaterCan : public IHeater, public wh::CanPort {
   const char* transport() const override { return "can"; }
   bool supportsVentilation() const override { return false; }
   bool supportsRunMinutes() const override { return false; }
+  void setSuspended(bool on) override { suspendReq_.store(on); }
 
   // wh::CanPort (called only from canTask, through the FSM)
   bool setNormalMode(bool on) override;
@@ -87,6 +88,8 @@ class HeaterCan : public IHeater, public wh::CanPort {
   std::atomic<uint32_t> droppedEvents_;
   std::atomic<uint32_t> busOffTotal_;
   std::atomic<uint32_t> maxGapMs_;
+  std::atomic<bool> suspendReq_{false};
+  bool suspended_ = false;  // canTask: driver uninstalled on purpose
 };
 
 }  // namespace heater

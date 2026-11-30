@@ -268,6 +268,7 @@ void uiTaskFn(void*) {
 
     const bool menuOpen = g_menu.getState() == MenuState::Visible;
     if (menuOpen) lastActivityMs = now;
+    c.menuOpen.store(menuOpen);
     const bool wantOn = RX_OLED_TIMEOUT_MS == 0 || (uint32_t)(now - lastActivityMs) < RX_OLED_TIMEOUT_MS;
     if (wantOn != oledOn) {
       oledOn = wantOn;

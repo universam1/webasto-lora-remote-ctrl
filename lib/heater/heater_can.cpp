@@ -17,6 +17,7 @@ constexpr uint32_t kReinstallMs = 1000;
 constexpr uint32_t kRetryGapMs = 2000;
 constexpr uint32_t kHealthWindowMs = 600000;
 constexpr int kMaxFramesPerTick = 64;
+constexpr uint32_t kSuspendedTickMs = 100;  // canTask period while suspended (lets light sleep run)
 
 #ifndef CAN_TX_SINGLE_SHOT
 // 0 = auto retransmit (same as the proven sniffer firmware). A frame sent to a sleeping bus is
@@ -171,7 +172,7 @@ void HeaterCan::updateHealth(uint32_t now) {
   } else if (overflowBad) {
     healthy_ = false;
     healthDetail_ = 2;
-  } else if (!installed_) {
+  } else if (!installed_ && !suspended_) {
     healthy_ = false;
     healthDetail_ = 3;  // driver not running: no frames can be received
   } else {
@@ -249,6 +250,27 @@ void HeaterCan::run() {
     const uint32_t gap = now - lastRun;
     lastRun = now;
     if (gap > maxGapMs_.load(std::memory_order_relaxed)) maxGapMs_.store(gap, std::memory_order_relaxed);
+
+    // Suspend only while idle; a pending request resumes the driver at once.
+    const bool idle = !requestActive_ && !retryWait_ && !fsm_.busy() && mb_.load(std::memory_order_acquire) == kMbEmpty;
+    if (suspendReq_.load() && idle) {
+      if (!suspended_) {
+        uninstall();
+        pinMode(CAN_TX_PIN, OUTPUT);
+        digitalWrite(CAN_TX_PIN, HIGH);  // recessive while the driver is gone
+        suspended_ = true;
+        updateHealth(now);
+        publish(now);
+      }
+      vTaskDelay(pdMS_TO_TICKS(kSuspendedTickMs));
+      continue;
+    }
+    if (suspended_) {
+      suspended_ = false;
+      lastInstallTry_ = now;
+      install(false);
+      timer = rt::LoopTimer(kTickMs);  // no catch-up burst after the slow ticks
+    }
 
     if (!installed_) {
       // driver failed or is gone: retry in listen-only mode, no frames are sent

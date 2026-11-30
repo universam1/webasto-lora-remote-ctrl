@@ -1,0 +1,168 @@
+#include <unity.h>
+#include "power_policy.h"
+
+using namespace wh;
+
+static const uint32_t S = 1000UL;
+static const uint32_t MIN = 60000UL;
+static const uint32_t H = 3600000UL;
+
+void setUp() {}
+void tearDown() {}
+
+static PowerInputs at(uint32_t now) {
+  PowerInputs i;
+  i.now = now;
+  return i;
+}
+
+static PowerPolicy asleep(uint32_t t0 = 0) {
+  PowerPolicy pp;
+  pp.begin(t0);
+  pp.step(at(t0 + 10 * MIN));
+  return pp;
+}
+
+void test_active_falls_asleep_after_idle() {
+  PowerPolicy pp;
+  pp.begin(0);
+  TEST_ASSERT_EQUAL(PowerState::Active, pp.step(at(10 * MIN - 1)).state);
+  PowerOutputs o = pp.step(at(10 * MIN));
+  TEST_ASSERT_EQUAL(PowerState::Sleep, o.state);
+  TEST_ASSERT_FALSE(o.bleOn);
+}
+
+void test_heater_and_ble_keep_active() {
+  PowerPolicy pp;
+  pp.begin(0);
+  PowerInputs i = at(30 * MIN);
+  i.heaterBusy = true;
+  TEST_ASSERT_EQUAL(PowerState::Active, pp.step(i).state);
+  TEST_ASSERT_EQUAL(PowerState::Active, pp.step(at(39 * MIN)).state);
+  TEST_ASSERT_EQUAL(PowerState::Sleep, pp.step(at(40 * MIN)).state);
+  PowerInputs b = at(41 * MIN);
+  b.bleConnected = true;
+  TEST_ASSERT_EQUAL(PowerState::Active, pp.step(b).state);
+  b.now = 90 * MIN;
+  TEST_ASSERT_EQUAL(PowerState::Active, pp.step(b).state);
+}
+
+void test_user_wakes_from_sleep() {
+  PowerPolicy pp = asleep();
+  PowerInputs i = at(11 * MIN);
+  i.wakeLora = true;
+  PowerOutputs o = pp.step(i);
+  TEST_ASSERT_EQUAL(PowerState::Active, o.state);
+  TEST_ASSERT_TRUE(o.bleOn);
+}
+
+void test_passive_ok_wakes_bus_once_and_publishes() {
+  PowerPolicy pp = asleep();
+  TEST_ASSERT_EQUAL(PowerState::Sleep, pp.step(at(12 * H - 1)).state);
+  PowerOutputs o = pp.step(at(12 * H));
+  TEST_ASSERT_EQUAL(PowerState::Passive, o.state);
+  TEST_ASSERT_FALSE(o.bleOn);
+  TEST_ASSERT_FALSE(o.requestBusWake);
+  PowerInputs w = at(12 * H + 5 * S);
+  w.wifiConnected = true;
+  TEST_ASSERT_TRUE(pp.step(w).requestBusWake);
+  w.now += S;
+  TEST_ASSERT_FALSE(pp.step(w).requestBusWake);
+  w.now = 12 * H + 11 * S;
+  o = pp.step(w);  // listen ends, publish phase
+  TEST_ASSERT_EQUAL(PowerState::Passive, o.state);
+  TEST_ASSERT_TRUE(o.requestPublish);
+  w.now += S;
+  w.published = true;
+  o = pp.step(w);
+  TEST_ASSERT_EQUAL(PowerState::Sleep, o.state);
+  TEST_ASSERT_TRUE(o.passiveDone);
+  TEST_ASSERT_EQUAL_UINT32(w.now + 12 * H, o.nextTimerMs);
+  TEST_ASSERT_EQUAL_UINT8(0, pp.wifiFails());
+}
+
+void test_passive_without_wifi_never_wakes_bus() {
+  PowerPolicy pp = asleep();
+  pp.step(at(12 * H));
+  PowerOutputs o = pp.step(at(12 * H + 30 * S));
+  TEST_ASSERT_EQUAL(PowerState::Sleep, o.state);
+  TEST_ASSERT_FALSE(o.requestBusWake);
+  TEST_ASSERT_TRUE(o.passiveDone);
+  TEST_ASSERT_EQUAL_UINT8(1, pp.wifiFails());
+  const uint32_t d = o.nextTimerMs - (12 * H + 30 * S);
+  TEST_ASSERT_TRUE(d > 0 && d <= 12 * H);
+}
+
+void test_retry_delay_bounds() {
+  PowerParams p;
+  uint32_t prev = 0;
+  for (int f = 1; f <= 255; f++) {
+    uint32_t d = wifiRetryDelayMs((uint8_t)f, p);
+    TEST_ASSERT_TRUE(d > 0);
+    TEST_ASSERT_TRUE(d <= p.passiveIntervalMs);
+    TEST_ASSERT_TRUE(d >= prev);  // never shorter after more failures
+    prev = d;
+  }
+}
+
+void test_can_rx_wake_skips_bus_wake() {
+  PowerPolicy pp = asleep();
+  PowerInputs c = at(1 * H);
+  c.wakeCanRx = true;
+  TEST_ASSERT_EQUAL(PowerState::Passive, pp.step(c).state);
+  PowerInputs w = at(1 * H + S);
+  w.wifiConnected = true;
+  TEST_ASSERT_FALSE(pp.step(w).requestBusWake);
+}
+
+void test_can_rx_holdoff_after_passive() {
+  PowerPolicy pp = asleep();
+  pp.step(at(12 * H));
+  pp.step(at(12 * H + 30 * S));  // no WiFi: window ends
+  PowerInputs c = at(12 * H + 10 * MIN);
+  c.wakeCanRx = true;
+  TEST_ASSERT_EQUAL(PowerState::Sleep, pp.step(c).state);
+  c.now = 12 * H + 30 * S + 30 * MIN;
+  TEST_ASSERT_EQUAL(PowerState::Passive, pp.step(c).state);
+}
+
+void test_user_wake_during_passive() {
+  PowerPolicy pp = asleep();
+  pp.step(at(12 * H));
+  PowerInputs b = at(12 * H + S);
+  b.wakeButton = true;
+  TEST_ASSERT_EQUAL(PowerState::Active, pp.step(b).state);
+}
+
+void test_wraparound() {
+  const uint32_t t0 = 0xFFFFFFFFUL - 5 * MIN;
+  PowerPolicy pp;
+  pp.begin(t0);
+  TEST_ASSERT_EQUAL(PowerState::Active, pp.step(at(t0 + 9 * MIN)).state);
+  TEST_ASSERT_EQUAL(PowerState::Sleep, pp.step(at(t0 + 10 * MIN)).state);
+  TEST_ASSERT_EQUAL(PowerState::Sleep, pp.step(at(t0 + 12 * H - 1)).state);
+  TEST_ASSERT_EQUAL(PowerState::Passive, pp.step(at(t0 + 12 * H)).state);
+}
+
+void test_climate_interval() {
+  TEST_ASSERT_EQUAL_UINT32(10 * MIN, climateMeasureIntervalMs(300, 20));
+  TEST_ASSERT_EQUAL_UINT32(5 * MIN, climateMeasureIntervalMs(230, 20));
+  TEST_ASSERT_EQUAL_UINT32(2 * MIN, climateMeasureIntervalMs(210, 20));
+  TEST_ASSERT_EQUAL_UINT32(2 * MIN, climateMeasureIntervalMs(150, 20));
+}
+
+int main(int, char**) {
+  UNITY_BEGIN();
+  RUN_TEST(test_active_falls_asleep_after_idle);
+  RUN_TEST(test_heater_and_ble_keep_active);
+  RUN_TEST(test_user_wakes_from_sleep);
+  RUN_TEST(test_passive_ok_wakes_bus_once_and_publishes);
+  RUN_TEST(test_passive_without_wifi_never_wakes_bus);
+  RUN_TEST(test_retry_delay_bounds);
+  RUN_TEST(test_can_rx_wake_skips_bus_wake);
+  RUN_TEST(test_can_rx_holdoff_after_passive);
+  RUN_TEST(test_user_wake_during_passive);
+  RUN_TEST(test_wraparound);
+  RUN_TEST(test_climate_interval);
+  return UNITY_END();
+}

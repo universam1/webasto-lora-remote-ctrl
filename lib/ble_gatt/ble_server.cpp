@@ -97,6 +97,35 @@ bool BleServer::begin(CommandQueue& cmdQueue, uint8_t role, uint8_t transport, c
   size_t n = fw ? strnlen(fw, 16) : 0;
   if (n) memcpy(info_ + 3, fw, n);
   infoLen_ = 3 + n;
+  name_ = deviceName;
+  return startStack();
+}
+
+bool BleServer::start() { return running() || startStack(); }
+
+void BleServer::stop() {
+  if (!running()) return;
+  NimBLEDevice::getAdvertising()->stop();
+  for (uint16_t h : server_->getPeerDevices()) server_->disconnect(h);
+  NimBLEDevice::deinit(true);  // deletes server, services and characteristics
+  server_ = nullptr;
+  chrAuth_ = chrStatus_ = chrResult_ = chrHistory_ = nullptr;
+  for (auto& s : slots_) s.handle.store(-1);  // disconnect callbacks may not run during deinit
+  connCount_.store(0);
+  syncSlots(millis());
+  dl_.abort();
+  histReq_ = 0;
+  histHandle_ = -1;
+  ringHead_.store(ringTail_.load());
+}
+
+bool BleServer::startStack() {
+  const char* deviceName = name_;
+  // Callbacks are created once: characteristics do not delete theirs, the server must not either.
+  static ServerCb* serverCb = new ServerCb(this);
+  static WriteCb* cmdCb = new WriteCb(this, ChrCommand);
+  static WriteCb* authCb = new WriteCb(this, kChrAuth);
+  static StatusCb* statusCb = new StatusCb(this);
 
   if (!NimBLEDevice::init(deviceName)) return false;
   NimBLEDevice::setMTU(kMtu);
@@ -105,7 +134,7 @@ bool BleServer::begin(CommandQueue& cmdQueue, uint8_t role, uint8_t transport, c
 
   server_ = NimBLEDevice::createServer();
   if (!server_) return false;
-  server_->setCallbacks(new ServerCb(this));
+  server_->setCallbacks(serverCb, false);
   server_->advertiseOnDisconnect(false);  // ServerCb restarts advertising itself
 
   NimBLEService* svc = server_->createService(BLE_SERVICE_UUID);
@@ -122,9 +151,11 @@ bool BleServer::begin(CommandQueue& cmdQueue, uint8_t role, uint8_t transport, c
   const uint8_t ver = ble::kInfoVersionAuth;
   info->setValue(&ver, 1);  // old PWAs read version 1 only and report "Firmware inkompatibel"
 
-  cmd->setCallbacks(new WriteCb(this, ChrCommand));
-  chrAuth_->setCallbacks(new WriteCb(this, kChrAuth));
-  chrStatus_->setCallbacks(new StatusCb(this));
+  cmd->setCallbacks(cmdCb);
+  chrAuth_->setCallbacks(authCb);
+  NimBLECharacteristic* status = chrStatus_;
+  chrStatus_ = nullptr;  // running() only after a complete start
+  status->setCallbacks(statusCb);
 
   // server start() also starts the services (NimBLE 2.x)
   if (!server_->start()) return false;
@@ -139,7 +170,9 @@ bool BleServer::begin(CommandQueue& cmdQueue, uint8_t role, uint8_t transport, c
   adv->setScanResponseData(sr);
   adv->setMinInterval(kAdvMin);
   adv->setMaxInterval(kAdvMax);
-  return adv->start();
+  if (!adv->start()) return false;
+  chrStatus_ = status;
+  return true;
 }
 
 void BleServer::clearBonds() {

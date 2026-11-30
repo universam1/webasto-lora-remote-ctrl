@@ -1,0 +1,182 @@
+#pragma once
+// Pure receiver power state machine (docs/power-concept.md, "Proposed states"). No Arduino
+// includes. The caller feeds events and levels every control cycle and applies the outputs.
+//
+//  Sleep:   BLE off, so automatic light sleep can run (no 32 kHz crystal). WiFi stays
+//           associated by the power manager. LoRa RX, button, CAN RX and the timer wake.
+//  Passive: a timer or CAN-RX wake. WiFi must be up within wifiWaitMs, else back to Sleep
+//           without waking the bus and retry after wifiRetryDelayMs(). With WiFi: request one
+//           bus wake (not for CAN RX, the bus is already awake), listen listenMs, then request a
+//           publish, wait for it (at most publishWaitMs) and go back to Sleep.
+//  Active:  LoRa, button, MQTT or BLE. BLE on. Back to Sleep after activeIdleMs without
+//           activity; heater running/run-on, climate start and a BLE connection count as activity.
+// Times are wrap-safe 32 bit milliseconds; all intervals must stay below 2^31 ms.
+#include <stdint.h>
+
+namespace wh {
+
+enum class PowerState : uint8_t { Sleep, Passive, Active };
+
+struct PowerParams {
+  uint32_t passiveIntervalMs = 12UL * 3600000UL;
+  uint32_t wifiWaitMs = 30000;
+  uint32_t wifiRetryMinMs = 10UL * 60000UL;
+  uint32_t listenMs = 6000;
+  uint32_t publishWaitMs = 10000;
+  uint32_t activeIdleMs = 10UL * 60000UL;
+  // A CAN RX wake is ignored this long after a passive window ended, so a bus kept awake by
+  // another unit does not start one window after the other.
+  uint32_t canWakeHoldoffMs = 30UL * 60000UL;
+};
+
+struct PowerInputs {
+  uint32_t now = 0;
+  // Edge events since the last call.
+  bool wakeLora = false;    // valid sender packet
+  bool wakeButton = false;
+  bool wakeMqtt = false;    // MQTT command received
+  bool wakeCanRx = false;   // another unit woke the bus
+  // Levels.
+  bool heaterBusy = false;  // Heating, RunOn or a pending start
+  bool bleConnected = false;
+  bool wifiConnected = false;
+  bool published = false;   // a snapshot was published since the last requestPublish
+};
+
+struct PowerOutputs {
+  PowerState state = PowerState::Active;
+  bool bleOn = true;
+  bool requestBusWake = false;   // one shot
+  bool requestPublish = false;   // one shot: listen ended, publish the snapshot now
+  bool passiveDone = false;      // one shot: a passive window ended (ok or not)
+  uint32_t nextTimerMs = 0;      // absolute time of the next passive wake
+};
+
+// Delay before the next passive try after `fails` (>= 1) consecutive WiFi failures.
+// Must be > 0 and not longer than passiveIntervalMs.
+inline uint32_t wifiRetryDelayMs(uint8_t fails, const PowerParams& p) {
+  // Doubling from wifiRetryMinMs (10, 20, 40 min ...), capped at the passive interval, so a car
+  // parked away from home settles into the normal 12 h rhythm after a few tries.
+  uint32_t d = p.wifiRetryMinMs ? p.wifiRetryMinMs : 1;
+  for (uint8_t i = 1; i < fails && d < p.passiveIntervalMs; i++) d = d > p.passiveIntervalMs / 2 ? p.passiveIntervalMs : d * 2;
+  return d < p.passiveIntervalMs ? d : p.passiveIntervalMs;
+}
+
+class PowerPolicy {
+ public:
+  explicit PowerPolicy(const PowerParams& p = PowerParams()) : p_(p) {}
+
+  // Boot counts as activity: start Active, first passive window one interval later.
+  void begin(uint32_t now) {
+    state_ = PowerState::Active;
+    lastActivity_ = now;
+    nextPassive_ = now + p_.passiveIntervalMs;
+    wifiFails_ = 0;
+  }
+
+  PowerOutputs step(const PowerInputs& in) {
+    PowerOutputs out;
+    const bool userWake = in.wakeLora || in.wakeButton || in.wakeMqtt || in.bleConnected;
+    if (userWake || in.heaterBusy) lastActivity_ = in.now;
+
+    if (userWake && state_ != PowerState::Active) state_ = PowerState::Active;
+
+    switch (state_) {
+      case PowerState::Active:
+        if (!in.heaterBusy && !in.bleConnected && since(in.now, lastActivity_) >= p_.activeIdleMs)
+          state_ = PowerState::Sleep;
+        break;
+      case PowerState::Sleep:
+        if (in.wakeCanRx && (!everPassive_ || since(in.now, lastPassiveEnd_) >= p_.canWakeHoldoffMs))
+          enterPassive(in.now, true);
+        else if (reached(in.now, nextPassive_)) enterPassive(in.now, false);
+        break;
+      case PowerState::Passive:
+        break;
+    }
+
+    if (state_ == PowerState::Passive) stepPassive(in, out);
+
+    out.state = state_;
+    out.bleOn = state_ == PowerState::Active;
+    out.nextTimerMs = nextPassive_;
+    return out;
+  }
+
+  PowerState state() const { return state_; }
+  uint8_t wifiFails() const { return wifiFails_; }
+
+ private:
+  enum class Phase : uint8_t { WaitWifi, Listen, Publish };
+
+  static uint32_t since(uint32_t now, uint32_t t) { return (uint32_t)(now - t); }
+  static bool reached(uint32_t now, uint32_t t) { return (int32_t)(now - t) >= 0; }
+
+  void enterPassive(uint32_t now, bool busAwake) {
+    state_ = PowerState::Passive;
+    phase_ = Phase::WaitWifi;
+    phaseStart_ = now;
+    busAwake_ = busAwake;
+  }
+
+  void endPassive(uint32_t now, bool ok, PowerOutputs& out) {
+    if (ok) {
+      wifiFails_ = 0;
+      nextPassive_ = now + p_.passiveIntervalMs;
+    } else {
+      if (wifiFails_ < 255) wifiFails_++;
+      nextPassive_ = now + wifiRetryDelayMs(wifiFails_, p_);
+    }
+    state_ = PowerState::Sleep;
+    out.passiveDone = true;
+    lastPassiveEnd_ = now;
+    everPassive_ = true;
+  }
+
+  void stepPassive(const PowerInputs& in, PowerOutputs& out) {
+    switch (phase_) {
+      case Phase::WaitWifi:
+        if (in.wifiConnected) {
+          out.requestBusWake = !busAwake_;
+          phase_ = Phase::Listen;
+          phaseStart_ = in.now;
+        } else if (since(in.now, phaseStart_) >= p_.wifiWaitMs) {
+          endPassive(in.now, false, out);
+        }
+        break;
+      case Phase::Listen:
+        if (since(in.now, phaseStart_) >= p_.listenMs) {
+          phase_ = Phase::Publish;
+          phaseStart_ = in.now;
+          out.requestPublish = true;
+        }
+        break;
+      case Phase::Publish:
+        if (in.published) endPassive(in.now, true, out);
+        else if (since(in.now, phaseStart_) >= p_.publishWaitMs) endPassive(in.now, false, out);
+        break;
+    }
+  }
+
+  PowerParams p_;
+  PowerState state_ = PowerState::Active;
+  Phase phase_ = Phase::WaitWifi;
+  uint32_t phaseStart_ = 0;
+  uint32_t lastActivity_ = 0;
+  uint32_t nextPassive_ = 0;
+  uint32_t lastPassiveEnd_ = 0;
+  uint8_t wifiFails_ = 0;
+  bool busAwake_ = false;
+  bool everPassive_ = false;
+};
+
+// Climate mode: how long to sleep until the next DS18B20 measurement, from the distance between
+// interior and target (0.1 degC). Far above the target: long; close to or below it: short.
+inline uint32_t climateMeasureIntervalMs(int16_t interior_dC, uint8_t targetC) {
+  const int32_t diff = (int32_t)interior_dC - (int32_t)targetC * 10;
+  if (diff >= 50) return 10UL * 60000UL;
+  if (diff >= 20) return 5UL * 60000UL;
+  return 2UL * 60000UL;
+}
+
+}  // namespace wh

@@ -5,6 +5,8 @@
 #include <Arduino.h>
 #include <string.h>
 
+#include <atomic>
+
 #include "mqtt_client.h"
 #include "mqtt_codec.h"
 #include "project_config.h"
@@ -43,6 +45,8 @@ MQTTClient g_mqtt(g_wifi);
 rt::SnapshotBuffer<NetDiag> g_diag;
 volatile uint32_t g_dropped = 0;
 volatile uint8_t g_linkState = 0;
+std::atomic<bool> g_publishReq{false};
+std::atomic<uint32_t> g_publishCount{0};
 
 void onCommand(const rt::Command& cmd) {
   if (g_ctx.cmdQueue && g_ctx.cmdQueue->push(cmd)) return;
@@ -107,6 +111,7 @@ void netTaskFn(void*) {
       if (mqttc::buildStateJson(snap, json, sizeof json) > 0) {
         const bool changed = strcmp(json, lastJson) != 0;
         const uint32_t age = now - lastStateMs;
+        if (g_publishReq.exchange(false)) forcePublish = true;
         const bool due = !everPublished || forcePublish ||
                          (changed && age >= kMinStateIntervalMs) || age >= kMaxStateIntervalMs;
         if (due && g_mqtt.publishSnapshot(snap, json)) {
@@ -114,6 +119,7 @@ void netTaskFn(void*) {
           lastStateMs = now;
           everPublished = true;
           forcePublish = false;
+          g_publishCount.fetch_add(1);
         }
       }
     } else if (!g_mqtt.isConnected()) {
@@ -167,6 +173,8 @@ bool netTaskStart(rt::CommandQueue<rt::Command, 8>& cmdQueue,
 }
 
 uint8_t netTaskLinkState() { return g_linkState; }
+void netTaskRequestPublish() { g_publishReq.store(true); }
+uint32_t netTaskPublishCount() { return g_publishCount.load(); }
 
 void netTaskSetDiagnostics(int loraRssi, float loraSnr, const char* cmdSource, bool transportHealthy) {
   NetDiag d;

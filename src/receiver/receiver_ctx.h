@@ -54,6 +54,11 @@ struct Ctx {
   std::atomic<bool> bleConnected{false};
   char bleName[ble::kNameLen] = {0};  // written once by startBleTask before bleOk is set
   std::atomic<bool> bleOk{false};  // BLE stack started (set by startBleTask); the BLE menu items need it
+  // Light sleep (RX_LIGHT_SLEEP): powerTask -> bleTask. bleTask stops/starts the stack to match.
+  std::atomic<bool> bleWanted{true};
+  // Activity for powerTask: commands popped by ctrlTask (any source), menu open (uiTask).
+  std::atomic<uint32_t> cmdCount{0};
+  std::atomic<bool> menuOpen{false};
   // loraTask -> ctrlTask/uiTask: last received packet and radio state.
   std::atomic<int32_t> loraRssi{-157};
   std::atomic<float> loraSnr{-20.0f};
@@ -69,6 +74,9 @@ bool startLoraTask();
 void startUiTask();
 #if defined(ENABLE_BLE) && ENABLE_BLE
 void startBleTask();
+#endif
+#if RX_LIGHT_SLEEP
+void startPowerTask();
 #endif
 
 }  // namespace rx

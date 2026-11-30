@@ -24,6 +24,9 @@
 #include "project_config.h"
 #include "receiver_ctx.h"
 #include "task_utils.h"
+#if RX_LIGHT_SLEEP && !defined(CONFIG_PM_ENABLE)
+#error "RX_LIGHT_SLEEP needs the IDF build with CONFIG_PM_ENABLE ([env:receiver_idf_sleep])"
+#endif
 
 #ifdef ENABLE_MQTT_CONTROL
 #include "net_task.h"
@@ -65,6 +68,9 @@ void setup() {
 #ifdef ENABLE_MQTT_CONTROL
   netTaskStart(c.cmdQueue, c.netEvents, c.snapshot);
   rt::logHeap("netTask (WiFi/MQTT objects)");
+#endif
+#if RX_LIGHT_SLEEP
+  rx::startPowerTask();  // after BLE and the net task: it switches them
 #endif
   rx::historyBegin();  // mutex only; the buffers are allocated by ctrlTask after the first WiFi connect
   Serial.println("[setup] tasks started. Serial: txpower <2..20>|min|std|power|auto");

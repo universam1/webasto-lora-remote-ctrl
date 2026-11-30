@@ -1,0 +1,141 @@
+// powerTask (core 0, prio 2, 200 ms): drives wh::PowerPolicy and applies its outputs. Only with
+// RX_LIGHT_SLEEP (IDF build, automatic light sleep). Untested on a device.
+//  - esp_pm_configure(240/40 MHz, light sleep on). The CPU sleeps whenever no task is ready and no
+//    driver holds a PM lock: TWAI (suspended in Sleep), BLE (stopped in Sleep, no 32 kHz crystal).
+//  - Sleep: all LoopTimers wait at least kSleepFloorMs, so the idle task gets long gaps.
+//  - Wake sources: DIO0 high (LoRa RxDone/TxDone), button low, the timer of the next passive window.
+#include "receiver_ctx.h"
+
+#if RX_LIGHT_SLEEP
+
+#include <Arduino.h>
+#include <driver/gpio.h>
+#include <esp_pm.h>
+#include <esp_sleep.h>
+
+#include "heater_iface.h"
+#include "net_task.h"
+#include "power_policy.h"
+#include "task_utils.h"
+
+namespace rx {
+namespace {
+
+constexpr uint32_t kPeriodMs = 200;
+constexpr uint32_t kSleepFloorMs = 100;
+constexpr uint32_t kStack = 3072;
+
+const char* stateName(wh::PowerState s) {
+  switch (s) {
+    case wh::PowerState::Sleep: return "sleep";
+    case wh::PowerState::Passive: return "passive";
+    default: return "active";
+  }
+}
+
+bool heaterBusy(const wh::SystemSnapshot& s, heater::IHeater& h) {
+  const wh::HeaterPhase p = s.heater.phase;
+  return h.busy() || p == wh::HeaterPhase::Heating || p == wh::HeaterPhase::RunOn ||
+         p == wh::HeaterPhase::Ventilating || s.climateStatus == wh::ClimateStatus::Starting;
+}
+
+void configureWake() {
+  esp_pm_config_esp32_t pm = {};
+  pm.max_freq_mhz = 240;
+  pm.min_freq_mhz = 40;  // XTAL
+  pm.light_sleep_enable = true;
+  const esp_err_t e = esp_pm_configure(&pm);
+  Serial.printf("[power] esp_pm_configure: %s\n", esp_err_to_name(e));
+  // GPIO wake is level only. DIO0 shares int_type with the LoRa ISR: high level instead of a rising
+  // edge. The ISR clears the SX1276 IRQ flags, which drops DIO0, so the level IRQ does not repeat.
+  gpio_wakeup_enable((gpio_num_t)LORA_DIO0, GPIO_INTR_HIGH_LEVEL);
+  gpio_wakeup_enable((gpio_num_t)MENU_BUTTON_PIN, GPIO_INTR_LOW_LEVEL);
+  esp_sleep_enable_gpio_wakeup();
+}
+
+void powerTaskFn(void*) {
+  Ctx& c = ctx();
+  heater::IHeater& h = heater::instance();
+  wh::PowerPolicy policy;
+  rt::LoopTimer timer(kPeriodMs);
+  uint32_t now = millis();
+  policy.begin(now);
+  configureWake();
+
+  uint32_t lastPassiveEnd = 0;
+  bool everPassive = false;
+  uint32_t lastLora = c.lastSenderRequestMs.load();
+  uint32_t lastCmd = c.cmdCount.load();
+  uint32_t lastPub = netTaskPublishCount();
+  uint32_t pubAtRequest = lastPub;
+  wh::PowerState lastState = wh::PowerState::Active;
+  wh::SystemSnapshot snap;
+
+  for (;;) {
+    now = millis();
+    c.snapshot.read(snap);
+
+    wh::PowerInputs in;
+    in.now = now;
+    const uint32_t lora = c.lastSenderRequestMs.load();
+    in.wakeLora = c.everRequested.load() && lora != lastLora;
+    lastLora = lora;
+    const uint32_t cmds = c.cmdCount.load();
+    in.wakeMqtt = cmds != lastCmd;  // any routed command (MQTT, BLE, LoRa, menu)
+    lastCmd = cmds;
+    in.wakeButton = c.menuOpen.load();
+    in.heaterBusy = heaterBusy(snap, h);
+    in.bleConnected = c.bleConnected.load();
+    in.wifiConnected = netTaskLinkState() == 2;  // MQTT up, not only WiFi
+    in.published = netTaskPublishCount() != pubAtRequest;
+#if RX_SLEEP_CAN_WAKE
+    // CAN RX idles recessive (high). Only looked at in Sleep, outside the hold-off of the policy;
+    // the level wake source is armed only then, else it would wake the CPU at every dominant bit.
+    const bool canArmed = lastState == wh::PowerState::Sleep &&
+                          (!everPassive || (uint32_t)(now - lastPassiveEnd) >= wh::PowerParams().canWakeHoldoffMs);
+    in.wakeCanRx = canArmed && digitalRead(CAN_RX_PIN) == LOW;
+    if (canArmed) gpio_wakeup_enable((gpio_num_t)CAN_RX_PIN, GPIO_INTR_LOW_LEVEL);
+    else gpio_wakeup_disable((gpio_num_t)CAN_RX_PIN);
+#endif
+
+    const wh::PowerOutputs out = policy.step(in);
+    if (out.passiveDone) {
+      lastPassiveEnd = now;
+      everPassive = true;
+    }
+    if (out.requestPublish) {
+      pubAtRequest = netTaskPublishCount();
+      netTaskRequestPublish();
+    }
+    if (out.requestBusWake) {
+      heater::HeaterRequest r;
+      r.kind = wh::CmdKind::Wake;
+      r.src = heater::Source::Menu;
+      h.submit(r);  // busy: skipped, the window still publishes what is known
+    }
+
+    const bool sleep = out.state == wh::PowerState::Sleep;
+    c.bleWanted.store(out.bleOn);
+    h.setSuspended(sleep);
+    rt::setLoopFloorMs(sleep ? kSleepFloorMs : 0);
+    if (sleep) esp_sleep_enable_timer_wakeup((uint64_t)(uint32_t)(out.nextTimerMs - now) * 1000ULL);
+
+    if (out.state != lastState) {
+      Serial.printf("[power] %s -> %s (wifi fails %u)\n", stateName(lastState), stateName(out.state),
+                    policy.wifiFails());
+      lastState = out.state;
+    }
+    timer.waitNext();
+  }
+}
+
+}  // namespace
+
+void startPowerTask() {
+  rt::TaskSpec spec = {"powerTask", powerTaskFn, kStack, 2, 0, nullptr};
+  rt::startTask(spec);
+}
+
+}  // namespace rx
+
+#endif  // RX_LIGHT_SLEEP
