@@ -15,6 +15,7 @@
 #include "tx_power.h"
 #if defined(ENABLE_BLE) && ENABLE_BLE
 #include "sender_ble.h"
+#include "ui_text.h"
 #endif
 
 // ---------------------------------------------------------------------------------------------
@@ -36,7 +37,7 @@
 #define SENDER_USER_ACTIVE_MS 120000      // gUserActive stays true this long after the last activity
 #endif
 #ifndef SENDER_INACTIVE_HINT_MS
-#define SENDER_INACTIVE_HINT_MS 1800000   // "Sender inaktiv" hint (receiver stops sending after 30 min)
+#define SENDER_INACTIVE_HINT_MS 1800000   // UI_TXT("Sender inaktiv", "Sender inactive") hint (receiver stops sending after 30 min)
 #endif
 #ifndef SENDER_DEFAULT_CLIMATE_C
 #define SENDER_DEFAULT_CLIMATE_C 20
@@ -146,8 +147,8 @@ static const char *kindToStr(proto::CommandKind k)
   case proto::CommandKind::Start: return "START";
   case proto::CommandKind::RunMinutes: return "RUN";
   case proto::CommandKind::QueryStatus: return "QUERY";
-  case proto::CommandKind::ClimateSet: return "KLIMA";
-  case proto::CommandKind::ClimateOff: return "KLIMA AUS";
+  case proto::CommandKind::ClimateSet: return UI_TXT("KLIMA", "CLIMATE");
+  case proto::CommandKind::ClimateOff: return UI_TXT("KLIMA AUS", "CLIMATE OFF");
   default: return "?";
   }
 }
@@ -312,11 +313,11 @@ static const char *phaseToStr(wh::HeaterPhase p)
 {
   switch (p)
   {
-  case wh::HeaterPhase::Off: return "Aus";
-  case wh::HeaterPhase::Heating: return "Heizt";
-  case wh::HeaterPhase::RunOn: return "Nachlauf";
-  case wh::HeaterPhase::Ventilating: return "Lueftet";
-  case wh::HeaterPhase::Error: return "Fehler";
+  case wh::HeaterPhase::Off: return UI_TXT("Aus", "Off");
+  case wh::HeaterPhase::Heating: return UI_TXT("Heizt", "Heating");
+  case wh::HeaterPhase::RunOn: return UI_TXT("Nachlauf", "Run-on");
+  case wh::HeaterPhase::Ventilating: return UI_TXT("Lueftet", "Vent");
+  case wh::HeaterPhase::Error: return UI_TXT("Fehler", "Error");
   default: return "?";
   }
 }
@@ -325,14 +326,14 @@ static const char *climateStatusToStr(wh::ClimateStatus s)
 {
   switch (s)
   {
-  case wh::ClimateStatus::Off: return "aus";
-  case wh::ClimateStatus::Idle: return "warm genug";
-  case wh::ClimateStatus::Starting: return "startet";
-  case wh::ClimateStatus::HeaterRunning: return "heizt";
-  case wh::ClimateStatus::Pause: return "Pause";
-  case wh::ClimateStatus::SensorFault: return "Sensor def.";
-  case wh::ClimateStatus::LowVoltage: return "Spannung";
-  case wh::ClimateStatus::Failed: return "fehlgeschl.";
+  case wh::ClimateStatus::Off: return UI_TXT("aus", "off");
+  case wh::ClimateStatus::Idle: return UI_TXT("warm genug", "warm enough");
+  case wh::ClimateStatus::Starting: return UI_TXT("startet", "starting");
+  case wh::ClimateStatus::HeaterRunning: return UI_TXT("heizt", "heating");
+  case wh::ClimateStatus::Pause: return UI_TXT("Pause", "pause");
+  case wh::ClimateStatus::SensorFault: return UI_TXT("Sensor def.", "sensor fault");
+  case wh::ClimateStatus::LowVoltage: return UI_TXT("Spannung", "voltage");
+  case wh::ClimateStatus::Failed: return UI_TXT("fehlgeschl.", "failed");
   default: return "?";
   }
 }
@@ -350,14 +351,14 @@ static const char *menuLabel(MenuItem item)
 {
   switch (item)
   {
-  case MenuItem::Start: return "Heizen";
-  case MenuItem::Stop: return "Aus";
-  case MenuItem::ClimateOn: return "Klima an";
-  case MenuItem::ClimateOff: return "Klima aus";
-  case MenuItem::QueryStatus: return "Abfrage";
-  case MenuItem::BleClear: return "Bindungen loesch.";
+  case MenuItem::Start: return UI_TXT("Heizen", "Heat");
+  case MenuItem::Stop: return UI_TXT("Aus", "Off");
+  case MenuItem::ClimateOn: return UI_TXT("Klima an", "Climate on");
+  case MenuItem::ClimateOff: return UI_TXT("Klima aus", "Climate off");
+  case MenuItem::QueryStatus: return UI_TXT("Abfrage", "Query");
+  case MenuItem::BleClear: return UI_TXT("Bindungen loesch.", "Clear bonds");
   case MenuItem::RangeTest: return "Ping-Pong";
-  case MenuItem::TxPower: return "TX-Leistung";
+  case MenuItem::TxPower: return UI_TXT("TX-Leistung", "TX power");
   default: return "-";
   }
 }
@@ -467,22 +468,22 @@ static void renderRangeTest(uint32_t now)
   {
     char hdr[24];
     snprintf(hdr, sizeof(hdr), "TX %ddBm ", gTxDbm);
-    ui.setLine(0, String(hdr) + (gRange.active() ? (gRange.pending() ? "..." : "") : "(Ende)"));
+    ui.setLine(0, String(hdr) + (gRange.active() ? (gRange.pending() ? "..." : "") : UI_TXT("(Ende)", "(end)")));
   }
   ui.setLine(1, String("Ping ") + String(s.sent) + " ok " + String(s.ok) + " v " + String(s.lost));
-  ui.setLine(2, String("Verlust ") + String(s.lossPermille() / 10) + "." + String(s.lossPermille() % 10) + "%");
+  ui.setLine(2, String(UI_TXT("Verlust ", "Loss ")) + String(s.lossPermille() / 10) + "." + String(s.lossPermille() % 10) + "%");
   if (s.ok == 0)
   {
-    ui.setLine(3, "warte auf Pong");
+    ui.setLine(3, UI_TXT("warte auf Pong", "waiting for pong"));
     ui.setLine(4, "");
   }
   else
   {
-    ui.setLine(3, String("Hin  ") + String(s.upRssi.last) + "dBm " + String(s.upSnr.last) + "dB");
-    ui.setLine(4, String("Rueck ") + String(s.downRssi.last) + "dBm " + String(s.downSnr.last) + "dB");
+    ui.setLine(3, String(UI_TXT("Hin  ", "Up   ")) + String(s.upRssi.last) + "dBm " + String(s.upSnr.last) + "dB");
+    ui.setLine(4, String(UI_TXT("Rueck ", "Down ")) + String(s.downRssi.last) + "dBm " + String(s.downSnr.last) + "dB");
   }
   if (s.ok == 0)
-    ui.setLine(5, s.lostStreak ? String("Keine Antwort ") + String(s.lostStreak) + "x" : String("Taste: Ende"));
+    ui.setLine(5, s.lostStreak ? String(UI_TXT("Keine Antwort ", "No reply ")) + String(s.lostStreak) + "x" : String(UI_TXT("Taste: Ende", "Button: end")));
   else
     ui.setLine(5, String("RTT ") + String(s.rttMs.last) + "ms min " + String(s.upRssi.min));
   (void)now;
@@ -549,7 +550,7 @@ static void renderOled(uint32_t now)
 
   if (gStatusRxMs == 0)
   {
-    ui.setLine(1, "Status: (keiner)");
+    ui.setLine(1, UI_TXT("Status: (keiner)", "Status: (none)"));
     ui.setLine(2, "");
     ui.setLine(3, "");
     ui.setLine(4, "");
@@ -558,18 +559,18 @@ static void renderOled(uint32_t now)
   {
     const uint32_t ageMs = now - gStatusRxMs;
     const bool stale = ageMs > 3 * kSenderStatusIntervalMs;
-    ui.setLine(1, String("Zustand: ") + (gStatus.auxHeater && gStatus.phase == wh::HeaterPhase::Heating ? "Zuheizer" : phaseToStr(gStatus.phase)) +
+    ui.setLine(1, String(UI_TXT("Zustand: ", "State: ")) + (gStatus.auxHeater && gStatus.phase == wh::HeaterPhase::Heating ? UI_TXT("Zuheizer", "Aux heater") : phaseToStr(gStatus.phase)) +
                      (gStatus.assumed ? " ~" : ""));
-    ui.setLine(2, String("Innen ") + fmtDC(gStatus.interior_dC) + " Au " + fmtDC(gStatus.outside_dC));
+    ui.setLine(2, String(UI_TXT("Innen ", "In ")) + fmtDC(gStatus.interior_dC) + " " UI_TXT("Au", "Out") " " + fmtDC(gStatus.outside_dC));
     ui.setLine(3, String(gStatus.powerW) + "W " + String(gStatus.fuelUsedMl) + "ml");
     String v = gStatus.voltage_mV ? String(gStatus.voltage_mV / 1000.0f, 1) + "V" : String("--V");
-    ui.setLine(4, v + " Alter " + String(ageMs / 1000) + "s" + (stale ? " veraltet" : ""));
+    ui.setLine(4, v + " " UI_TXT("Alter", "Age") " " + String(ageMs / 1000) + "s" + (stale ? UI_TXT(" veraltet", " stale") : ""));
   }
 
   // Line 5: job progress / result > inactive hint > rotating detail (3 s each)
   if (jobBusy())
   {
-    ui.setLine(5, String("Sende ") + kindToStr(gJob.cmd.kind) + " " + String(gJob.txCount) + "x");
+    ui.setLine(5, String(UI_TXT("Sende ", "Sending ")) + kindToStr(gJob.cmd.kind) + " " + String(gJob.txCount) + "x");
   }
   else if (gResultUntilMs != 0 && (int32_t)(gResultUntilMs - now) > 0)
   {
@@ -577,29 +578,29 @@ static void renderOled(uint32_t now)
   }
   else if (gStatusRxMs != 0 && now - gStatusRxMs > kSenderInactiveHintMs)
   {
-    ui.setLine(5, "Sender inaktiv");
+    ui.setLine(5, UI_TXT("Sender inaktiv", "Sender inactive"));
   }
   else if (gStatusRxMs == 0)
   {
-    ui.setLine(5, "Warte auf Status");
+    ui.setLine(5, UI_TXT("Warte auf Status", "Waiting for status"));
   }
   else
   {
     String detail;
     switch ((now / 3000) % 4)
     {
-    case 0: detail = String("Kuehlm. ") + fmtDC(gStatus.coolant_dC); break;
+    case 0: detail = String(UI_TXT("Kuehlm. ", "Coolant ")) + fmtDC(gStatus.coolant_dC); break;
     case 1:
       detail = gStatus.odometer_km == 0xFFFFFFFFu ? String("km --") : String("km ") + String((unsigned long)gStatus.odometer_km);
       break;
     case 2:
-      detail = String("Klima ") + climateStatusToStr(gStatus.climateStatus);
+      detail = String(UI_TXT("Klima ", "Climate ")) + climateStatusToStr(gStatus.climateStatus);
       if (gStatus.climateTargetC)
         detail += String(" ") + String(gStatus.climateTargetC) + "C";
       break;
     default:
-      detail = gStatus.errorCode ? String("Fehler ") + String(gStatus.errorCode) + (gStatus.errorStored ? " (gesp.)" : "")
-                                 : String("Kein Fehler");
+      detail = gStatus.errorCode ? String(UI_TXT("Fehler ", "Error ")) + String(gStatus.errorCode) + (gStatus.errorStored ? UI_TXT(" (gesp.)", " (stored)") : "")
+                                 : String(UI_TXT("Kein Fehler", "No error"));
       break;
     }
     ui.setLine(5, detail);
@@ -745,7 +746,7 @@ static bool submit(proto::CommandKind kind, uint8_t targetC, uint16_t minutes)
   if (!startJob(c, 0))
   {
     Serial.println("[JOB] busy, command ignored");
-    gResultText = "Beschaeftigt";
+    gResultText = UI_TXT("Beschaeftigt", "Busy");
     gResultUntilMs = millis() + 2000;
     return false;
   }

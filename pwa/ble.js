@@ -3,6 +3,7 @@
   'use strict';
   var P = root.Parser;
   var BC = root.BleCrypto;
+  var _t = root.I18n.t;
   var BASE = '-4b1d-4c5e-9a3f-2f6d0c1b8a10';
   var UUID = {
     service: '7e5a0001' + BASE, info: '7e5a0002' + BASE, status: '7e5a0003' + BASE,
@@ -78,7 +79,7 @@
 
   // Derives K from the passphrase and keeps only K (hex) on this device.
   async function setPassphrase(p) {
-    if (!p || p.length < BC.C.MIN_PASSPHRASE) throw new Error('Mindestens ' + BC.C.MIN_PASSPHRASE + ' Zeichen');
+    if (!p || p.length < BC.C.MIN_PASSPHRASE) throw new Error(_t('Mindestens {0} Zeichen', BC.C.MIN_PASSPHRASE));
     save(KEY_STORE, BC.hex(await BC.deriveKey(p)));
   }
   function hasKey() { return !!loadKey(); }
@@ -98,9 +99,9 @@
   // First pairing or switching the unit. Must be called from a user gesture. The chooser lists every unit with
   // the service; the names (Webasto-RX-XXXX / Webasto-TX-XXXX) tell receiver and sender apart.
   Ble.prototype.connect = async function () {
-    if (!supported()) throw new Error('Web Bluetooth nicht verfügbar');
+    if (!supported()) throw new Error(_t('Web Bluetooth nicht verfügbar'));
     this.cancelSearch(); this.userDisconnect = false; this.attempt = 0; clearTimeout(this.timer);
-    this._state('Suche Gerät …', 'busy');
+    this._state(_t('Suche Gerät …'), 'busy');
     var dev;
     try {
       dev = await root.navigator.bluetooth.requestDevice({
@@ -108,7 +109,7 @@
         optionalServices: [UUID.service]
       });
     } catch (e) {
-      this._state('Getrennt', 'off');
+      this._state(_t('Getrennt'), 'off');
       if (e && e.name === 'NotFoundError') return false; // user cancelled
       throw e;
     }
@@ -156,7 +157,7 @@
       t = setTimeout(function () { end('timeout'); }, WATCH_TIMEOUT_MS);
       self._watch = { cancel: function () { end('cancel'); } };
     });
-    this._search('searching'); this._state('Suche Gerät …', 'busy');
+    this._search('searching'); this._state(_t('Suche Gerät …'), 'busy');
     try { await dev.watchAdvertisements({ signal: ac.signal }); }
     catch (e) { // not allowed or not supported: plain connect instead
       if (!done) { this._watch = null; done = true; clearTimeout(t); dev.removeEventListener('advertisementreceived', onAdv); this._search('idle'); return (await this._open()) ? 'connected' : 'failed'; }
@@ -164,13 +165,13 @@
     await finished;
     this._watch = null; this._search('idle');
     if (result === 'found') return (await this._open()) ? 'connected' : 'failed';
-    if (result === 'cancel') { this._state('Getrennt', 'off'); return 'cancel'; }
+    if (result === 'cancel') { this._state(_t('Getrennt'), 'off'); return 'cancel'; }
     // No advertisement seen. On Linux/BlueZ (and macOS) Chrome often delivers none for an already
     // bonded device, although a direct connect works at once (measured 2026-11-27, Chrome 158).
     // Try one direct connect before reporting "not in range".
     if (await this._open(true)) return 'connected';
     this.needsResume = true;
-    this._search('timeout'); this._state('Gerät nicht in Reichweite', 'off');
+    this._search('timeout'); this._state(_t('Gerät nicht in Reichweite'), 'off');
     return 'timeout';
   };
 
@@ -186,7 +187,7 @@
 
   Ble.prototype._openInner = async function (quiet) {
     var self = this;
-    this._state('Verbinde …', 'busy');
+    this._state(_t('Verbinde …'), 'busy');
     try {
       var server = await this.device.gatt.connect();
       var svc = await server.getPrimaryService(UUID.service);
@@ -196,8 +197,8 @@
       };
       try { c.history = await svc.getCharacteristic(UUID.history); } catch (x) { c.history = null; } // sender: none
       var ver = new DataView((await c.info.readValue()).buffer);
-      if (ver.byteLength < 1 || ver.getUint8(0) !== 2) { var ie = new Error('Firmware inkompatibel (BLE-Profil v2 nötig)'); ie.code = 'INCOMPATIBLE'; throw ie; }
-      try { c.auth = await svc.getCharacteristic(UUID.auth); } catch (x) { var ae = new Error('Firmware inkompatibel'); ae.code = 'INCOMPATIBLE'; throw ae; }
+      if (ver.byteLength < 1 || ver.getUint8(0) !== 2) { var ie = new Error(_t('Firmware inkompatibel (BLE-Profil v2 nötig)')); ie.code = 'INCOMPATIBLE'; throw ie; }
+      try { c.auth = await svc.getCharacteristic(UUID.auth); } catch (x) { var ae = new Error(_t('Firmware inkompatibel')); ae.code = 'INCOMPATIBLE'; throw ae; }
       var info = await this._authenticate(c.auth);
       this.chr = c; this.info = info;
       save('bleDeviceId', this.device.id || ''); save('bleDeviceName', this.device.name || ''); save('bleDeviceRole', ROLE_NAME[info.role] || '');
@@ -214,7 +215,7 @@
       await c.result.startNotifications();
       await c.status.startNotifications(); // the unit then sends the current status once
       this.attempt = 0; this.needsResume = false;
-      this._state('Verbunden', 'ok');
+      this._state(_t('Verbunden'), 'ok');
       return true;
     } catch (e) {
       if (e && e.code === 'AUTH') {
@@ -222,7 +223,7 @@
         this.chr = null; this.sess = null;
         if (this.cb.onError) this.cb.onError(e.message);
         if (this.cb.onAuthFailed) this.cb.onAuthFailed(e.message);
-        this._state('Passphrase falsch', 'err');
+        this._state(_t('Passphrase falsch'), 'err');
         try { if (this.device.gatt.connected) this.device.gatt.disconnect(); } catch (x) { /* ignore */ }
         return false;
       }
@@ -230,12 +231,12 @@
         this.userDisconnect = true; // do not retry against incompatible firmware
         this.chr = null;
         if (this.cb.onError) this.cb.onError(e.message);
-        this._state('Firmware inkompatibel', 'err');
+        this._state(_t('Firmware inkompatibel'), 'err');
         try { if (this.device.gatt.connected) this.device.gatt.disconnect(); } catch (x) { /* ignore */ }
         return false;
       }
       if (quiet) { this.chr = null; return false; }
-      if (this.cb.onError) this.cb.onError('Verbindung fehlgeschlagen: ' + (e && e.message ? e.message : e));
+      if (this.cb.onError) this.cb.onError(_t('Verbindung fehlgeschlagen: {0}', e && e.message ? e.message : e));
       this._schedule();
       return false;
     }
@@ -245,11 +246,11 @@
   Ble.prototype._authenticate = async function (auth) {
     var self = this;
     var key = loadKey();
-    if (!key) { var ne = new Error('Passphrase fehlt'); ne.code = 'AUTH'; throw ne; }
+    if (!key) { var ne = new Error(_t('Passphrase fehlt')); ne.code = 'AUTH'; throw ne; }
     var s = new BC.Session(key);
     function next() {
       return new Promise(function (resolve, reject) {
-        var t = setTimeout(function () { self._authWait = null; reject(new Error('Anmeldung: Zeitüberschreitung')); }, AUTH_TIMEOUT_MS);
+        var t = setTimeout(function () { self._authWait = null; reject(new Error(_t('Anmeldung: Zeitüberschreitung'))); }, AUTH_TIMEOUT_MS);
         self._authWait = function (v) { clearTimeout(t); self._authWait = null; resolve(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)); };
       });
     }
@@ -258,20 +259,20 @@
     await auth.startNotifications();
     var w = next(); await auth.writeValueWithResponse(s.hello());
     var proof = await s.proof(await w);
-    if (!proof) { var pe = new Error('Passphrase falsch oder fremdes Gerät'); pe.code = 'AUTH'; throw pe; }
+    if (!proof) { var pe = new Error(_t('Passphrase falsch oder fremdes Gerät')); pe.code = 'AUTH'; throw pe; }
     w = next(); await auth.writeValueWithResponse(proof);
     var ok = await w;
-    if (ok[0] !== BC.C.OK) { var fe = new Error('Passphrase falsch'); fe.code = 'AUTH'; throw fe; }
+    if (ok[0] !== BC.C.OK) { var fe = new Error(_t('Passphrase falsch')); fe.code = 'AUTH'; throw fe; }
     var dv = await s.open(BC.C.CHR.info, ok.slice(1));
-    if (!dv) { var be = new Error('Anmeldung fehlgeschlagen'); be.code = 'AUTH'; throw be; }
+    if (!dv) { var be = new Error(_t('Anmeldung fehlgeschlagen')); be.code = 'AUTH'; throw be; }
     this.sess = s; this._rx = Promise.resolve();
     return P.parseInfo(dv);
   };
 
   Ble.prototype._handleDisconnect = function () {
-    if (this.pending) this._finish(false, 'Verbindung getrennt', null);
+    if (this.pending) this._finish(false, _t('Verbindung getrennt'), null);
     this.chr = null; this.sess = null;
-    if (this.userDisconnect) { this._state('Getrennt', 'off'); return; }
+    if (this.userDisconnect) { this._state(_t('Getrennt'), 'off'); return; }
     this._schedule();
   };
 
@@ -279,26 +280,26 @@
   // (it may be out of range) and connect only if it is seen. Gives up after MAX_ATTEMPTS.
   Ble.prototype._schedule = function () {
     var self = this;
-    if (this.userDisconnect || !this.device) { this._state('Getrennt', 'off'); return; }
+    if (this.userDisconnect || !this.device) { this._state(_t('Getrennt'), 'off'); return; }
     if (this.attempt >= MAX_ATTEMPTS) {
-      this.needsResume = true; this._search('timeout'); this._state('Verbindung fehlgeschlagen', 'off'); return;
+      this.needsResume = true; this._search('timeout'); this._state(_t('Verbindung fehlgeschlagen'), 'off'); return;
     }
     var s = BACKOFF_S[Math.min(this.attempt, BACKOFF_S.length - 1)];
     this.attempt++;
-    this._state('Getrennt, neuer Versuch in ' + s + ' s', 'busy');
+    this._state(_t('Getrennt, neuer Versuch in {0} s', s), 'busy');
     clearTimeout(this.timer);
     this.timer = setTimeout(function () {
       if (self.userDisconnect || self.isConnected() || self._watch || self._opening) return;
-      if (!visible()) { self.needsResume = true; self._search('timeout'); self._state('Getrennt', 'off'); return; }
+      if (!visible()) { self.needsResume = true; self._search('timeout'); self._state(_t('Getrennt'), 'off'); return; }
       self._watchAndOpen(self.device);
     }, s * 1000);
   };
 
   Ble.prototype.disconnect = function () {
     this.userDisconnect = true; clearTimeout(this.timer); this.cancelSearch();
-    if (this.pending) this._finish(false, 'Verbindung getrennt', null);
+    if (this.pending) this._finish(false, _t('Verbindung getrennt'), null);
     try { if (this.device && this.device.gatt.connected) this.device.gatt.disconnect(); } catch (e) { /* ignore */ }
-    this._state('Getrennt', 'off');
+    this._state(_t('Getrennt'), 'off');
   };
 
   Ble.prototype.isConnected = function () {
@@ -310,7 +311,7 @@
     var h = this._hist;
     if (!h) return;
     var r = h.reader.feed(dv, Date.now());
-    if (r.state === 'more') { clearTimeout(h.timer); h.timer = setTimeout(function () { h.finish({ ok: false, text: 'Verlauf: Zeitüberschreitung' }); }, HIST_IDLE_MS); return; }
+    if (r.state === 'more') { clearTimeout(h.timer); h.timer = setTimeout(function () { h.finish({ ok: false, text: _t('Verlauf: Zeitüberschreitung') }); }, HIST_IDLE_MS); return; }
     if (r.state === 'done') h.finish({ ok: true, download: h.reader.result() });
     else h.finish({ ok: false, text: r.text });
   };
@@ -326,10 +327,10 @@
         resolve(res);
       };
       self._hist = h;
-      h.timer = setTimeout(function () { h.finish({ ok: false, text: 'Verlauf: Zeitüberschreitung' }); }, CMD_TIMEOUT_MS);
+      h.timer = setTimeout(function () { h.finish({ ok: false, text: _t('Verlauf: Zeitüberschreitung') }); }, CMD_TIMEOUT_MS);
       self.send(P.OP.HISTORY_GET, { maxAgeMin: maxAgeMin }, { quiet: true }).then(function (r) {
         if (!r.ok) h.finish({ ok: false, text: r.text, final: !!r.result }); // an answer of the device (Unsupported, Busy, low memory) is final
-        else { clearTimeout(h.timer); h.timer = setTimeout(function () { h.finish({ ok: false, text: 'Verlauf: Zeitüberschreitung' }); }, HIST_IDLE_MS); }
+        else { clearTimeout(h.timer); h.timer = setTimeout(function () { h.finish({ ok: false, text: _t('Verlauf: Zeitüberschreitung') }); }, HIST_IDLE_MS); }
       });
     });
   };
@@ -337,7 +338,7 @@
   // Fetches the history of the receiver (only call for role receiver, after the first status). Never rejects.
   // Resolves {ok, download, text, unsupported}; a failed download is retried once, "not supported" or "refused" is not.
   Ble.prototype.fetchHistory = async function (maxAgeMin) {
-    if (!this.isConnected() || !this.chr || !this.chr.history) return { ok: false, unsupported: true, text: 'Kein Verlauf auf diesem Gerät' };
+    if (!this.isConnected() || !this.chr || !this.chr.history) return { ok: false, unsupported: true, text: _t('Kein Verlauf auf diesem Gerät') };
     var res = null;
     for (var attempt = 0; attempt < 2; attempt++) {
       if (!this.isConnected()) break;
@@ -345,24 +346,24 @@
       if (res.ok || res.final) break;
     }
     if (res && res.ok && this.cb.onHistory) this.cb.onHistory(res.download);
-    return res || { ok: false, text: 'Nicht verbunden' };
+    return res || { ok: false, text: _t('Nicht verbunden') };
   };
 
   // Resolves with {ok, text, result}. Only one command at a time. opts.quiet: no busy / result callbacks.
   Ble.prototype.send = function (op, args, opts) {
     var self = this;
-    if (!this.isConnected()) return Promise.resolve({ ok: false, text: 'Nicht verbunden' });
-    if (this.pending) return Promise.resolve({ ok: false, text: 'Befehl läuft noch' });
+    if (!this.isConnected()) return Promise.resolve({ ok: false, text: _t('Nicht verbunden') });
+    if (this.pending) return Promise.resolve({ ok: false, text: _t('Befehl läuft noch') });
     this.cmdId = P.nextCmdId(this.cmdId);
     var id = this.cmdId, data = P.encodeCommand(op, id, args), sess = this.sess;
     return new Promise(function (resolve) {
       self.pending = {
         id: id, resolve: resolve, quiet: !!(opts && opts.quiet),
-        timer: setTimeout(function () { self._finish(false, 'Zeitüberschreitung', null); }, CMD_TIMEOUT_MS)
+        timer: setTimeout(function () { self._finish(false, _t('Zeitüberschreitung'), null); }, CMD_TIMEOUT_MS)
       };
       if (self.cb.onBusy && !(opts && opts.quiet)) self.cb.onBusy(true);
       sess.seal(BC.C.CHR.command, data).then(function (f) { return self.chr.command.writeValueWithResponse(f); }).catch(function (e) {
-        self._finish(false, 'Senden fehlgeschlagen: ' + (e && e.message ? e.message : e), null);
+        self._finish(false, _t('Senden fehlgeschlagen: {0}', e && e.message ? e.message : e), null);
       });
     });
   };

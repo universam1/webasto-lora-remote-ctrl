@@ -34,6 +34,8 @@ Branch `worktree-phase-d`. Protocol is **v6 (magic 0x36)**: flash sender and rec
   - Commands: Heat becomes `Start` (with the last run time of the sender), Stop `Stop`, Climate on `ClimateSet` (10..24 C, 10..480 min), Climate off `ClimateOff`, Query `QueryStatus`; each is sent over LoRa with the existing retry/ACK job. Result characteristic: queued, sent, acked, then done or failed (NotAdopted, Unsupported, NoBus and Timeout come from the receiver or the job timeout). While a job runs, further commands get Busy; commands without a LoRa equivalent get Unsupported.
   - BLE runs in its own task (`bleTask`, core 0); it shares data with the main loop only through a snapshot buffer and two queues (`src/sender/sender_ble.h`), so LoRa timing is unaffected. BLE activity counts as user activity for the keep-alive. Host logic: `lib/webasto_core/sender_ble_map.h`.
 
+- **Language**: the PWA follows the browser language (German for `de*`, English otherwise). Override it with `?lang=en` or `?lang=de` in the URL, or `localStorage.lang`. The German text is the lookup key in `pwa/i18n.js`; `pwa/test/i18n.test.js` fails when a text has no English entry. The OLED texts of sender and receiver are German by default; add `-D UI_LANG_EN` to `build_flags` for English texts and decimal points (`lib/webasto_core/ui_text.h`, `UI_TXT(de, en)`). Serial logs and the Home Assistant entities stay English.
+
 
 ### PWA screenshot
 

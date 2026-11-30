@@ -4,15 +4,17 @@
   else root.Util = factory();
 }(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
+  var I = typeof module === 'object' && module.exports ? require('./i18n.js') : (typeof self !== 'undefined' ? self : this).I18n;
+  var _t = I.t;
 
-  var VERSION = '2.6.0';
+  var VERSION = '2.7.0';
   var STALE_MS = 30000;
 
   var PRESETS = [
     { id: 'comfort', label: 'Komfort', targetC: 21, durationMin: 240 },
     { id: 'eco', label: 'Eco', targetC: 16, durationMin: 480 },
     { id: 'frost', label: 'Frostschutz', targetC: 10, durationMin: 480 }
-  ];
+  ];  // label is the German key; presetLabel() translates
   var DURATIONS = [60, 120, 240, 480];
 
   var ERR_HELP = {
@@ -28,16 +30,18 @@
   };
 
   function errorInfo(code) {
-    return ERR_HELP[code] || { title: code ? 'Fehler ' + code : 'Fehler', help: 'Heizgerät aus- und wieder einschalten. Bleibt der Fehler, die Werkstatt aufsuchen.' };
+    var e = ERR_HELP[code];
+    if (e) return { title: _t(e.title), help: _t(e.help) };
+    return { title: code ? _t('Fehler {0}', code) : _t('Fehler'), help: _t('Heizgerät aus- und wieder einschalten. Bleibt der Fehler, die Werkstatt aufsuchen.') };
   }
 
   function agoText(ms) {
-    if (ms === null || ms === undefined || !isFinite(ms)) return 'Noch keine Daten';
+    if (ms === null || ms === undefined || !isFinite(ms)) return _t('Noch keine Daten');
     var s = Math.max(0, Math.round(ms / 1000));
-    if (s < 60) return 'vor ' + s + ' s';
+    if (s < 60) return _t('vor {0} s', s);
     var m = Math.floor(s / 60);
-    if (m < 60) return 'vor ' + m + ' min';
-    return 'vor ' + Math.floor(m / 60) + ' h';
+    if (m < 60) return _t('vor {0} min', m);
+    return _t('vor {0} h', Math.floor(m / 60));
   }
 
   function isStale(ms) { return ms === null || ms === undefined || ms > STALE_MS; }
@@ -50,7 +54,7 @@
 
   function fmtNum(v, digits) {
     if (v === null || v === undefined || !isFinite(v)) return '–';
-    return v.toFixed(digits === undefined ? 1 : digits).replace('.', ',');
+    return v.toFixed(digits === undefined ? 1 : digits).replace('.', I.dec);
   }
 
   function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
@@ -61,7 +65,7 @@
     return Math.floor(min / 60) + ':' + ('0' + (min % 60)).slice(-2);
   }
 
-  function presetLabel(p) { return p.label + ' ' + p.targetC + ' °C / ' + Math.round(p.durationMin / 60) + ' h'; }
+  function presetLabel(p) { return _t(p.label) + ' ' + p.targetC + ' °C / ' + Math.round(p.durationMin / 60) + ' h'; }
   function matchPreset(targetC, durationMin) {
     for (var i = 0; i < PRESETS.length; i++) if (PRESETS[i].targetC === targetC && PRESETS[i].durationMin === durationMin) return PRESETS[i].id;
     return null;
@@ -70,16 +74,16 @@
   // Status summary for navigator.share. opts: {phaseText, hour12, now}
   function shareText(s, opts) {
     opts = opts || {};
-    var phase = isAux(s) ? 'Zuheizer läuft' : (opts.phaseText && opts.phaseText[s.phase]) || 'Unbekannt';
-    var parts = ['Standheizung: ' + phase];
-    if (s.errorCode) parts.push('Fehler: ' + errorInfo(s.errorCode).title);
-    if (s.interior !== null) parts.push('Innen ' + fmtNum(s.interior) + ' °C');
-    if (s.outside !== null) parts.push('Außen ' + fmtNum(s.outside) + ' °C');
-    if (s.coolant !== null) parts.push('Kühlmittel ' + fmtNum(s.coolant) + ' °C');
-    if (s.phase === 2) parts.push('Leistung ' + fmtNum(s.powerW / 1000, 1) + ' kW');
-    if (s.voltage !== null) parts.push('Spannung ' + fmtNum(s.voltage) + ' V');
-    if (s.climateActive && s.remainingMin > 0) parts.push('Klima ' + s.targetC + ' °C, Rest ' + hm(s.remainingMin) + ' h');
-    if (opts.now) parts.push('Stand ' + clock(opts.now, opts.hour12));
+    var phase = isAux(s) ? _t('Zuheizer läuft') : (opts.phaseText && opts.phaseText[s.phase]) || _t('Unbekannt');
+    var parts = [_t('Standheizung: {0}', phase)];
+    if (s.errorCode) parts.push(_t('Fehler: {0}', errorInfo(s.errorCode).title));
+    if (s.interior !== null) parts.push(_t('Innen {0} °C', fmtNum(s.interior)));
+    if (s.outside !== null) parts.push(_t('Außen {0} °C', fmtNum(s.outside)));
+    if (s.coolant !== null) parts.push(_t('Kühlmittel {0} °C', fmtNum(s.coolant)));
+    if (s.phase === 2) parts.push(_t('Leistung {0} kW', fmtNum(s.powerW / 1000, 1)));
+    if (s.voltage !== null) parts.push(_t('Spannung {0} V', fmtNum(s.voltage)));
+    if (s.climateActive && s.remainingMin > 0) parts.push(_t('Klima {0} °C, Rest {1} h', s.targetC, hm(s.remainingMin)));
+    if (opts.now) parts.push(_t('Stand {0}', clock(opts.now, opts.hour12)));
     return parts.join(' · ');
   }
 
@@ -89,26 +93,26 @@
   function known(v) { return v !== null && v !== undefined; }
   function yesNo(v, yes, no) { return known(v) ? (v ? yes : no) : '–'; }
   function gearText(s) {
-    if (s.reverseGear === true) return 'Rückwärtsgang';
+    if (s.reverseGear === true) return _t('Rückwärtsgang');
     if (!known(s.gear)) return '–';
-    if (s.gear >= 1 && s.gear <= 3) return s.gear + '. Gang';
-    if (s.gear === 4) return 'höherer Gang (4./5.)';
-    if (known(s.speedKmh) && s.speedKmh <= 5) return 'steht';
-    if (s.clutchPressed === true) return 'ausgekuppelt';
-    return 'nicht erkannt';
+    if (s.gear >= 1 && s.gear <= 3) return _t('{0}. Gang', s.gear);
+    if (s.gear === 4) return _t('höherer Gang (4./5.)');
+    if (known(s.speedKmh) && s.speedKmh <= 5) return _t('steht');
+    if (s.clutchPressed === true) return _t('ausgekuppelt');
+    return _t('nicht erkannt');
   }
   function vehicleText(s) {
     var engine = '–';
-    var rpm = known(s.rpm) ? Math.round(s.rpm) + ' U/min' : null;
-    if (s.engineRunning === true) engine = rpm ? 'läuft, ' + rpm : 'läuft';
-    else if (s.engineRunning === false) engine = 'aus';
+    var rpm = known(s.rpm) ? _t('{0} U/min', Math.round(s.rpm)) : null;
+    if (s.engineRunning === true) engine = rpm ? _t('läuft, {0}', rpm) : _t('läuft');
+    else if (s.engineRunning === false) engine = _t('aus');
     else if (rpm) engine = rpm;
     var pedals = '–';
     if (known(s.clutchPressed)) {
       var p = [];
-      if (s.clutchPressed) p.push('Kupplung');
-      if (s.brakePressed) p.push('Bremse');
-      pedals = p.length ? p.join(', ') + ' getreten' : 'nicht getreten';
+      if (s.clutchPressed) p.push(_t('Kupplung'));
+      if (s.brakePressed) p.push(_t('Bremse'));
+      pedals = p.length ? _t('{0} getreten', p.join(', ')) : _t('nicht getreten');
     }
     return {
       engine: engine,
@@ -116,11 +120,11 @@
       fuel: known(s.fuelLevelL) ? s.fuelLevelL + ' l' : '–',
       pedals: pedals,
       gear: gearText(s),
-      reverse: yesNo(s.reverseGear, 'eingelegt', 'nicht eingelegt'),
-      door: yesNo(s.driverDoorOpen, 'offen', 'zu'),
-      lowBeam: yesNo(s.lowBeam, 'an', 'aus'),
+      reverse: yesNo(s.reverseGear, _t('eingelegt'), _t('nicht eingelegt')),
+      door: yesNo(s.driverDoorOpen, _t('offen'), _t('zu')),
+      lowBeam: yesNo(s.lowBeam, _t('an'), _t('aus')),
       // the firmware reports the blower only with the ignition on (0x5E1 reads "on" with the key off too)
-      blower: known(s.cabinBlowerOn) ? (s.cabinBlowerOn ? 'an' : 'aus') : known(s.driverDoorOpen) && s.ignitionOn === false ? 'nur mit Zündung' : '–',
+      blower: known(s.cabinBlowerOn) ? (s.cabinBlowerOn ? _t('an') : _t('aus')) : known(s.driverDoorOpen) && s.ignitionOn === false ? _t('nur mit Zündung') : '–',
       engineCoolant: known(s.engineCoolant) ? fmtNum(s.engineCoolant, 1) + ' °C' : '–'
     };
   }
@@ -128,8 +132,8 @@
   // Words for the user instead of firmware terms.
   var ROLE_LABEL = ['Fahrzeug', 'Fernbedienung'];
   var TRANSPORT_LABEL = ['Heizung über CAN', 'Heizung über W-Bus', 'Status über Funk vom Fahrzeug'];
-  function roleLabel(role) { return ROLE_LABEL[role] || 'Gerät'; }
-  function transportLabel(transport) { return TRANSPORT_LABEL[transport] || ''; }
+  function roleLabel(role) { return _t(ROLE_LABEL[role] || 'Gerät'); }
+  function transportLabel(transport) { return _t(TRANSPORT_LABEL[transport] || ''); }
 
   // Climate status while the heater itself is off (index = firmware ClimateStatus, heater_types.h):
   // 1 Idle = target reached, 2 Starting, 4 Pause = forced wait after a run, an early external stop
@@ -153,23 +157,23 @@
     var target = climate && isFinite(s.targetC) ? s.targetC : null;
     var title, sub = [];
     if (hasErr) title = errorInfo(s.errorCode).title;
-    else if (kind === 'heating') title = isAux(s) ? 'Zuheizer läuft' : 'Heizt';
-    else if (kind === 'runon') title = 'Nachlauf';
-    else if (kind === 'vent') title = 'Lüftet';
-    else if (kind === 'off') title = climate ? (CLIMATE_IDLE[s.climateStatus] || 'Klima wartet') : 'Aus';
-    else title = 'Unbekannt';
-    if (kind === 'runon') sub.push('Wasserpumpe läuft nach');
-    if (kind === 'heating' && isAux(s)) sub.push('Vom Fahrzeug gestartet, Motor läuft');
+    else if (kind === 'heating') title = isAux(s) ? _t('Zuheizer läuft') : _t('Heizt');
+    else if (kind === 'runon') title = _t('Nachlauf');
+    else if (kind === 'vent') title = _t('Lüftet');
+    else if (kind === 'off') title = climate ? _t(CLIMATE_IDLE[s.climateStatus] || 'Klima wartet') : _t('Aus');
+    else title = _t('Unbekannt');
+    if (kind === 'runon') sub.push(_t('Wasserpumpe läuft nach'));
+    if (kind === 'heating' && isAux(s)) sub.push(_t('Vom Fahrzeug gestartet, Motor läuft'));
     if (climate) {
-      if (kind === 'off' && CLIMATE_HINT[s.climateStatus]) sub.push(CLIMATE_HINT[s.climateStatus]);
+      if (kind === 'off' && CLIMATE_HINT[s.climateStatus]) sub.push(_t(CLIMATE_HINT[s.climateStatus]));
       // Idle: at or above the target, the next run starts once the cabin drops below it (hysteresis 0).
-      if (kind === 'off' && s.climateStatus === 1 && target !== null) sub.push('Startet unter ' + target + ' °C');
-      if (s.remainingMin > 0 && opts.now) sub.push('Klima bis ' + clock(opts.now + s.remainingMin * 60000, opts.hour12));
+      if (kind === 'off' && s.climateStatus === 1 && target !== null) sub.push(_t('Startet unter {0} °C', target));
+      if (s.remainingMin > 0 && opts.now) sub.push(_t('Klima bis {0}', clock(opts.now + s.remainingMin * 60000, opts.hour12)));
     }
     var flags = [];
-    if (s.assumed) flags.push('angenommen');
-    if (s.stale) flags.push('veraltet');
-    if (!s.busAwake && !hasErr) flags.push('Bus schläft');
+    if (s.assumed) flags.push(_t('angenommen'));
+    if (s.stale) flags.push(_t('veraltet'));
+    if (!s.busAwake && !hasErr) flags.push(_t('Bus schläft'));
     var interior = s.interiorValid !== false && s.interior !== null && s.interior !== undefined && isFinite(s.interior) ? s.interior : null;
     return { kind: kind, title: title, sub: sub.join(', '), flags: flags, interior: interior, target: target };
   }
