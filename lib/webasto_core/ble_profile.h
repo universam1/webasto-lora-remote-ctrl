@@ -8,11 +8,11 @@ namespace ble {
 
 // Service 7e5a0001-..., characteristics 0002..0006
 #define BLE_SERVICE_UUID "7e5a0001-4b1d-4c5e-9a3f-2f6d0c1b8a10"
-#define BLE_CHR_INFO_UUID "7e5a0002-4b1d-4c5e-9a3f-2f6d0c1b8a10"    // read, encrypted
-#define BLE_CHR_STATUS_UUID "7e5a0003-4b1d-4c5e-9a3f-2f6d0c1b8a10"  // read + notify, encrypted
-#define BLE_CHR_COMMAND_UUID "7e5a0004-4b1d-4c5e-9a3f-2f6d0c1b8a10" // write with response, encrypted + authenticated
-#define BLE_CHR_RESULT_UUID "7e5a0005-4b1d-4c5e-9a3f-2f6d0c1b8a10"  // notify, encrypted
-// History download (receiver only, see OP_HISTORY_GET and history_ble.h): notify, encrypted.
+#define BLE_CHR_INFO_UUID "7e5a0002-4b1d-4c5e-9a3f-2f6d0c1b8a10"    // read: [kInfoVersionAuth] only; the info itself comes sealed in OK
+#define BLE_CHR_STATUS_UUID "7e5a0003-4b1d-4c5e-9a3f-2f6d0c1b8a10"  // notify, sealed
+#define BLE_CHR_COMMAND_UUID "7e5a0004-4b1d-4c5e-9a3f-2f6d0c1b8a10" // write with response, sealed
+#define BLE_CHR_RESULT_UUID "7e5a0005-4b1d-4c5e-9a3f-2f6d0c1b8a10"  // notify, sealed
+// History download (receiver only, see OP_HISTORY_GET and history_ble.h): notify, sealed.
 // Design: a separate notify characteristic, so that chunks never mix with the 4-byte results. The PWA
 // subscribes first, then writes OP_HISTORY_GET. The result characteristic carries only the usual stages:
 // QUEUED when the download starts, DONE + Ok at the end, FAILED + Busy (a download is running),
@@ -20,9 +20,13 @@ namespace ble {
 // chunk could be sent for 10 s). Chunks go to the requesting connection only, at most a few per 100 ms
 // service tick, and a chunk the stack cannot take is retried on the next tick (never blocks the host task).
 #define BLE_CHR_HISTORY_UUID "7e5a0006-4b1d-4c5e-9a3f-2f6d0c1b8a10"
+// Handshake (docs/ble-app-auth.md): write + notify, plain. There is no BLE pairing; every other
+// characteristic carries frames sealed with the session key (lib/webasto_core/ble_session.h).
+#define BLE_CHR_AUTH_UUID "7e5a0007-4b1d-4c5e-9a3f-2f6d0c1b8a10"
 
 constexpr uint8_t kStatusVersion = 1;
-constexpr uint8_t kInfoVersion = 1;
+constexpr uint8_t kInfoVersion = 1;      // layout of the sealed info in OK
+constexpr uint8_t kInfoVersionAuth = 2;  // plain Info value: profile v2 (handshake required)
 
 // Info (read): [ver u8][role u8: 0 receiver, 1 sender][transport u8: 0 can, 1 wbus, 2 none][fw: ASCII, up to 16 bytes]
 enum Role : uint8_t { RoleReceiver = 0, RoleSender = 1 };
