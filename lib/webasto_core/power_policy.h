@@ -170,13 +170,4 @@ class PowerPolicy {
   bool everPassive_ = false;
 };
 
-// Climate mode: how long to sleep until the next DS18B20 measurement, from the distance between
-// interior and target (0.1 degC). Far above the target: long; close to or below it: short.
-inline uint32_t climateMeasureIntervalMs(int16_t interior_dC, uint8_t targetC) {
-  const int32_t diff = (int32_t)interior_dC - (int32_t)targetC * 10;
-  if (diff >= 50) return 10UL * 60000UL;
-  if (diff >= 20) return 5UL * 60000UL;
-  return 2UL * 60000UL;
-}
-
 }  // namespace wh

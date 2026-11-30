@@ -74,7 +74,7 @@ is not.** On 2026-11-30 the undecoded IDs were compared with public sources, see
 | 0x575 | 4 | 200 ms | always | **Ignition / engine:** d0 `00` or `01` key off (`01` with the key in), `87` ignition on and engine stopped, `07` engine running, `05` briefly while stopping. Ignition on = bit 1. | confirmed | yes |
 | 0x5D3 | 2 | 500 ms | always | **Roof unit heater mode** (7E7906453C). d0: `00` off, `02` heat, `04` ventilate, plus bit 7 = **fault stored in the roof unit** (`80/82/84`; cleared with VCDS, set again by a foreign ventilate command), which commands must mirror. d1 always `00`. A frame wakes a sleeping bus. Commands are adopted only as far as the heater's LED (0x3E5) agrees: heat and off work, ventilate never (also not with radio-remote codings). | confirmed | yes (TX) |
 | 0x5E1 | 7 | 200 ms | always | **Cabin blower:** d0 `80` off, `00` on, only valid with the ignition on (with ign off d0 is often `00` regardless). | confirmed | yes |
-| 0x621 | 8 | 100 ms | ign on only | **Fuel level** litres = d3. d0 bit 5 toggles; d5..d6 drift like temperatures (d6 equals 0x635 d2). A Golf 6 source says d3 bit 7 is a low-fuel flag below 10 l, which would break the plain `d3` decode (see "Research"). | one point (33 l) | yes |
+| 0x621 | 8 | 100 ms | ign on only | **Fuel level** litres = d3. d0 bit 5 toggles; d5..d6 drift like temperatures (d6 equals 0x635 d2). A Golf 6 source says d3 bit 7 is a low-fuel flag below 10 l; the firmware masks it (`d3 & 0x7F`, see "Research"). | one point (33 l) | yes |
 | 0x635 | 3 | 200 ms | always | d2 equals 0x621 d6, drifts slowly; probably a temperature. Golf 6 / Passat B6 use this ID for lights-on and dash illumination (d0), untested here. | observed | no |
 | 0x65D | 8 | 1 s | always | **Odometer** km = ((d3 & 0x0F) << 16) \| (d2 << 8) \| d1. d6..d7 count. The 16-bit variant from OVMS is wrong for this car. (A Passat B6 source calls this ID date and time.) | confirmed (296 314, 296 655 km) | yes |
 | 0x65F | 8 | 200 ms | ign on | **VIN** in ASCII (`WV1ZZZ7HZD...`), three frames in rotation, d0 = index 00/01/02. | confirmed | no |
@@ -192,7 +192,7 @@ check against the captures (listed per row under "check").
 | 0x661 | RNS-510 notes (from two community projects): radio on/off message. Ours: DLC 8, 620 ms, static. | weak | none |
 | 0x58C | Up! cluster project: d0 start/stop messages, d7 b0 green brake pedal lamp, b6/b7 cruise indicator. The T5.2 has no start/stop; our d4 mirrors 0x3E1 d2, which this layout does not explain. | weak | read d0 and d7 in the captures |
 | 0x62B, 0x62D | d4 counts +1 per minute while the ignition is on. Hypothesis: clock minutes. | hypothesis | does it wrap at 59/60 or at 255? |
-| 0x621 | Golf 6: d3 = fuel litres, **bit 7 of d3 = low-fuel flag (below 10 l)**, d0 b2 = wiper state. If this holds in the T5, the firmware must mask `d3 & 0x7F`, else the fuel value jumps above 128 l when the tank is nearly empty. Not changed yet. | likely | read d3 at a low tank level, test 9 |
+| 0x621 | Golf 6: d3 = fuel litres, **bit 7 of d3 = low-fuel flag (below 10 l)**, d0 b2 = wiper state. Without masking the value would jump above 128 l when the tank is nearly empty; `decodeFuelLevel` now masks `d3 & 0x7F` (2026-11-30, harmless if the flag does not exist). | likely | read d3 at a low tank level, test 9 |
 | 0x575 | e-Up: d3 `00`/`10` = windscreen heater off/on, d0 = key position. | candidate | check d3 b4 with the windscreen heater |
 | 0x550 | `Airbag_2` (1360) has the same ID, but DLC 2 in the DBC; ours is DLC 8 and static. **Not the same message.** The DBC is for another bus. | ruled out | |
 
@@ -218,6 +218,12 @@ range, frames with a 2-byte header, and segments longer messages (start byte `80
 | 0x67A | BAP_Anzeige_02 | radio asks PDC, hybrid, sign recognition |
 | 0x6CA | BAP_ASG_04 | radio asks the rear-view camera |
 | 0x6CB | BAP_ASG_05 | radio asks the Climatronic |
+
+`lib/webasto_core/bap_reassembly.h` reassembles these frames (single, start and continuation
+frames, four channels per CAN ID, 500 ms timeout; native tests in `test/test_bap_reassembly/`,
+including the 39-byte RDK message of the BAP_RE documentation). It is **not wired into the
+firmware and was never run on our captures** (they are not on this machine); the next step is
+to feed it the 0x6DA frames of a capture and look at the decoded LSG 0x0A functions.
 
 So these IDs carry display data for the radio and the cluster. The T5.2 radio and cluster talk
 over BAP; **0x6DA (parking to the cluster) probably carries the PDC state in more detail than

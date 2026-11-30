@@ -205,6 +205,9 @@ void test_fuel_level() {
   uint8_t l = 0;
   TEST_ASSERT_TRUE(decodeFuelLevel(f, l));
   TEST_ASSERT_EQUAL_UINT8(33, l);
+  f.d[3] = 0x80 | 0x08;  // low-fuel flag set (Golf 6 layout): 8 l
+  TEST_ASSERT_TRUE(decodeFuelLevel(f, l));
+  TEST_ASSERT_EQUAL_UINT8(8, l);
   f.dlc = 3;
   TEST_ASSERT_FALSE(decodeFuelLevel(f, l));
 }
