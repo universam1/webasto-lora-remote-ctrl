@@ -2,6 +2,7 @@
 
 #include "project_config.h"
 #include "lora_link.h"
+#include "oled_home.h"
 #include "oled_ui.h"
 #include "protocol.h"
 #include "status_led.h"
@@ -56,6 +57,10 @@ enum : uint8_t { kStageSent = 1, kStageAcked = 2, kStageDone = 3, kStageFailed =
 enum : uint8_t { kResOk = 1, kResNotAdopted = 3, kResUnsupported = 4, kResNoBus = 6, kResTimeout = 8 };
 
 static OledUi ui;
+static OledHome home;
+static wh::HomeNav gNav;
+static wh::HomeInput gNavInput;  // last rendered data, used for short-press page stepping
+static wh::OledOverlay gOverlay;
 static LoRaLink loraLink;
 static StatusLed statusLed;
 static MenuHandler menu;
@@ -97,6 +102,7 @@ void (*gJobDone)(uint8_t bleCmdId, uint8_t stage, uint8_t result) = nullptr;
 
 // Short result text on the OLED
 static String gResultText;
+static bool gResultOk = true;
 static uint32_t gResultUntilMs = 0;
 
 static String readLineNonBlocking()
@@ -168,8 +174,9 @@ static void jobFinish(bool ok, uint8_t result, const char *text)
   // Query jobs are silent on the display unless they fail.
   if (!(ok && gJob.cmd.kind == proto::CommandKind::QueryStatus))
   {
-    gResultText = String(kindToStr(gJob.cmd.kind)) + (ok ? " ok" : String(" ") + text);
-    gResultUntilMs = millis() + 5000;
+    gResultText = ok ? String(kindToStr(gJob.cmd.kind)) : String(kindToStr(gJob.cmd.kind)) + " " + text;
+    gResultOk = ok;
+    gResultUntilMs = millis() + 2000;
   }
   gJob.state = JobState::Idle;
   gJob.bleCmdId = 0;
@@ -353,7 +360,7 @@ static const char *menuLabel(MenuItem item)
   {
   case MenuItem::Start: return UI_TXT("Heizen", "Heat");
   case MenuItem::Stop: return UI_TXT("Aus", "Off");
-  case MenuItem::ClimateOn: return UI_TXT("Klima an", "Climate on");
+  case MenuItem::ClimateOn: return UI_TXT("Klima starten", "Start climate");
   case MenuItem::QueryStatus: return UI_TXT("Abfrage", "Query");
   case MenuItem::RangeTest: return "Ping-Pong";
   case MenuItem::TxPower: return UI_TXT("TX-Leistung", "TX power");
@@ -497,113 +504,90 @@ static void renderOled(uint32_t now)
   }
   if (menu.getState() == MenuState::Visible)
   {
-    MenuItem selected = menu.getSelectedItem();
-    int selectedIdx = menu.getSelectedPos();
-    int totalItems = menu.getItemCount();
-    const int visibleItems = 4;
-    int page = selectedIdx / visibleItems;
-    int totalPages = (totalItems + visibleItems - 1) / visibleItems;
-    int startIdx = page * visibleItems;
-
-    ui.setLine(0, "=== MENU === (long press)");
-    for (int i = 0; i < visibleItems; i++)
+    static char txLabel[24];
+    static String climLabel;
+    const char *labels[static_cast<int>(MenuItem::Count)];
+    const int total = menu.getItemCount();
+    for (int i = 0; i < total && i < static_cast<int>(MenuItem::Count); i++)
     {
-      int itemIdx = startIdx + i;
-      if (itemIdx < totalItems)
+      const MenuItem item = menu.getItemAt(i);
+      labels[i] = menuLabel(item);
+      if (item == MenuItem::ClimateOn)
       {
-        MenuItem item = menu.getItemAt(itemIdx);
-        String label = menuLabel(item);
-        if (item == MenuItem::ClimateOn)
-          label += String(" ") + String(gClimateTargetC) + "C " + String(gClimateMinutes) + "m";
-        else if (item == MenuItem::TxPower)
-        {
-          char buf[24];
-          wh::txSettingLabel(gTxAuto, gTxDbm, buf, sizeof(buf));
-          label = buf;
-        }
-        ui.setLine(1 + i, String(item == selected ? "> " : "  ") + label);
+        climLabel = String(menuLabel(item)) + " " + String(gClimateTargetC) + "C";
+        labels[i] = climLabel.c_str();
       }
-      else
+      else if (item == MenuItem::TxPower)
       {
-        ui.setLine(1 + i, "");
+        wh::txSettingLabel(gTxAuto, gTxDbm, txLabel, sizeof(txLabel));
+        labels[i] = txLabel;
       }
     }
-    float progress = menu.getLongPressProgress();
-    if (progress > 0.0f)
-    {
-      ui.setLine(5, "Hold...");
-      ui.drawProgressBar(55, 60, progress);
-    }
-    else
-    {
-      ui.setLine(5, String("Page ") + String(page + 1) + "/" + String(totalPages));
-      ui.drawProgressBar(0, 0, 0.0f);
-    }
-    ui.render();
+    home.drawMenu(labels, total, menu.getSelectedPos(), menu.getLongPressProgress());
     return;
   }
 
-  ui.drawProgressBar(0, 0, 0.0f);
-  ui.setLine(0, String("Bat ") + String(gBattV, 1) + "V  RSSI " + String(gStatus.rssi));
-
-  if (gStatusRxMs == 0)
+  const uint32_t ageMs = gStatusRxMs ? now - gStatusRxMs : 0;
+  gNavInput = wh::HomeInput();
+  wh::HomeInput &in = gNavInput;
+  in.haveData = gStatusRxMs != 0;
+  in.loraOk = true;
+  in.stale = in.haveData && ageMs > kSenderInactiveHintMs;
+  in.battValid = gBattV > 0.1f;
+  in.batt_mV = (uint16_t)(gBattV * 1000.0f);
+  in.rssiValid = in.haveData;
+  in.rssi_dBm = gStatus.rssi;
+  if (in.haveData)
   {
-    ui.setLine(1, UI_TXT("Status: (keiner)", "Status: (none)"));
-    ui.setLine(2, "");
-    ui.setLine(3, "");
-    ui.setLine(4, "");
-  }
-  else
-  {
-    const uint32_t ageMs = now - gStatusRxMs;
-    const bool stale = ageMs > 3 * kSenderStatusIntervalMs;
-    ui.setLine(1, String(UI_TXT("Zustand: ", "State: ")) + (gStatus.auxHeater && gStatus.phase == wh::HeaterPhase::Heating ? UI_TXT("Zuheizer", "Aux heater") : phaseToStr(gStatus.phase)) +
-                     (gStatus.assumed ? " ~" : ""));
-    ui.setLine(2, String(UI_TXT("Innen ", "In ")) + fmtDC(gStatus.interior_dC) + " " UI_TXT("Au", "Out") " " + fmtDC(gStatus.outside_dC));
-    ui.setLine(3, String(gStatus.powerW) + "W " + String(gStatus.fuelUsedMl) + "ml");
-    String v = gStatus.voltage_mV ? String(gStatus.voltage_mV / 1000.0f, 1) + "V" : String("--V");
-    ui.setLine(4, v + " " UI_TXT("Alter", "Age") " " + String(ageMs / 1000) + "s" + (stale ? UI_TXT(" veraltet", " stale") : ""));
+    wh::OledPageInput &p = in.p;
+    p.phase = gStatus.phase;
+    p.powerW = gStatus.powerW;
+    p.fuelUsedMl = gStatus.fuelUsedMl;
+    p.fuelRate_mlph = gStatus.fuelRate_mlph;
+    p.coolant_dC = gStatus.coolant_dC;
+    p.interior_dC = gStatus.interior_dC;
+    p.interiorValid = gStatus.interiorValid && gStatus.interior_dC != wh::kUnknownDC;
+    p.outside_dC = gStatus.outside_dC;
+    p.outsideValid = gStatus.outside_dC != wh::kUnknownDC;
+    p.voltage_mV = gStatus.voltage_mV;
+    p.voltageValid = gStatus.voltage_mV != 0;
+    p.climateActive = gStatus.climateActive;
+    p.climateStatus = gStatus.climateStatus;
+    p.climateTargetC = gStatus.climateTargetC;
+    p.errorCode = gStatus.errorCode;
+    in.assumed = gStatus.assumed;
+    in.auxHeater = gStatus.auxHeater && gStatus.phase == wh::HeaterPhase::Heating;
   }
 
-  // Line 5: job progress / result > inactive hint > rotating detail (3 s each)
+  // Feedback overlay: a running job, then its result for 2 s.
   if (jobBusy())
   {
-    ui.setLine(5, String(UI_TXT("Sende ", "Sending ")) + kindToStr(gJob.cmd.kind) + " " + String(gJob.txCount) + "x");
+    char sub[28];
+    snprintf(sub, sizeof(sub), "%s %ux", kindToStr(gJob.cmd.kind), (unsigned)gJob.txCount);
+    gOverlay.show(wh::OverlayKind::Busy, UI_TXT("Sende...", "Sending..."), sub, now);
   }
-  else if (gResultUntilMs != 0 && (int32_t)(gResultUntilMs - now) > 0)
+  else if (gOverlay.kind == wh::OverlayKind::Busy)
   {
-    ui.setLine(5, gResultText);
+    gOverlay.clear();
   }
-  else if (gStatusRxMs != 0 && now - gStatusRxMs > kSenderInactiveHintMs)
+  if (!jobBusy() && gResultUntilMs != 0 && (int32_t)(gResultUntilMs - now) > 0 && gOverlay.kind != wh::OverlayKind::Ok &&
+      gOverlay.kind != wh::OverlayKind::Fail)
   {
-    ui.setLine(5, UI_TXT("Sender inaktiv", "Sender inactive"));
+    gOverlay.show(gResultOk ? wh::OverlayKind::Ok : wh::OverlayKind::Fail,
+                  gResultOk ? UI_TXT("Gesendet", "Sent") : UI_TXT("Keine Antwort", "No reply"), gResultText.c_str(), now,
+                  (uint32_t)(gResultUntilMs - now));
   }
-  else if (gStatusRxMs == 0)
+  if (gOverlay.active(now))
   {
-    ui.setLine(5, UI_TXT("Warte auf Status", "Waiting for status"));
+    home.drawOverlay(gOverlay);
+    return;
   }
+
+  const wh::HomePage page = gNav.tick(now, in);
+  if (page == wh::HomePage::Home)
+    home.drawHome(in);
   else
-  {
-    String detail;
-    switch ((now / 3000) % 4)
-    {
-    case 0: detail = String(UI_TXT("Kuehlm. ", "Coolant ")) + fmtDC(gStatus.coolant_dC); break;
-    case 1:
-      detail = gStatus.odometer_km == 0xFFFFFFFFu ? String("km --") : String("km ") + String((unsigned long)gStatus.odometer_km);
-      break;
-    case 2:
-      detail = String(UI_TXT("Klima ", "Climate ")) + climateStatusToStr(gStatus.climateStatus);
-      if (gStatus.climateTargetC)
-        detail += String(" ") + String(gStatus.climateTargetC) + "C";
-      break;
-    default:
-      detail = gStatus.errorCode ? String(UI_TXT("Fehler ", "Error ")) + String(gStatus.errorCode) + (gStatus.errorStored ? UI_TXT(" (gesp.)", " (stored)") : "")
-                                 : String(UI_TXT("Kein Fehler", "No error"));
-      break;
-    }
-    ui.setLine(5, detail);
-  }
-  ui.render();
+    home.drawPage(wh::formatHomePage(page, in), wh::homePageCount(in), wh::homePageIndex(page, in));
 }
 
 static void requestTxDbm(int dbm, int16_t bleTag);  // see "LoRa TX power" below
@@ -725,7 +709,8 @@ static void serviceTxPower(uint32_t now)
   char buf[24];
   wh::txSettingLabel(gTxAuto, gTxDbm, buf, sizeof(buf));
   gResultText = buf;
-  gResultUntilMs = now + 5000;
+  gResultOk = true;
+  gResultUntilMs = now + 2000;
 #if defined(ENABLE_BLE) && ENABLE_BLE
   if (gTxPendingBleTag >= 0)
     bleEmit((uint8_t)gTxPendingBleTag, ble::STAGE_DONE, (uint8_t)wh::CmdResult::Ok);
@@ -745,6 +730,7 @@ static bool submit(proto::CommandKind kind, uint8_t targetC, uint16_t minutes)
   {
     Serial.println("[JOB] busy, command ignored");
     gResultText = UI_TXT("Beschaeftigt", "Busy");
+    gResultOk = false;
     gResultUntilMs = millis() + 2000;
     return false;
   }
@@ -907,6 +893,7 @@ void setup()
   statusLed.setOff();
 
   ui.begin();
+  home.begin(ui.display());
   ui.setLine(0, "Webasto LoRa Sender");
   ui.setLine(1, "Init LoRa...");
   ui.render();
@@ -1039,6 +1026,11 @@ static void senderLoopOnce()
   menu.update();
   if (menu.getState() == MenuState::Visible || digitalRead(MENU_BUTTON_PIN) == LOW)
     senderNoteUserActivity();
+  if (menu.consumePageRequest())
+  {
+    // Short press: next page. The page logic needs the current data, so it is recomputed at render time.
+    gNav.press(now, gNavInput);
+  }
   // signed: gUserActivityMs may be newer than `now` (set by millis() earlier in this pass)
   if (gUserActive && (int32_t)(now - gUserActivityMs) > (int32_t)kSenderUserActiveMs)
     gUserActive = false;

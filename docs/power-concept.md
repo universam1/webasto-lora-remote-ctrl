@@ -77,7 +77,7 @@ device yet.
 | WiFi / MQTT | stays associated (modem sleep at DTIM) | connected, publishes once | connected |
 | CAN (TWAI) | driver uninstalled, TX recessive, Rs high (standby) | listen-only, one wake frame after WiFi is up | as today |
 | Task periods | at least 100 ms each (`rt::setLoopFloorMs`) | normal (2–100 ms) | normal |
-| OLED | own rule: off 60 s after the menu closed (`RX_OLED_TIMEOUT_MS`), in every state | | |
+| OLED | own rule: off 10 min after the last input (`RX_OLED_TIMEOUT_MS`), in every state | | |
 
 **Transitions**
 
@@ -109,7 +109,7 @@ device yet.
 | `wifiRetryDelayMs()` | 10, 20, 40, 80 … min, at most 12 h | `power_policy.h` | back-off after failed windows |
 | `canWakeHoldoffMs` | 30 min | `PowerParams` | CAN RX wake ignored after a window |
 | sleep floor | 100 ms | `power_task.cpp` | minimum task period in Sleep |
-| `RX_OLED_TIMEOUT_MS` | 60 s | `project_config.h` | OLED off |
+| `RX_OLED_TIMEOUT_MS` | 10 min | `project_config.h` | OLED off |
 | `LORA_SENDER_ACTIVE_MS` | 30 min | `project_config.h` | LoRa status window (unchanged) |
 | `CAN_WAKE_INTERVAL_MS` | 60 s | `project_config.h` | wake frames while heating (unchanged, Active only) |
 | BLE auth timeout | 5 s | `ble_session.h` | unauthenticated link dropped |
@@ -257,7 +257,7 @@ sizes), BLE with esp-nimble-cpp (handshake, two phones), then `esp_pm_configure(
 
 **Quick wins (implemented 2026-11-30, not measured).**
 
-- OLED off after 60 s without input (`RX_OLED_TIMEOUT_MS`, 0 = never); `OledUi::setPowerSave`
+- OLED off after 10 min without input (`RX_OLED_TIMEOUT_MS`, 0 = never); `OledUi::setPowerSave`
   existed but was never called. The first button press opens the menu and turns the display
   on; there is no "wake only" press.
 - CPU at 80 MHz: tried and **dropped** 2026-11-30. The receiver is meant to sleep most of the

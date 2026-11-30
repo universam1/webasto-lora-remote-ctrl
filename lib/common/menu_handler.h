@@ -89,6 +89,16 @@ class MenuHandler
     return false;
   }
 
+  // True once per short press while the menu is hidden (the UI steps to the next page).
+  bool consumePageRequest()
+  {
+    const bool r = pageRequested;
+    pageRequested = false;
+    return r;
+  }
+  // Raw debounced button state, for wake-up and inactivity timers.
+  bool isButtonDown() const { return buttonWasPressed; }
+
   // Explicitly show/hide menu
   void show();
   void hide();
@@ -108,6 +118,7 @@ class MenuHandler
   bool buttonWasPressed = false;
   uint32_t menuShowTimeMs = 0;
   bool itemActivated = false;
+  bool pageRequested = false;
   static constexpr uint8_t kCount = static_cast<uint8_t>(MenuItem::Count);
   uint16_t visibleMask = static_cast<uint16_t>((1u << kCount) - 1u);
   bool longPressTriggered = false;  // Prevents re-triggering on same press
@@ -131,7 +142,7 @@ inline const char *menuItemToStr(MenuItem item)
   case MenuItem::Stop:
     return UI_TXT("Aus", "Off");
   case MenuItem::ClimateOn:
-    return UI_TXT("Klima an", "Climate on");
+    return UI_TXT("Klima starten", "Start climate");
   case MenuItem::QueryStatus:
     return UI_TXT("Abfrage", "Query");
   case MenuItem::RangeTest:
