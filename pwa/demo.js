@@ -175,30 +175,30 @@
     var api = {
       backfill: history,
       fetchHistory: function () {
-        if (scn === 'sender') return Promise.resolve({ ok: false, unsupported: true, text: 'Kein Verlauf auf diesem Gerät' });
+        if (scn === 'sender') return Promise.resolve({ ok: false, unsupported: true, text: root.I18n.t('Kein Verlauf auf diesem Gerät') });
         var d = receiverDownload();
         if (cb.onHistory) cb.onHistory(d);
         return Promise.resolve({ ok: true, download: d });
       },
       connect: async function () {
-        cb.onState('Verbinde …', 'busy');
+        cb.onState(root.I18n.t('Verbinde …'), 'busy');
         await new Promise(function (r) { setTimeout(r, 900); });
         ensure();
         connected = true;
         if (scn === 'sender') cb.onInfo({ role: 1, roleText: 'Sender', transport: 2, transportText: 'kein', fw: 'demo' }, 'Webasto-TX-DEMO');
         else cb.onInfo({ role: 0, roleText: 'Receiver', transport: 0, transportText: 'CAN', fw: 'demo' }, 'Webasto-RX-DEMO');
-        cb.onState('Verbunden (Demo)', 'ok');
+        cb.onState(root.I18n.t('Verbunden (Demo)'), 'ok');
         push();
         timer = setInterval(push, 2000);
         return true;
       },
-      disconnect: function () { connected = false; clearInterval(timer); cb.onState('Getrennt', 'off'); },
+      disconnect: function () { connected = false; clearInterval(timer); cb.onState(root.I18n.t('Getrennt'), 'off'); },
       isConnected: function () { return connected; },
       isBusy: function () { return busy; },
       send: function (op, args) {
-        if (busy) return Promise.resolve({ ok: false, text: 'Befehl läuft noch' });
+        if (busy) return Promise.resolve({ ok: false, text: root.I18n.t('Befehl läuft noch') });
         cmdId = P.nextCmdId(cmdId); model.cmdId = cmdId; busy = true; cb.onBusy(true);
-        var stages = ['Eingereiht', 'Gesendet', 'Bestätigt'], now = Date.now();
+        var stages = ['Eingereiht', 'Gesendet', 'Bestätigt'].map(root.I18n.t), now = Date.now();
         if (op === P.OP.HEAT) model.runs.push({ s: now, e: now + RUN_LEN });
         else if (op === P.OP.STOP) model.runs.forEach(function (r) { if (now >= r.s && now < r.e) r.e = now; });
         else if (op === P.OP.CLIMATE_SET) model.session = { s: now, dur: args.durationMin, target: args.targetC };
@@ -210,7 +210,7 @@
             if (i < stages.length) { cb.onResult({ stage: i }, stages[i]); i++; setTimeout(step, 450); return; }
             busy = false; cb.onBusy(false);
             push();
-            resolve({ ok: true, text: 'Fertig: OK' });
+            resolve({ ok: true, text: root.I18n.t('Fertig') + ': ' + root.I18n.t('OK') });
           }());
         });
       }

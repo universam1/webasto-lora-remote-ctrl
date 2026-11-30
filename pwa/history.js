@@ -251,12 +251,12 @@
     return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
   }
 
-  // German Excel style: ';' separator, ',' decimal. opts: {decimal, phaseText}
+  // German Excel style: ';' separator, ',' decimal. opts: {decimal, phaseText, header (column names)}
   function toCsv(samples, opts) {
     opts = opts || {};
     var dec = opts.decimal || ',';
     function f(v, d) { return v === null ? '' : v.toFixed(d).replace('.', dec); }
-    var lines = [['Zeit', 'Phase', 'Phase_Text', 'Leistung_W', 'Kraftstoff_ml', 'Kuehlmittel_C', 'Innen_C', 'Aussen_C', 'Spannung_V', 'Klima_Status', 'Ziel_C', 'Luecke'].join(';')];
+    var lines = [(opts.header || ['Zeit', 'Phase', 'Phase_Text', 'Leistung_W', 'Kraftstoff_ml', 'Kuehlmittel_C', 'Innen_C', 'Aussen_C', 'Spannung_V', 'Klima_Status', 'Ziel_C', 'Luecke']).join(';')];
     samples.forEach(function (s) {
       lines.push([
         stamp(s.t), s.phase === null ? '' : s.phase, s.phase !== null && opts.phaseText ? opts.phaseText[s.phase] || '' : '',
