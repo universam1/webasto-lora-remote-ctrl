@@ -30,9 +30,11 @@ All known IDs in one place: `can-t5-id-reference.md`.
 The bus runs at 100 kbit/s. Tap point: radio Quadlock **A9 = CAN-H, A10 = CAN-L**, plus GND.
 **No terminating resistor**: the vehicle bus is already terminated. The WCMCU-230 module carries
 a 120 Ohm resistor (R2, `docs/hw/wcmcu-230-schematic.png`); it is removed on the receiver's module
-(2026-11-30). On a fault-tolerant bus (ISO 11898-3) each node has its own termination (total
-about 100 Ohm, split over all nodes), so an extra 120 Ohm across CANH/CANL would load it heavily;
-on a high-speed bus (ISO 11898-2) the two ends are terminated already.
+(2026-11-30). The bus is low-speed fault-tolerant CAN (ISO 11898-3), measured: asleep, CAN-L
+sits at 5-12 V and CAN-H at 0 V (`can-t5-id-reference.md`, Conventions); high-speed CAN would
+idle both at about 2.5 V. On FT-CAN every node terminates CAN-H and CAN-L to its own RTH/RTL
+pins (total about 100 Ohm over all nodes); a 120 Ohm across CAN-H/CAN-L is not part of that
+scheme and loads the bus.
 
 ## Hardware that works
 
@@ -40,9 +42,13 @@ on a high-speed bus (ISO 11898-2) the two ends are terminated already.
 - SN65HVD230 module (3.3 V):
   - CTX = GPIO11, CRX = GPIO9.
   - Rs is not wired, because the module ties it to GND.
-- The SN65HVD230 reads this bus reliably: 0 missed frames, 1–2 bus errors over hours.
-  We expected fault-tolerant low-speed CAN that would need a TJA1055, but on this bus the
-  SN65HVD230 is enough.
+- The SN65HVD230 reads this bus reliably: 0 missed frames, 1–2 bus errors over hours,
+  although it is a high-speed transceiver on a fault-tolerant bus. It only evaluates
+  CAN-H minus CAN-L. FT-CAN drives dominant with CAN-H high and CAN-L low, so a dominant bit
+  is a positive difference for both transceiver types and the frames decode. What it cannot
+  do: the single-wire fallback of a TJA1055 when one line is broken or shorted, and no FT
+  wake-up handling. Transmitting works (wake frames, heater commands, see below); its
+  dominant levels are within the high-speed range, not the larger FT swing.
 - Lessons from the first board (ESP32 DevKit with CP2102):
   - The CP2102 garbles output at 1 Mbaud. 921600 works.
   - The S2 has no such limit, because it uses native USB.
