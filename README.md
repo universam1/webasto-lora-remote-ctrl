@@ -116,7 +116,8 @@ This project talks to that interface via ESP32 `Serial2` using the pins in `incl
 
 Board: **TTGO LoRa32 SX1276 OLED** (ESP32 + SX1276 LoRa + SSD1306 0.96" OLED; PlatformIO board
 `ttgo-lora32-v1`). Pinout and overview:
-[Maker Advisor review](https://makeradvisor.com/esp32-sx1276-lora-ssd1306-oled). The board has no
+[Maker Advisor review](https://makeradvisor.com/esp32-sx1276-lora-ssd1306-oled), local copy
+`docs/hw/ttgo-lora32-sx1276-oled-pinout.png` (more in `docs/hw/README.md`). The board has no
 32 kHz crystal (relevant for BLE in light sleep, see `docs/power-concept.md`).
 
 - LoRa: `SCK=5`, `MISO=19`, `MOSI=27`, `CS=18`, `RST=14`, `DIO0=26`

@@ -147,12 +147,14 @@ light sleep keeps output levels anyway. The pull-down on the module stays: witho
 (boot, reset, crash) Rs is low, the driver is on and TXD is held recessive from the first line
 of `HeaterCan::begin()`.
 
-1. **Measure first (not confirmed: no WCMCU-230 schematic found).** Resistance from SN65HVD230
-   pin 8 to GND, module unpowered. A resistor (typically 10 kOhm) is fine: go on. **0 Ohm
-   (direct to GND) means GPIO33 HIGH would short the pin**: then lift pin 8 or cut the trace
-   and fit 10 kOhm from pin 8 to GND.
-2. Solder a wire from pin 8 (or its pad) to GPIO33 on the TTGO, check that GPIO33 is on your
-   header. A 1 kOhm series resistor is optional protection.
+1. **WCMCU-230 schematic (user, 2026-11-30):** Rs (pin 8) goes to GND through R1 = 10 kOhm, so
+   no trace needs cutting; GPIO33 HIGH costs 3.3 V / 10 kOhm = 0.33 mA. A quick check of
+   about 10 kOhm from pin 8 to GND on your module (unpowered) is still worth it. The same
+   schematic shows R2 = 120 Ohm between CANH and CANL; it is removed on our module, the
+   vehicle bus is already terminated (`docs/hw/wcmcu-230-schematic.png`).
+2. Solder a wire from pin 8 (or its pad) to GPIO33 on the TTGO. GPIO33 is on the left header,
+   between GPIO32 and GPIO25 (`docs/hw/ttgo-lora32-sx1276-oled-pinout.png`, labelled XTAL32: the 32 kHz crystal pin,
+   unused because no crystal is fitted). A 1 kOhm series resistor is optional protection.
 3. Flash the receiver. Check in the log and with a scope or multimeter: pin 8 at about 3.3 V
    while idle, near 0 V during a wake frame or a heater command; the command still works.
 4. Measure the supply current with the bus asleep, with `CAN_RS_PIN=33` and with `-1`. Expected

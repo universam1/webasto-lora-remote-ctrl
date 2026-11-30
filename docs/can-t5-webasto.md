@@ -28,7 +28,11 @@ open points are listed below.
 All known IDs in one place: `can-t5-id-reference.md`.
 
 The bus runs at 100 kbit/s. Tap point: radio Quadlock **A9 = CAN-H, A10 = CAN-L**, plus GND.
-**No terminating resistor**: the vehicle bus is already terminated.
+**No terminating resistor**: the vehicle bus is already terminated. The WCMCU-230 module carries
+a 120 Ohm resistor (R2, `docs/hw/wcmcu-230-schematic.png`); it is removed on the receiver's module
+(2026-11-30). On a fault-tolerant bus (ISO 11898-3) each node has its own termination (total
+about 100 Ohm, split over all nodes), so an extra 120 Ohm across CANH/CANL would load it heavily;
+on a high-speed bus (ISO 11898-2) the two ends are terminated already.
 
 ## Hardware that works
 
