@@ -103,7 +103,7 @@ void test_receiver_follow() {
 void test_menu_cycle_and_label() {
   TEST_ASSERT_EQUAL(2, wh::nextMenuSetting(0));
   TEST_ASSERT_EQUAL(5, wh::nextMenuSetting(2));
-  TEST_ASSERT_EQUAL(14, wh::nextMenuSetting(13));
+  TEST_ASSERT_EQUAL(20, wh::nextMenuSetting(13));
   TEST_ASSERT_EQUAL(0, wh::nextMenuSetting(20));
   int s = 0, steps = 0;
   do { s = wh::nextMenuSetting(s); steps++; } while (s != 0 && steps < 20);

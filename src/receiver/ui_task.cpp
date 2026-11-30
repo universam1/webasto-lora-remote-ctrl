@@ -75,9 +75,8 @@ void handleMenu(MenuItem item) {
   Serial.printf("[MENU] Activated: %s\n", menuItemToStr(item));
   switch (item) {
     case MenuItem::Start: pushMenuCommand(rt::CmdType::Heat); break;
-    case MenuItem::Stop: pushMenuCommand(rt::CmdType::Stop); break;
+    case MenuItem::Stop: pushMenuCommand(rt::CmdType::Stop); break;  // an accepted Stop also ends the climate session
     case MenuItem::ClimateOn: pushMenuCommand(rt::CmdType::ClimateSet); break;  // stored target and duration
-    case MenuItem::ClimateOff: pushMenuCommand(rt::CmdType::ClimateOff); break;
     case MenuItem::QueryStatus: pushMenuCommand(rt::CmdType::Query); break;
     case MenuItem::BleClear: ctx().bleClearRequest.store(true); break;
     case MenuItem::TxPower: {

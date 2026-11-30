@@ -20,10 +20,10 @@ inline int clampTxDbm(int dbm) { return dbm < kTxDbmMin ? kTxDbmMin : (dbm > kTx
 inline int dbmFromBuildFlag(int flagDbm) { return clampTxDbm(flagDbm); }
 
 // Steps of the menu item.
-constexpr uint8_t kTxMenuStepCount = 8;
-constexpr uint8_t kTxMenuSteps[kTxMenuStepCount] = {2, 5, 8, 10, 12, 14, 17, 20};
+constexpr uint8_t kTxMenuStepCount = 4;
+constexpr uint8_t kTxMenuSteps[kTxMenuStepCount] = {2, 5, 10, 20};
 
-// The next menu step strictly above `current` (works from any value, 13 gives 14), wrapping to the
+// The next menu step strictly above `current` (works from any value, 13 gives 20), wrapping to the
 // lowest step after the highest.
 inline int nextMenuDbm(int current) {
   for (uint8_t i = 0; i < kTxMenuStepCount; i++)
