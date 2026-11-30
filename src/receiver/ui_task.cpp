@@ -237,6 +237,8 @@ void uiTaskFn(void*) {
   uint32_t lastRx = 0, lastTx = 0;
   bool lastOn = false;
   bool ledInit = false;
+  uint32_t lastActivityMs = millis();
+  bool oledOn = true;
 
   for (;;) {
     const uint32_t now = millis();
@@ -265,6 +267,16 @@ void uiTaskFn(void*) {
     g_led.update();
 
     const bool menuOpen = g_menu.getState() == MenuState::Visible;
+    if (menuOpen) lastActivityMs = now;
+    const bool wantOn = RX_OLED_TIMEOUT_MS == 0 || (uint32_t)(now - lastActivityMs) < RX_OLED_TIMEOUT_MS;
+    if (wantOn != oledOn) {
+      oledOn = wantOn;
+      g_ui.setPowerSave(!oledOn);
+    }
+    if (!oledOn) {
+      timer.waitNext();
+      continue;
+    }
     const uint32_t interval = menuOpen ? 50 : 100;
     if ((uint32_t)(now - lastDraw) >= interval) {
       lastDraw = now;
