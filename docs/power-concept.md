@@ -137,8 +137,29 @@ mode and 370 uA (600 uA max) in standby, with the receiver still active
 0.75 x VCC selects standby (driver off, listen only); below 1.2 V it transmits. Saving is about
 9.6 mA at 3.3 V, close to the LoRa receive current. Rs should get a 1-10 kOhm pull-down so it
 does not float, and the pin must be low whenever the node transmits. Standby keeps listening, so
-a CAN RX wake (GPIO25) still works. Worth doing if consumption matters; confirm the WCMCU
-board really ties Rs to GND and decide after the first measurement.
+a CAN RX wake (GPIO25) still works.
+
+**Rs pin wiring (decided 2026-11-30, GPIO33).** The firmware already drives Rs: HIGH in
+listen-only mode, LOW before it switches the TWAI driver to normal mode to send, HIGH again
+afterwards (`HeaterCan::install`). `[env:receiver]` now sets `-D CAN_RS_PIN=33`. GPIO33 is no
+strapping pin and RTC capable, so `rtc_gpio_hold_en` could keep the level in deep sleep too;
+light sleep keeps output levels anyway. The pull-down on the module stays: without firmware
+(boot, reset, crash) Rs is low, the driver is on and TXD is held recessive from the first line
+of `HeaterCan::begin()`.
+
+1. **Measure first (not confirmed: no WCMCU-230 schematic found).** Resistance from SN65HVD230
+   pin 8 to GND, module unpowered. A resistor (typically 10 kOhm) is fine: go on. **0 Ohm
+   (direct to GND) means GPIO33 HIGH would short the pin**: then lift pin 8 or cut the trace
+   and fit 10 kOhm from pin 8 to GND.
+2. Solder a wire from pin 8 (or its pad) to GPIO33 on the TTGO, check that GPIO33 is on your
+   header. A 1 kOhm series resistor is optional protection.
+3. Flash the receiver. Check in the log and with a scope or multimeter: pin 8 at about 3.3 V
+   while idle, near 0 V during a wake frame or a heater command; the command still works.
+4. Measure the supply current with the bus asleep, with `CAN_RS_PIN=33` and with `-1`. Expected
+   difference about 9.6 mA at 3.3 V minus 0.33 mA for HIGH against the 10 kOhm pull-down
+   (datasheet values, not measured).
+
+Until the wire is soldered GPIO33 drives nothing, so flashing earlier is harmless.
 
 **IDF build probe (Docker, 2026-11-30).** Not yet buildable; no image, so no size or heap
 figures. With espressif32 6.12.0 (Arduino 2.0.17 on IDF 4.4.7) as `framework = arduino, espidf`

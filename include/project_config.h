@@ -381,7 +381,7 @@ static_assert(sizeof(BLE_PASSPHRASE) - 1 >= 12, "include/credentials.h: BLE_PASS
 #define CAN_RX_PIN 25
 #endif
 #ifndef CAN_RS_PIN
-#define CAN_RS_PIN -1  // -1: Rs not wired. HIGH = standby/listen-only, LOW = normal mode
+#define CAN_RS_PIN -1  // -1: Rs not wired. HIGH = standby/listen-only, LOW = normal mode (receiver: 33)
 #endif
 #ifndef CAN_BITRATE
 #define CAN_BITRATE 100000
