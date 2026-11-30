@@ -18,6 +18,7 @@
 
 #ifdef ENABLE_MQTT_CONTROL
 #include "net_task.h"
+#include "ui_text.h"
 #endif
 
 namespace rx {
@@ -36,25 +37,25 @@ StatusLed g_led;
 
 const char* phaseText(wh::HeaterPhase p) {
   switch (p) {
-    case wh::HeaterPhase::Off: return "Aus";
-    case wh::HeaterPhase::Heating: return "Heizt";
-    case wh::HeaterPhase::RunOn: return "Nachlauf";
-    case wh::HeaterPhase::Ventilating: return "Lueftet";
-    case wh::HeaterPhase::Error: return "FEHLER";
-    default: return "unbekannt";
+    case wh::HeaterPhase::Off: return UI_TXT("Aus", "Off");
+    case wh::HeaterPhase::Heating: return UI_TXT("Heizt", "Heating");
+    case wh::HeaterPhase::RunOn: return UI_TXT("Nachlauf", "Run-on");
+    case wh::HeaterPhase::Ventilating: return UI_TXT("Lueftet", "Vent");
+    case wh::HeaterPhase::Error: return UI_TXT("FEHLER", "ERROR");
+    default: return UI_TXT("unbekannt", "unknown");
   }
 }
 
 const char* climateText(wh::ClimateStatus s) {
   switch (s) {
-    case wh::ClimateStatus::Off: return "aus";
-    case wh::ClimateStatus::Idle: return "bereit";
-    case wh::ClimateStatus::Starting: return "startet";
-    case wh::ClimateStatus::HeaterRunning: return "heizt";
-    case wh::ClimateStatus::Pause: return "Pause";
-    case wh::ClimateStatus::SensorFault: return "Fuehler?";
-    case wh::ClimateStatus::LowVoltage: return "Spannung";
-    case wh::ClimateStatus::Failed: return "Fehler";
+    case wh::ClimateStatus::Off: return UI_TXT("aus", "off");
+    case wh::ClimateStatus::Idle: return UI_TXT("bereit", "ready");
+    case wh::ClimateStatus::Starting: return UI_TXT("startet", "starting");
+    case wh::ClimateStatus::HeaterRunning: return UI_TXT("heizt", "heating");
+    case wh::ClimateStatus::Pause: return UI_TXT("Pause", "pause");
+    case wh::ClimateStatus::SensorFault: return UI_TXT("Fuehler?", "sensor?");
+    case wh::ClimateStatus::LowVoltage: return UI_TXT("Spannung", "voltage");
+    case wh::ClimateStatus::Failed: return UI_TXT("Fehler", "failed");
   }
   return "?";
 }
@@ -91,7 +92,7 @@ void handleMenu(MenuItem item) {
       if (ctx().txPowerQueue.push(c)) {
         g_toast = buf;
       } else {
-        g_toast = "TX: beschaeftigt";
+        g_toast = UI_TXT("TX: beschaeftigt", "TX: busy");
       }
       g_toastUntilMs = millis() + 3000;
       break;
@@ -191,40 +192,40 @@ void drawNormal(uint32_t now, const wh::SystemSnapshot& s, bool haveSnap) {
   g_ui.drawProgressBar(0, 0, 0.0f);
   if (!haveSnap) {
     g_ui.setLine(0, "Webasto Receiver");
-    g_ui.setLine(1, "warte auf Daten...");
+    g_ui.setLine(1, UI_TXT("warte auf Daten...", "waiting for data..."));
     for (int i = 2; i < 6; i++) g_ui.setLine(i, "");
     return;
   }
   const wh::HeaterSnapshot& h = s.heater;
-  String l0 = String("Webasto ") + (h.auxHeater ? "Zuheizer" : phaseText(h.phase));
+  String l0 = String("Webasto ") + (h.auxHeater ? UI_TXT("Zuheizer", "Aux heater") : phaseText(h.phase));
   if (h.phaseAssumed) l0 += "~";
   if (h.errorCode) l0 += String(" E") + String(h.errorCode);
   g_ui.setLine(0, l0);
-  g_ui.setLine(1, String("In ") + temp(s.interiorValid ? s.interior_dC : wh::kUnknownDC) + " Au " +
-                      temp(h.outside_dC.seen ? h.outside_dC.v : wh::kUnknownDC) + " Ko " + temp(h.coolant_dC));
+  g_ui.setLine(1, String(UI_TXT("In ", "In ")) + temp(s.interiorValid ? s.interior_dC : wh::kUnknownDC) + " " UI_TXT("Au", "Out") " " +
+                      temp(h.outside_dC.seen ? h.outside_dC.v : wh::kUnknownDC) + " " UI_TXT("Ko", "Cl") " " + temp(h.coolant_dC));
   String l2 = h.voltage_mV.seen ? String(h.voltage_mV.v / 1000.0f, 1) + "V" : String("--V");
   l2 += String(" ") + String(wh::heatingPowerW(h.powerRaw)) + "W " + String(h.fuelUsedMl) + "ml";
   g_ui.setLine(2, l2);
-  String l3 = String("Klima ") + climateText(s.climateStatus);
+  String l3 = String(UI_TXT("Klima ", "Climate ")) + climateText(s.climateStatus);
   if (s.climateActive) l3 += String(" ") + String(s.climateTargetC) + "C " + String(s.climateRemainingMin) + "m";
   g_ui.setLine(3, l3);
-  String l4 = String("LoRa ") + (ctx().loraOk.load() ? (s.senderActive ? "aktiv" : "ruhig") : "FEHLER");
+  String l4 = String("LoRa ") + (ctx().loraOk.load() ? (s.senderActive ? UI_TXT("aktiv", "active") : UI_TXT("ruhig", "idle")) : UI_TXT("FEHLER", "ERROR"));
 #if defined(ENABLE_BLE) && ENABLE_BLE
-  l4 += ctx().bleConnected.load() ? " BLE:ja" : " BLE:-";
+  l4 += ctx().bleConnected.load() ? " BLE:" UI_TXT("ja", "yes") : " BLE:-";
 #endif
   g_ui.setLine(4, l4);
   String l5;
 #ifdef ENABLE_MQTT_CONTROL
   if (l5.length() == 0) {
     const uint8_t st = netTaskLinkState();
-    l5 = st == 2 ? "WiFi+MQTT OK" : (st == 1 ? "WiFi OK, MQTT..." : "WiFi: verbinde");
+    l5 = st == 2 ? "WiFi+MQTT OK" : (st == 1 ? "WiFi OK, MQTT..." : UI_TXT("WiFi: verbinde", "WiFi: connecting"));
   }
 #endif
 #if defined(ENABLE_BLE) && ENABLE_BLE
   // Every third 3 s slot shows the BLE name (so it is visible even while WiFi/MQTT text occupies the line).
   if (ctx().bleOk.load() && (now / 3000) % 3 == 2) l5 = ctx().bleName;
 #endif
-  if (!h.healthy) l5 = h.healthDetail == 4 ? "W-BUS gestoert" : "CAN gestoert";
+  if (!h.healthy) l5 = h.healthDetail == 4 ? UI_TXT("W-BUS gestoert", "W-BUS fault") : UI_TXT("CAN gestoert", "CAN fault");
   g_ui.setLine(5, l5);
 }
 

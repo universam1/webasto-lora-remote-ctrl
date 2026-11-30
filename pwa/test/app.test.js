@@ -67,7 +67,7 @@ test('index.html lists app.js and every script exists', () => {
   scripts.forEach((s) => assert.ok(fs.existsSync(path.join(root, s)), s));
 });
 
-for (const q of ['', '?demo=1']) {
+for (const q of ['', '?demo=1', '?demo=1&lang=en']) {
   test('app.js starts without throwing (' + (q || 'live') + ')', () => {
     assert.doesNotThrow(() => load(q));
   });

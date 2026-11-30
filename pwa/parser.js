@@ -4,6 +4,8 @@
   else root.Parser = factory();
 }(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
+  var I = typeof module === 'object' && module.exports ? require('./i18n.js') : (typeof self !== 'undefined' ? self : this).I18n;
+  var _t = I.t;
 
   var STATUS_VERSION = 1, STATUS_LEN = 34;   // minimum accepted; 35 adds TX power, 41 the vehicle block, 43 the body block
   var STATUS_LEN_VEHICLE = 41, STATUS_LEN_BODY = 43;
@@ -28,7 +30,7 @@
   var ROLE_TEXT = ['Receiver', 'Sender'];
   var TRANSPORT_TEXT = ['CAN', 'W-BUS', 'kein'];
 
-  function incompatible() { var e = new Error('Firmware inkompatibel'); e.code = 'INCOMPATIBLE'; return e; }
+  function incompatible() { var e = new Error(_t('Firmware inkompatibel')); e.code = 'INCOMPATIBLE'; return e; }
 
   function asView(x) {
     if (x instanceof DataView) return x;
@@ -112,12 +114,12 @@
 
   function parseResult(input) {
     var dv = asView(input);
-    if (dv.byteLength < 4) throw new Error('Ergebnis zu kurz');
+    if (dv.byteLength < 4) throw new Error(_t('Ergebnis zu kurz'));
     var stage = dv.getUint8(1), result = dv.getUint8(2);
     return {
       cmdId: dv.getUint8(0), stage: stage, result: result, detail: dv.getUint8(3),
       final: stage === STAGE.DONE || stage === STAGE.FAILED,
-      stageText: STAGE_TEXT[stage] || ('Stufe ' + stage), resultText: RESULT_TEXT[result] || ('Ergebnis ' + result)
+      stageText: STAGE_TEXT[stage] ? _t(STAGE_TEXT[stage]) : _t('Stufe {0}', stage), resultText: RESULT_TEXT[result] ? _t(RESULT_TEXT[result]) : _t('Ergebnis {0}', result)
     };
   }
 
@@ -130,14 +132,14 @@
       b = [op, cmdId, t, d & 255, d >> 8];
     } else if (op === OP.TX_POWER) {
       var dbm = args.auto === true ? 0 : args.dbm;  // value 0 = Auto (firmware with protocol v6), only via auto: true
-      if (args.auto !== true && !isTxDbm(dbm)) throw new Error('Ungültige Sendeleistung ' + dbm);
+      if (args.auto !== true && !isTxDbm(dbm)) throw new Error(_t('Ungültige Sendeleistung {0}', dbm));
       b = [op, cmdId, dbm];
     } else if (op === OP.HISTORY_GET) {
       var m = Math.max(0, Math.min(65535, Math.round(args.maxAgeMin || 0)));
       b = [op, cmdId, m & 255, m >> 8];
     } else if (op >= OP.HEAT && op <= OP.QUERY) {
       b = [op, cmdId];
-    } else throw new Error('Unbekannter Befehl ' + op);
+    } else throw new Error(_t('Unbekannter Befehl {0}', op));
     return new Uint8Array(b);
   }
 
@@ -148,11 +150,11 @@
   // German display text: one decimal below 10 mW (1,6 / 2,5 / 4,0 / 6,3), whole numbers from 10 mW (10 / 16 / 25 / 100).
   function txMilliwattText(dbm) {
     var mw = txMilliwatt(dbm);
-    return mw < 9.95 ? mw.toFixed(1).replace('.', ',') : String(Math.round(mw));
+    return mw < 9.95 ? mw.toFixed(1).replace('.', I.dec) : String(Math.round(mw));
   }
   function txNeedsConfirm(dbm) { return dbm > TX_DBM_LEGAL; }
   // Text of the current setting: "Auto, gerade 10 dBm" or "10 dBm".
-  function txSettingText(dbm, auto) { return auto ? 'Auto, gerade ' + dbm + ' dBm' : dbm + ' dBm'; }
+  function txSettingText(dbm, auto) { return auto ? _t('Auto, gerade {0} dBm', dbm) : dbm + ' dBm'; }
 
   // State of the TX power control. current = dBm reported by the device (null = unknown),
   // pending = value shown on the slider (null = follow current, else default).
@@ -192,37 +194,37 @@
     return {
       feed: function (input, now) {
         var dv = asView(input);
-        if (dv.byteLength < 2) return err('Verlauf: Paket zu kurz');
+        if (dv.byteLength < 2) return err(_t('Verlauf: Paket zu kurz'));
         var kind = dv.getUint8(0), sq = dv.getUint8(1);
-        if (sq !== (seq & 255)) return err('Verlauf unvollständig (Paket fehlt)');
+        if (sq !== (seq & 255)) return err(_t('Verlauf unvollständig (Paket fehlt)'));
         seq++;
         if (kind === 0) {
-          if (hdr || dv.byteLength < 19) return err('Verlauf: ungültiger Kopf');
-          if (dv.getUint8(2) !== HIST_VERSION || dv.getUint8(18) !== HIST_REC) return err('Verlauf: Format nicht unterstützt');
+          if (hdr || dv.byteLength < 19) return err(_t('Verlauf: ungültiger Kopf'));
+          if (dv.getUint8(2) !== HIST_VERSION || dv.getUint8(18) !== HIST_REC) return err(_t('Verlauf: Format nicht unterstützt'));
           hdr = {
             version: dv.getUint8(2), cmdId: dv.getUint8(3), total: dv.getUint16(4, true), n2: dv.getUint16(6, true),
             ageT1Ms: dv.getUint32(8, true), ageT2Ms: dv.getUint32(12, true),
             periodT1Ms: dv.getUint8(16) * 1000, periodT2Ms: dv.getUint8(17) * 1000
           };
-          if (hdr.n2 > hdr.total) return err('Verlauf: ungültiger Kopf');
+          if (hdr.n2 > hdr.total) return err(_t('Verlauf: ungültiger Kopf'));
           recvAt = now; chunks = 1;
           return { state: 'more' };
         }
-        if (!hdr) return err('Verlauf: Kopf fehlt');
+        if (!hdr) return err(_t('Verlauf: Kopf fehlt'));
         if (kind === 1) {
-          if ((dv.byteLength - 2) % HIST_REC) return err('Verlauf: ungültiges Paket');
+          if ((dv.byteLength - 2) % HIST_REC) return err(_t('Verlauf: ungültiges Paket'));
           for (var o = 2; o < dv.byteLength; o += HIST_REC) recs.push(parseHistoryRecord(dv, o));
-          if (recs.length > hdr.total) return err('Verlauf: zu viele Messpunkte');
+          if (recs.length > hdr.total) return err(_t('Verlauf: zu viele Messpunkte'));
           chunks++;
           return { state: 'more' };
         }
         if (kind === 2) {
-          if (dv.byteLength < 7) return err('Verlauf: ungültiges Ende');
-          if (dv.getUint8(6) !== 0) return err('Verlauf vom Receiver abgebrochen');
-          if (dv.getUint16(2, true) !== chunks || dv.getUint16(4, true) !== recs.length || recs.length !== hdr.total) return err('Verlauf unvollständig');
+          if (dv.byteLength < 7) return err(_t('Verlauf: ungültiges Ende'));
+          if (dv.getUint8(6) !== 0) return err(_t('Verlauf vom Receiver abgebrochen'));
+          if (dv.getUint16(2, true) !== chunks || dv.getUint16(4, true) !== recs.length || recs.length !== hdr.total) return err(_t('Verlauf unvollständig'));
           return { state: 'done' };
         }
-        return err('Verlauf: unbekanntes Paket');
+        return err(_t('Verlauf: unbekanntes Paket'));
       },
       result: function () { var r = {}; for (var k in hdr) r[k] = hdr[k]; r.recvAt = recvAt; r.records = recs; return r; }
     };
@@ -230,14 +232,14 @@
 
   function nextCmdId(id) { return id >= 255 || id < 1 ? 1 : id + 1; }
 
-  function resultText(r) { return RESULT_TEXT[r] || ('Ergebnis ' + r); }
+  function resultText(r) { return RESULT_TEXT[r] ? _t(RESULT_TEXT[r]) : _t('Ergebnis {0}', r); }
 
-  function errorText(code) { return ERROR_TEXT[code] || ('Fehler ' + code); }
+  function errorText(code) { return ERROR_TEXT[code] ? _t(ERROR_TEXT[code]) : _t('Fehler {0}', code); }
 
   function formatDuration(min) {
     min = Math.max(0, Math.round(min));
     var h = Math.floor(min / 60), m = min % 60;
-    return h === 0 ? m + ' min' : h + ' h ' + m + ' min';
+    return h === 0 ? _t('{0} min', m) : _t('{0} h {1} min', h, m);
   }
 
   function hexToBytes(hex) {
@@ -251,7 +253,7 @@
 
   return {
     STATUS_LEN: STATUS_LEN, STATUS_LEN_VEHICLE: STATUS_LEN_VEHICLE, STATUS_LEN_BODY: STATUS_LEN_BODY, GEAR: GEAR, OP: OP, TX_DBM_MIN: TX_DBM_MIN, TX_DBM_MAX: TX_DBM_MAX, TX_DBM_DEFAULT: TX_DBM_DEFAULT, TX_DBM_LEGAL: TX_DBM_LEGAL,
-    isTxDbm: isTxDbm, txMilliwatt: txMilliwatt, txMilliwattText: txMilliwattText, txNeedsConfirm: txNeedsConfirm, txSettingText: txSettingText, txControlState: txControlState, STAGE: STAGE, PHASE_TEXT: PHASE_TEXT, CLIMATE_TEXT: CLIMATE_TEXT,
+    isTxDbm: isTxDbm, txMilliwatt: txMilliwatt, txMilliwattText: txMilliwattText, txNeedsConfirm: txNeedsConfirm, txSettingText: txSettingText, txControlState: txControlState, STAGE: STAGE, get PHASE_TEXT() { return PHASE_TEXT.map(_t); }, get CLIMATE_TEXT() { return CLIMATE_TEXT.map(_t); },
     parseStatus: parseStatus, parseInfo: parseInfo, parseResult: parseResult, encodeCommand: encodeCommand,
     createHistoryReader: createHistoryReader, parseHistoryRecord: parseHistoryRecord, nextCmdId: nextCmdId, errorText: errorText, resultText: resultText, formatDuration: formatDuration,
     hexToBytes: hexToBytes, bytesToHex: bytesToHex

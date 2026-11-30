@@ -67,6 +67,8 @@ static_assert(sizeof(BLE_PASSPHRASE) - 1 >= 12, "include/credentials.h: BLE_PASS
 #define MENU_BUTTON_PIN GPIO_NUM_0
 #endif
 
+// OLED language: German by default; add -D UI_LANG_EN to build_flags for English texts and decimal
+// points (lib/webasto_core/ui_text.h). The PWA follows the browser language instead.
 // Receiver power: OLED off after this many ms without the menu open (0 = never).
 #ifndef RX_OLED_TIMEOUT_MS
 #define RX_OLED_TIMEOUT_MS 60000
