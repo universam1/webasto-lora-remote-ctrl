@@ -361,7 +361,7 @@ void loraTaskFn(void*) {
 }  // namespace
 
 bool startLoraTask() {
-  crypto::AES128CTR::setKey(proto::kDefaultPSK);
+  if (!crypto::AES128CTR::setKeyHex(LORA_PSK_HEX)) Serial.println("[setup] LORA_PSK_HEX invalid");
   const bool ok = g_lora.begin();
   if (ok) g_lora.enableInterrupt();
   ctx().loraOk.store(ok);

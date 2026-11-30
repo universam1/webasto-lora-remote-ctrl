@@ -18,6 +18,9 @@ class AES128CTR {
   // key must be 16 bytes
   static void setKey(const uint8_t key[KEY_SIZE]);
 
+  // Sets the key from 32 hex characters (LORA_PSK_HEX). false = invalid, key unchanged.
+  static bool setKeyHex(const char* hex);
+
   // Encrypt/decrypt payload (CTR is symmetric, same operation for both)
   // nonce is derived from: seq (4 bytes) + src (1 byte) + dst (1 byte) + zeros (10 bytes)
   static void encryptPayload(const uint8_t* plaintext, uint8_t* ciphertext,

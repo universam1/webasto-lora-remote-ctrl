@@ -920,8 +920,8 @@ void setup()
   ui.setLine(4, "start|stop|climate");
   ui.render();
 
-  // Initialize encryption with default PSK
-  crypto::AES128CTR::setKey(proto::kDefaultPSK);
+  // Initialize encryption (key from include/credentials.h)
+  if (!crypto::AES128CTR::setKeyHex(LORA_PSK_HEX)) Serial.println("[SETUP] LORA_PSK_HEX invalid");
   Serial.println("[SETUP] AES-128-CTR encryption initialized");
 
   // Initialize button/menu on GPIO0

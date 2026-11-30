@@ -134,7 +134,7 @@ All LoRa packets are encrypted end-to-end using **AES-128-CTR** with hardware ac
 - **Hardware Acceleration**: mbedTLS with ESP32's AES engine
 - **Nonce**: Implicit, derived from packet `seq + src + dst` (no transmission overhead)
 - **Packet Size**: 60 bytes total (no increase vs. plaintext due to implicit nonce design)
-- **Pre-Shared Key**: 16-byte PSK stored in firmware (default: `"WbastoLora2026"`)
+- **Pre-Shared Key**: 16-byte PSK from `LORA_PSK_HEX` in `include/credentials.h` (no default in the code)
 
 ### Security Properties
 - ✅ **Confidentiality**: Payload encrypted with AES-128-CTR (industry-standard)
@@ -142,15 +142,17 @@ All LoRa packets are encrypted end-to-end using **AES-128-CTR** with hardware ac
 - ✅ **Replay Prevention**: Sequence counter in nonce prevents identical packet replay
 - ⚠️ **Authentication**: Not cryptographically signed (relies on PSK + CRC)
 
-### Changing the Pre-Shared Key
-Edit `lib/common/protocol.h`:
-```cpp
-static constexpr uint8_t kDefaultPSK[16] = {
-  0x57, 0x65, 0x62, 0x61, 0x73, 0x74, 0x6F, 0x4C,  // "WbastoL"
-  0x6F, 0x52, 0x61, 0x32, 0x30, 0x32, 0x36, 0x00   // "oRa2026"
-};
+### Setting the Pre-Shared Key
+Generate a key and put it into `include/credentials.h` (gitignored) on the build machine:
 ```
-Both sender and receiver **must use the same PSK** or communication will fail.
+openssl rand -hex 16
+```
+```cpp
+#define LORA_PSK_HEX "00112233445566778899aabbccddeeff"  // your own value, 32 hex characters
+```
+Sender and receiver **must use the same key** or no packet is accepted, so flash both after a
+change. The build stops when the value is missing or not exactly 32 hex characters. The former
+built-in key was public in this repository and must not be used.
 
 ## Build & flash
 
@@ -158,8 +160,9 @@ Open this folder in VS Code with PlatformIO installed.
 
 **`include/credentials.h` is mandatory for every firmware build (sender and receiver).** Copy
 `include/credentials.h copy.template` to `include/credentials.h` and fill it in (WiFi, MQTT, OTA and
-`#define BLE_PASSPHRASE "<at least 12 characters>"`). There are no defaults: without the file, or
-without `BLE_PASSPHRASE` of at least 12 characters, the build stops. `BLE_PASSKEY` is no longer
+`#define BLE_PASSPHRASE "<at least 12 characters>"` and `#define LORA_PSK_HEX "<32 hex characters>"`).
+There are no defaults: without the file, without `BLE_PASSPHRASE` of at least 12 characters or without
+a valid `LORA_PSK_HEX`, the build stops. `BLE_PASSKEY` is no longer
 used. The file is
 gitignored. In a git worktree symlink it from the main checkout:
 `ln -s <main checkout>/include/credentials.h include/credentials.h`.

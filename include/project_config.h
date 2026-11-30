@@ -9,6 +9,13 @@
 #endif
 #include "credentials.h"
 
+// LoRa key: mandatory, no default (the old built-in key was public in the repository).
+#include "psk_hex.h"
+#ifndef LORA_PSK_HEX
+#error "include/credentials.h: LORA_PSK_HEX is not defined. Add '#define LORA_PSK_HEX \"<32 hex characters>\"' (openssl rand -hex 16), same value on sender and receiver."
+#endif
+static_assert(wh::validPskHex(LORA_PSK_HEX, sizeof(LORA_PSK_HEX) - 1), "include/credentials.h: LORA_PSK_HEX needs exactly 32 hex characters (0-9, a-f).");
+
 #if defined(ENABLE_BLE) && ENABLE_BLE
 #ifndef BLE_PASSPHRASE
 #error "include/credentials.h: BLE_PASSPHRASE is not defined. Add '#define BLE_PASSPHRASE \"...\"' with at least 12 characters (BLE_PASSKEY is no longer used, see docs/ble-app-auth.md)."
