@@ -222,8 +222,32 @@ range, frames with a 2-byte header, and segments longer messages (start byte `80
 `lib/webasto_core/bap_reassembly.h` reassembles these frames (single, start and continuation
 frames, four channels per CAN ID, 500 ms timeout; native tests in `test/test_bap_reassembly/`,
 including the 39-byte RDK message of the BAP_RE documentation). It is **not wired into the
-firmware and was never run on our captures** (they are not on this machine); the next step is
-to feed it the 0x6DA frames of a capture and look at the decoded LSG 0x0A functions.
+firmware**. `tools/bap_decode.py CAPTURE.log` applies the same rules to a `candump -L` capture
+(summary per ID/LSG/function, or `--id 6DA --fct 0x13 --changes` for one stream).
+
+#### Decoding result (capture `fahrt_2026-11-29`, 2026-12-01)
+
+Almost all BAP traffic is **heartbeat status of constant values** (identity, version, state); it
+carries no vehicle data. Only three streams change:
+
+| Stream | Meaning | Evidence |
+|---|---|---|
+| 0x6DA LSG 0x0A (OPS) function 0x13, Status, 4 bytes | **PDC distance per rear sensor**, `ff` = no obstacle. Our T5 reports bytes 1 and 2 first, then 0 and 1 (outer sensors) | Idle at `ff ff ff ff`. In the second reverse run (reverse light on at 229.5 s, off at 255.4 s) it falls `ff 82 ff ff` (252.4 s) -> `ff 56 86 ff` -> `ff 1d 39 ff` -> `17 17 41 ff` (254.2 s), 17 distinct values. Looks like **centimetres** (0x82 = 130, 0x17 = 23) at about 0.5 m/s, **not verified** with a tape measure |
+| 0x6DA function 0x14 (Status, 2 bytes `xx 01`/`xx 00`) and 0x16 (1 byte) | PDC active: `01` from about 0.5 s before reverse is engaged, `00` a few seconds after it ends | `0x16` 01 at 74.8 s and 228.9 s, 00 at 101.6 s and 254.5 s; reverse light 75.4 s/229.5 s |
+| 0x67A (radio asks PDC, `BAP_Anzeige_02`) function 0x14, SetGet | radio switches the PDC display on (`01 ff`) and off (`00 ff`) | 0.0, 26.7, 154.4, 179.8 s |
+| 0x66C LSG 0x31 (audio) function 0x12, Status, 2 bytes | audio state of the radio: `04 01`/`05 01` -> `05 00` | 75.5 s, 93.5 s, 229.5 s, in step with the PDC (audio ducking) |
+
+Everything else (0x62C phone module, 0x63B phone book, 0x66F phone to cluster, 0x67D navigation,
+0x6C7 radio asks the amplifier/phone, 0x6D2 phone) is cyclic heartbeat with one distinct payload
+per function, so **no useful information for the heater receiver**. No heater, Climatronic or
+tyre-pressure BAP IDs exist in any capture. The old 0x497 candidate (`Parkhilfe_01`) changes in step
+with it (d2 `A0`/`A2`/`82` while reverse is engaged, d5 `80`/`C0` while the sensors report an
+obstacle, d1 `A0` when it ends), so 0x497 is the **coarse PDC state** and 0x6DA function 0x13 the
+**distance**.
+
+Next if the PDC is wanted (parking distance on the OLED or in the PWA): measure two or three
+distances with a tape measure to confirm the scale, then decode with `decodePdc()` in
+`can_frames.cpp` after wiring the reassembler into the receiver.
 
 So these IDs carry display data for the radio and the cluster. The T5.2 radio and cluster talk
 over BAP; **0x6DA (parking to the cluster) probably carries the PDC state in more detail than
