@@ -1,4 +1,4 @@
-~# Webasto LoRa Remote Control - Device Port Aliases
+# Webasto LoRa Remote Control - Device Port Aliases
 # Installation: 
 #   sudo cp 99-webasto-devices.rules /etc/udev/rules.d/
 #   sudo udevadm control --reload-rules && sudo udevadm trigger
