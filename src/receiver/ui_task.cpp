@@ -203,12 +203,12 @@ void uiTaskFn(void*) {
 
     if (c.snapshot.read(snap)) haveSnap = true;
 
-    // LED: solid while the heater runs, slow blink otherwise, short pulse on LoRa traffic.
+    // LED: solid while the heater runs, off otherwise, short pulse on LoRa traffic.
     const bool on = haveSnap && wh::oledHeaterOn(snap.heater.phase);
     if (!ledInit || on != lastOn) {
       ledInit = true;
       lastOn = on;
-      if (on) g_led.setOn(); else g_led.setBlink(1000);
+      if (on) g_led.setOn(); else g_led.setOff();
     }
     const uint32_t rx = c.loraRxCount.load(), tx = c.loraTxCount.load();
     if (rx != lastRx || tx != lastTx) {

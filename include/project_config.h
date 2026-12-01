@@ -64,7 +64,7 @@ static_assert(sizeof(BLE_PASSPHRASE) - 1 >= 12, "include/credentials.h: BLE_PASS
 #define OLED_RST 16
 #endif
 
-// Status LED (onboard blue LED on the TTGO LoRa32 SX1276 OLED)
+// Status LED (onboard red LED on the TTGO LoRa32 SX1276 OLED)
 #ifndef STATUS_LED_PIN
 #define STATUS_LED_PIN LED_BUILTIN
 #endif
@@ -221,8 +221,8 @@ static_assert(sizeof(BLE_PASSPHRASE) - 1 >= 12, "include/credentials.h: BLE_PASS
 // Battery monitoring (TTGO LoRa32-OLED V1.0)
 // -------------------------
 // TTGO LoRa32 V1.0 exposes the battery via a resistor divider to ADC GPIO35.
-// The divider is typically ~2:1, so the voltage at the pin is ~VBAT/2.
-// You can tweak VBAT_DIVIDER_RATIO and VBAT_CALIBRATION to calibrate readings.
+// The divider is typically ~2:1, so the voltage at the pin is ~VBAT/2. Read with the
+// eFuse-calibrated analogReadMilliVolts(); VBAT_CALIBRATION trims the divider tolerance.
 #ifndef VBAT_ADC_PIN
 #define VBAT_ADC_PIN 35
 #endif
