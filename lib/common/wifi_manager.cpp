@@ -467,6 +467,9 @@ void WiFiManager::onWiFiEvent(WiFiEvent_t event, WiFiEventInfo_t info) {
   switch (event) {
     case ARDUINO_EVENT_WIFI_STA_GOT_IP:
       Serial.printf("[WiFi] Event: Got IP: %s\n", WiFi.localIP().toString().c_str());
+      // Modem sleep that wakes for every listen_interval-th beacon (default 3, about 0.3 s) instead of
+      // every DTIM beacon (MIN_MODEM, about 0.1 s). MQTT commands arrive up to that much later.
+      esp_wifi_set_ps(WIFI_PS_MAX_MODEM);
       break;
 
     case ARDUINO_EVENT_WIFI_STA_DISCONNECTED:
