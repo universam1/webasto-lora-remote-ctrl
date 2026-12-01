@@ -63,6 +63,19 @@ returned no data": it closes the port, waits 0.5 s (backing off to 5 s while the
 reopens without a reset. `health` reports the error and reopen counts, and the log shows an
 `[mcp] ... reopened` note.
 
+Exception: a sender in deep sleep wakes up when its port is opened, even without a reset. GPIO0 is
+its wake pin, and the DTR/RTS lines glitch on open (measured 2026-12-01).
+
+### Board identity
+
+All CP2102 report USB serial `0001`, so the aliases follow the USB port, not the board. Both
+firmwares print `[id] role=receiver ble=Webasto-RX-89CA mac=30:ae:a4:37:89:c8 fw=...` at boot
+(`lib/common/boot_id.h`). For older firmware the server falls back to the banner and the
+`Bluetooth MAC` line. `reset_device` and `attach(reset=True)` print the board they saw. When it is
+not the board of the alias, for example after cables were swapped, they print
+`!! IDENTITY MISMATCH ...`, the log gets an `[mcp]` note, and `health` and `list_devices` carry the
+warning. Check that line before flashing by alias.
+
 ### Detach before flashing
 
 While attached, this server holds the port, so `pio run -t upload` and `pio device monitor` fail.

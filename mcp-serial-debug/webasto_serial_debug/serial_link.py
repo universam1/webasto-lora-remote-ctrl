@@ -321,6 +321,10 @@ class SerialLink:
         self.port_lost = False
         self.bytes_rx = 0
         self.resets_by_tool = 0
+        self.identity: dict[str, Any] | None = None  # last board identity seen in the boot log
+        self.identity_warning: str | None = None
+        self.identity_seq = 0
+        self._id_partial: dict[str, Any] = {}
 
     # -- lifecycle
     def open(self, reset: bool = False) -> None:
@@ -352,6 +356,14 @@ class SerialLink:
             self._seq += 1
             self.ring.append(Line(self._seq, time.monotonic(), time.time(), text))
             self._cond.notify_all()
+        if not text.startswith("[mcp]"):
+            ident = identity_from_line(text, self._id_partial)
+            if ident:
+                self.identity = ident
+                self.identity_seq = self.seq
+                self.identity_warning = identity_mismatch(self.label, ident)
+                if self.identity_warning:
+                    self.note("!! " + self.identity_warning)
 
     def note(self, text: str) -> None:
         """Insert a synthetic line (prefixed [mcp]) so the log shows what the tool did."""
@@ -498,6 +510,52 @@ WIFI_DOWN = re.compile(r"\[WiFi\] (Connection lost|Disconnected|Manual disconnec
 MQTT_UP = re.compile(r"\[MQTT\] Connected to broker")
 MQTT_DOWN = re.compile(r"\[MQTT\] (Connection failed|Disconnected|Connection lost)")
 
+# Board identity. All CP2102 report USB serial 0001, so the /dev aliases follow the USB port, not the
+# board; the boot log says which board it is. New firmware prints
+#   [id] role=receiver ble=Webasto-RX-89CA mac=30:ae:a4:37:89:c8 fw=...
+# (lib/common/boot_id.h); older firmware only the banner and "BTDM_INIT: Bluetooth MAC: <bt mac>".
+RE_ID = re.compile(r"\[id\] role=(receiver|sender) ble=(\S+) mac=([0-9a-fA-F:]{17})(?: fw=(\S+))?")
+RE_ROLE_BANNER = re.compile(r"WEBASTO LORA (RECEIVER|SENDER)")
+RE_BT_MAC = re.compile(r"Bluetooth MAC: ([0-9a-fA-F:]{17})")
+
+
+def identity_from_line(text: str, partial: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """Update `partial` (role/mac/ble from older boot lines) with one line; return a complete identity
+    ({role, ble, mac, fw, source}) once known, else None."""
+    m = RE_ID.search(text)
+    if m:
+        return {"role": m.group(1), "ble": m.group(2), "mac": m.group(3).lower(), "fw": m.group(4),
+                "source": "[id] line"}
+    if partial is None:
+        return None
+    m = RE_ROLE_BANNER.search(text)
+    if m:
+        partial.clear()
+        partial["role"] = m.group(1).lower()
+        return None
+    m = RE_BT_MAC.search(text)
+    if m and "role" in partial:
+        bt = [int(x, 16) for x in m.group(1).split(":")]
+        base = bt[:5] + [(bt[5] - 2) & 0xFF]  # ESP32: BT MAC = base MAC + 2
+        tag = "RX" if partial["role"] == "receiver" else "TX"
+        return {"role": partial["role"], "ble": f"Webasto-{tag}-{bt[4]:02X}{bt[5]:02X}",
+                "mac": ":".join(f"{x:02x}" for x in base), "fw": None, "source": "banner + Bluetooth MAC"}
+    return None
+
+
+def identity_mismatch(label: str, ident: dict[str, Any] | None) -> str | None:
+    """Warning text when the board on an alias port is not the board of that alias."""
+    a = ALIASES.get(label)
+    if a is None or ident is None or a.name not in ("receiver", "sender"):
+        return None
+    wrong_role = ident["role"] != a.name
+    wrong_mac = bool(a.mac) and ident["mac"] != a.mac.lower()
+    if not (wrong_role or wrong_mac):
+        return None
+    return (f"IDENTITY MISMATCH: port alias '{a.name}' ({a.paths[0]}) carries role={ident['role']} "
+            f"ble={ident['ble']} mac={ident['mac']}, expected {a.name} {a.ble_name} {a.mac}. "
+            "Boards or cables were swapped: commands, resets and flashing by alias hit the wrong board.")
+
 
 def _link_state(lines: list[Line], up: re.Pattern, down: re.Pattern, now: float) -> dict[str, Any]:
     last = None
@@ -631,6 +689,11 @@ class SerialManager:
                 "held_by_this_server": real in held if real else False,
                 "description": a.description,
             }
+            link = self.links.get(real) if real else None
+            if link is not None and link.identity:
+                entry["seen_identity"] = link.identity
+                if link.identity_warning:
+                    entry["warning"] = link.identity_warning
             if a.mac:
                 entry["mac"] = a.mac
                 entry["ble_name"] = a.ble_name

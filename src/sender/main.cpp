@@ -2,6 +2,7 @@
 
 #include "project_config.h"
 #include "battery_monitor.h"
+#include "boot_id.h"
 #include "lora_link.h"
 #include "oled_home.h"
 #include "oled_ui.h"
@@ -893,6 +894,7 @@ void setup()
   Serial.println("\n\n==================================");
   Serial.println("  WEBASTO LORA SENDER");
   Serial.println("  Device ID: SENDER");
+  printBootId(ble::RoleSender);
   Serial.println("==================================");
 
   statusLed.begin();
