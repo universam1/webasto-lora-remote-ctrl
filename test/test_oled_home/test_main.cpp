@@ -126,6 +126,23 @@ static void test_pages_cycle() {
   TEST_ASSERT_EQUAL(3, homePageIndex(HomePage::Fuel, in));
 }
 
+static void test_battery_page() {
+  HomeInput in = base();
+  TEST_ASSERT_FALSE(homePageAvailable(HomePage::Battery, in));
+  in.battValid = true;
+  in.batt_mV = 3925;
+  TEST_ASSERT_EQUAL(4, homePageCount(in));  // Home, Battery, Fuel, Link
+  TEST_ASSERT_EQUAL((int)HomePage::Battery, (int)nextHomePage(HomePage::Home, in));
+  PageText t = formatHomePage(HomePage::Battery, in);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("AKKU", "BATTERY"), t.title);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("3,93", "3.93"), t.value);
+  TEST_ASSERT_EQUAL_STRING("V", t.unit);
+  HomeInput none;
+  none.battValid = true;
+  none.batt_mV = 4100;
+  TEST_ASSERT_EQUAL(3, homePageCount(none));  // Home, Battery, Link
+}
+
 static void test_pages_skip_without_data() {
   HomeInput in = base();
   TEST_ASSERT_EQUAL(3, homePageCount(in));  // Home, Fuel, Link
@@ -217,6 +234,7 @@ int main() {
   RUN_TEST(test_sentence_priority);
   RUN_TEST(test_icons);
   RUN_TEST(test_pages_cycle);
+  RUN_TEST(test_battery_page);
   RUN_TEST(test_pages_skip_without_data);
   RUN_TEST(test_nav_timeout_and_fallback);
   RUN_TEST(test_nav_millis_wrap);
