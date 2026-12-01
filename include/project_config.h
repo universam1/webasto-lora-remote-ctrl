@@ -220,8 +220,9 @@ static_assert(sizeof(BLE_PASSPHRASE) - 1 >= 12, "include/credentials.h: BLE_PASS
 // -------------------------
 // Battery monitoring (TTGO LoRa32-OLED V1.0)
 // -------------------------
-// TTGO LoRa32 V1.0 exposes the battery via a resistor divider to ADC GPIO35.
-// The divider is typically ~2:1, so the voltage at the pin is ~VBAT/2. Read with the
+// The board has no battery divider on GPIO35 (that pin is free): build an external one from
+// the LiPo to GND, e.g. 2 x 220k, plus 100 nF from the pin to GND (source impedance, WiFi
+// noise). ADC1 only (GPIO32..39): ADC2 is blocked while WiFi is on. Read with the
 // eFuse-calibrated analogReadMilliVolts(); VBAT_CALIBRATION trims the divider tolerance.
 #ifndef VBAT_ADC_PIN
 #define VBAT_ADC_PIN 35
@@ -386,8 +387,9 @@ static_assert(sizeof(BLE_PASSPHRASE) - 1 >= 12, "include/credentials.h: BLE_PASS
 // Heater transport: CAN (TWAI) is the default. Define HEATER_TRANSPORT_WBUS=1 for W-BUS.
 // (not defined here on purpose)
 
+// Receiver CAN block on the left header: TX 32, Rs 33, RX 25 (adjacent), VBAT 35 just above.
 #ifndef CAN_TX_PIN
-#define CAN_TX_PIN 17
+#define CAN_TX_PIN 32
 #endif
 #ifndef CAN_RX_PIN
 #define CAN_RX_PIN 25
@@ -408,7 +410,7 @@ static_assert(sizeof(BLE_PASSPHRASE) - 1 >= 12, "include/credentials.h: BLE_PASS
 #define CAN_WAKE_INTERVAL_MS 60000
 #endif
 #ifndef DS18B20_PIN
-#define DS18B20_PIN 32
+#define DS18B20_PIN 13  // needs an output pin (GPIO34..39 are input only)
 #endif
 #ifndef CLIMATE_MIN_PAUSE_MS
 #define CLIMATE_MIN_PAUSE_MS 120000
