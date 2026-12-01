@@ -20,6 +20,7 @@
 #include <Arduino.h>
 #include <esp_log.h>
 
+#include "boot_id.h"
 #include "heater_iface.h"
 #include "history_store.h"
 #include "project_config.h"
@@ -50,6 +51,7 @@ void setup() {
   esp_log_level_set("gpio", ESP_LOG_WARN);
   Serial.println("\n==================================");
   Serial.println("  WEBASTO LORA RECEIVER (Phase D)");
+  printBootId(ble::RoleReceiver);
   Serial.printf("  heater transport: %s\n", heater::instance().transport());
   Serial.println("==================================");
   rt::logHeap("boot (heater/CAN started)");

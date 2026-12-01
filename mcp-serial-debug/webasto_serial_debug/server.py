@@ -72,6 +72,22 @@ async def list_devices() -> str:
     return await _run(serial_mgr.list_devices)
 
 
+def _id_note(link, since_seq: int = 0) -> str:
+    """One line on which board the boot log says this is (seen after `since_seq`), or the mismatch."""
+    if link.identity is None or link.identity_seq <= since_seq:
+        return ""
+    if link.identity_warning:
+        return f"!! {link.identity_warning}\n"
+    i = link.identity
+    return f"board: role={i['role']} ble={i['ble']} mac={i['mac']}{' fw=' + i['fw'] if i.get('fw') else ''} ({i['source']})\n"
+
+
+def _wait_identity(link, since_seq: int, timeout_s: float) -> None:
+    deadline = time.monotonic() + timeout_s
+    while link.identity_seq <= since_seq and time.monotonic() < deadline:
+        time.sleep(0.1)
+
+
 @mcp.tool()
 async def attach(device: str, reset: bool = False) -> str:
     """Open a board's serial port (115200) and start buffering its log (last 5000 lines, host timestamps).
@@ -83,12 +99,18 @@ async def attach(device: str, reset: bool = False) -> str:
     meanwhile."""
 
     def work():
+        start = 0
+        existing = serial_mgr._find(device)
+        if existing is not None:
+            start = existing.seq
         link, new = serial_mgr.attach(device, reset)
         time.sleep(0.5 if not reset else 1.5)
+        if reset:
+            _wait_identity(link, start, 4.0)
         lines = link.snapshot()
         head = (f"{link.label}: {'attached' if new else 'already attached'} {link.path}"
                 f"{' (reset)' if reset else ' (no reset)'}; {len(lines)} lines buffered\n")
-        return head + _held_note(link) + fmt_lines(lines[-20:])
+        return head + _id_note(link) + _held_note(link) + fmt_lines(lines[-20:])
 
     return await _run(work)
 
@@ -172,7 +194,8 @@ async def reset_device(device: str, wait_for: str | None = None, timeout_s: floa
             hit = link.wait_for(re.compile(wait_for), start, timeout_s)
             got = [ln for ln in link.lines_after(start) if hit is None or ln.seq <= hit.seq]
             status = f"matched: {hit.text}" if hit else f"TIMEOUT after {timeout_s:.0f} s waiting for /{wait_for}/"
-            return f"{link.label} reset; {status}\n" + fmt_lines(got[-120:])
+            _wait_identity(link, start, 3.0)
+            return f"{link.label} reset; {status}\n" + _id_note(link, start) + fmt_lines(got[-120:])
         deadline = time.monotonic() + timeout_s
         got = []
         while time.monotonic() < deadline:
@@ -182,7 +205,9 @@ async def reset_device(device: str, wait_for: str | None = None, timeout_s: floa
             time.sleep(0.2)
         if not got:
             return f"{link.label} reset; no output within {timeout_s:.0f} s (powered? right port?)"
-        return f"{link.label} reset; first {min(40, len(got))} boot lines:\n" + fmt_lines(got[:40])
+        _wait_identity(link, start, max(0.0, min(4.0, deadline - time.monotonic())))
+        note = _id_note(link, start) or "board: no identity line seen in the boot log (old firmware?)\n"
+        return f"{link.label} reset; first {min(40, len(got))} boot lines:\n" + note + fmt_lines(got[:40])
 
     return await _run(work)
 
@@ -203,6 +228,7 @@ async def health(device: str, window_s: float = 60) -> str:
             "serial": {"bytes_rx": link.bytes_rx, "read_errors": link.read_errors, "reopens": link.reopens,
                        "port_lost": link.port_lost, "last_error": link.last_error or None,
                        "resets_by_tool": link.resets_by_tool},
+            "identity": link.identity, "identity_warning": link.identity_warning,
             **rep,
         }
         return _j(rep)
