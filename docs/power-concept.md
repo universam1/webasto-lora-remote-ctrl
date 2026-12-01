@@ -354,8 +354,18 @@ exchange with the fast path already takes about 1 s.
   WiFi task 305 ms, BLE task 237 ms, powerTask 141 ms (mostly the statistics print itself), netTask 34 ms,
   everything else under 10 ms. The rest is interrupts: WiFi beacons (DTIM 1, AP beacon interval
   102.4 ms, so a wake every 100 ms) and the UART output of the statistics.
-- Next lever: WiFi `WIFI_PS_MAX_MODEM` with a listen interval of 3 to 10 beacons (wake every 0.3 to
-  1 s instead of every 0.1 s). MQTT commands then arrive up to that delay later.
+- WiFi `WIFI_PS_MAX_MODEM` (set on GOT_IP in `wifi_manager.cpp`; the default `MIN_MODEM` wakes for every
+  DTIM beacon, about every 0.1 s): 82 % of the time in light sleep (was 76 %), WiFi lock held 4 %
+  (was 17 %), mean CPU clock 14 MHz over 10 s (was 37 to 44 MHz). An MQTT command still woke the
+  receiver within about a second.
+- The statistics are behind `RX_POWER_STATS` (bench flag in `platformio.ini`): the print itself costs
+  wake time, so leave it off when measuring current. `RX_POWER_STATS` and the three bench timers
+  must come out of `platformio.ini` for normal use.
+- **ULP:** not worth it for `powerTask`. In Sleep it costs about 14 ms per second including the
+  statistics print. The ULP (ESP32, an FSM/RISC-V-less coprocessor, 8 KB RTC memory, no WiFi or SPI
+  access) could only watch GPIO or ADC levels; the real wake sources (LoRa DIO0, button, CAN RX, the
+  WiFi/MQTT link) are already level or interrupt wakes of the light sleep. A ULP only pays off in deep
+  sleep, which the receiver cannot use (WiFi/MQTT must stay associated, decision 2026-11-30).
 - Wake sources tested: LoRa packet (DIO0), MQTT command (over the associated WiFi), timer (passive
   window, `RX_PASSIVE_INTERVAL_MS` shortened for the bench), CAN RX (a passive window starts at the first
   dominant bit; seen right after boot, source not confirmed). The wake reason is logged with every

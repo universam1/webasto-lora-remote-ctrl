@@ -72,6 +72,7 @@ void configureWake() {
   esp_sleep_enable_gpio_wakeup();
 }
 
+#ifdef RX_POWER_STATS
 // Proof of sleep: the CPU cycle counter stops in light sleep, esp_timer does not. Mean CPU MHz over
 // the window = cycles / microseconds: 240 (or 26 at the PM minimum) means awake, far below the
 // minimum means asleep most of the time. Also lists the PM locks that keep the CPU from sleeping.
@@ -99,6 +100,7 @@ void reportSleepStats(bool sleep) {
   t0 = t;
   c0 = c;
 }
+#endif  // RX_POWER_STATS
 
 void powerTaskFn(void*) {
   Ctx& c = ctx();
@@ -187,7 +189,9 @@ void powerTaskFn(void*) {
                     in.wakeMqtt, in.bleConnected, in.wakeCanRx, (int)((int32_t)(now - nextTimerSeen) >= 0));
       lastState = out.state;
     }
+#ifdef RX_POWER_STATS
     reportSleepStats(sleep);
+#endif
     timer.waitNext();
   }
 }
