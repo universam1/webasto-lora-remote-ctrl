@@ -59,6 +59,7 @@ struct Ctx {
   // Activity for powerTask: commands popped by ctrlTask (any source), menu open (uiTask).
   std::atomic<uint32_t> cmdCount{0};
   std::atomic<bool> menuOpen{false};
+  std::atomic<uint32_t> buttonCount{0};  // GPIO0 presses latched by the interrupt in powerTask
   // loraTask -> ctrlTask/uiTask: last received packet and radio state.
   std::atomic<int32_t> loraRssi{-157};
   std::atomic<float> loraSnr{-20.0f};

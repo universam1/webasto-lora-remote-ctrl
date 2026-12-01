@@ -24,6 +24,7 @@ class LoRaLink {
   // Call from the main loop / LoRa task. Re-arms LoRa.receive() after TxDone (or after a TX timeout).
   // send() and recv() call it too, so a missing call delays only the re-arm, never blocks.
   void service();
+  void sleep();  // SX1276 sleep mode (about 0.2 uA), before deep sleep of the host
   bool recv(proto::Packet& pkt, int& rssi, float& snr);
 
   // Sets the TX power (2..20 dBm at the PA_BOOST pin; 20 dBm = PaDac 0x87 mode) at run time and puts the
