@@ -1,6 +1,7 @@
 #include <Arduino.h>
 
 #include "project_config.h"
+#include "battery_monitor.h"
 #include "lora_link.h"
 #include "oled_home.h"
 #include "oled_ui.h"
@@ -100,8 +101,7 @@ void senderNoteUserActivity()
 }
 
 // Battery monitoring state
-static float gBattV = 0.0f;
-static uint32_t gLastBattUpdateMs = 0;
+static BatteryMonitor gBatt;
 
 // Job result hook (set by the BLE glue below, null without BLE).
 void (*gJobDone)(uint8_t bleCmdId, uint8_t stage, uint8_t result) = nullptr;
@@ -539,8 +539,8 @@ static void renderOled(uint32_t now)
   in.haveData = gStatusRxMs != 0;
   in.loraOk = true;
   in.stale = in.haveData && ageMs > kSenderInactiveHintMs;
-  in.battValid = gBattV > 0.1f;
-  in.batt_mV = (uint16_t)(gBattV * 1000.0f);
+  in.battValid = gBatt.valid();
+  in.batt_mV = gBatt.mV();
   in.rssiValid = in.haveData;
   in.rssi_dBm = gStatus.rssi;
   if (in.haveData)
@@ -926,9 +926,7 @@ void setup()
   menu.setVisibleMask(kMenuCommonMask | kMenuRangeMask | kMenuTxPowerMask);
   Serial.println("[SETUP] Menu button initialized on GPIO0");
 
-  // Initialize battery ADC (GPIO35 on TTGO LoRa32 v1.0)
-  adcAttachPin(VBAT_ADC_PIN);
-  analogSetPinAttenuation(VBAT_ADC_PIN, ADC_11db);
+  gBatt.begin();
 
   // Enable LoRa interrupt LAST to avoid any interference from other setup
   if (ok) {
@@ -1024,17 +1022,6 @@ static void serviceKeepalive(uint32_t now)
   }
 }
 
-static void updateBattery(uint32_t now)
-{
-  if (now - gLastBattUpdateMs <= VBAT_UPDATE_INTERVAL_MS)
-    return;
-  gLastBattUpdateMs = now;
-  int raw = analogRead(VBAT_ADC_PIN);
-  float vpin = (float)raw / 4095.0f * 3.3f;  // approx. ADC scale to volts
-  float vbat = vpin * VBAT_DIVIDER_RATIO * VBAT_CALIBRATION;
-  gBattV = (gBattV <= 0.01f) ? vbat : (gBattV * 0.8f) + (vbat * 0.2f);
-}
-
 // One pass of the sender main loop. Never blocks (no delay, no waiting loops).
 static void senderLoopOnce()
 {
@@ -1084,7 +1071,7 @@ static void senderLoopOnce()
   publishBleSnapshot(now);
 #endif
   serviceDeepSleep(now);
-  updateBattery(now);
+  gBatt.update(now);
 
   // OLED refresh: faster in the menu (progress bar), slower otherwise. I2C, short.
   static uint32_t lastUiMs = 0;

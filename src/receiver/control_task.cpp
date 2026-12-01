@@ -4,6 +4,7 @@
 #include <Arduino.h>
 #include <Preferences.h>
 
+#include "battery_monitor.h"
 #include "command_router.h"
 #include "climate_controller.h"
 #include "ds18b20_sensor.h"
@@ -66,6 +67,7 @@ class Sink : public EventSink {
 Sink g_sink;
 wh::ClimateController g_climate;
 Ds18b20 g_ds;
+BatteryMonitor g_batt;
 Preferences g_prefs;
 
 void loadClimate(uint32_t now) {
@@ -119,6 +121,7 @@ void controlTaskFn(void*) {
   rt::LoopTimer timer(kPeriodMs);
 
   g_ds.begin();
+  g_batt.begin();
   uint32_t now = millis();
   loadClimate(now);
   uint32_t lastSave = now;
@@ -128,6 +131,7 @@ void controlTaskFn(void*) {
     now = millis();
     const wh::HeaterSnapshot hs = h.snapshot();
     g_ds.step(now);
+    g_batt.update(now);
 
     // 1. Commands from all sources, then the retry of a parked request.
     rt::Command cmd;
@@ -182,6 +186,8 @@ void controlTaskFn(void*) {
     s.heater = hs;
     s.interiorValid = g_ds.valid();
     s.interior_dC = g_ds.valid() ? g_ds.temp_dC() : wh::kUnknownDC;
+    s.battValid = g_batt.valid();
+    s.batt_mV = g_batt.mV();
     s.climateStatus = out.status;
     s.climateActive = enabled;
     s.climateTargetC = g_climate.settings().targetC;

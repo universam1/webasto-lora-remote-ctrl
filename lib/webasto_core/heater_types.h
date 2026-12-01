@@ -94,6 +94,8 @@ struct SystemSnapshot {
   HeaterSnapshot heater;
   bool interiorValid = false;
   int16_t interior_dC = kUnknownDC;  // DS18B20, 0.1 degC
+  bool battValid = false;            // own board LiPo (ADC), not the vehicle battery
+  uint16_t batt_mV = 0;
   ClimateStatus climateStatus = ClimateStatus::Off;
   bool climateActive = false;
   uint8_t climateTargetC = 20;       // 10..24

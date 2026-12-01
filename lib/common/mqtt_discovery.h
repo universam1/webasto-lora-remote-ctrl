@@ -61,6 +61,7 @@ static const SensorDef kSensors[] = {
   {"interior",      "Interior temperature", MQTT_T_STATE, "temperature", "\xC2\xB0""C", "measurement", MQTT_VT("interior"), nullptr, nullptr, nullptr, false, false},
   {"outside",       "Outside temperature",  MQTT_T_STATE, "temperature", "\xC2\xB0""C", "measurement", MQTT_VT("outside"),  nullptr, nullptr, nullptr, false, false},
   {"voltage",       "Board voltage",  MQTT_T_STATE, "voltage",     "V",     "measurement",    MQTT_VT("voltage"),   nullptr,      nullptr, nullptr, false, false},
+  {"battery",       "Receiver battery", MQTT_T_STATE, "voltage",   "V",     "measurement",    MQTT_VT("battery"),   "diagnostic", "mdi:battery", nullptr, false, false},
   {"odometer",      "Odometer",       MQTT_T_STATE, "distance",    "km",    "total_increasing", MQTT_VT("odometer"), nullptr,     nullptr, nullptr, false, false},
   {"engine_coolant", "Engine coolant temperature", MQTT_T_STATE, "temperature", "\xC2\xB0""C", "measurement", MQTT_VT("engine_coolant"), nullptr, nullptr, nullptr, false, false},
   {"engine_rpm",    "Engine speed",   MQTT_T_STATE, nullptr,       "rpm",   "measurement",    MQTT_VT("rpm"),       nullptr,      "mdi:engine", nullptr, false, false},

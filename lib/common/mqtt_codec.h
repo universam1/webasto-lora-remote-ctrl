@@ -170,6 +170,10 @@ inline size_t buildStateJson(const wh::SystemSnapshot& s, char* buf, size_t n) {
     fmtMilli2(t, sizeof t, h.voltage_mV.v);
     j.raw("voltage", t);
   }
+  if (s.battValid) {
+    fmtMilli2(t, sizeof t, s.batt_mV);
+    j.raw("battery", t);
+  }
   if (h.odometer_km.seen) j.num("odometer", h.odometer_km.v);
   j.str("error", errorName(h.errorCode));
   j.boolean("bus_awake", h.busAwake);

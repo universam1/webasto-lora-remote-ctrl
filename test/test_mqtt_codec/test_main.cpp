@@ -56,6 +56,17 @@ void test_state_json_unknowns_omitted() {
   TEST_ASSERT_NOT_NULL(strstr(b, "\"bus_awake\":false"));
 }
 
+void test_state_json_battery() {
+  wh::SystemSnapshot s = full();
+  char b[500];
+  buildStateJson(s, b, sizeof b);
+  TEST_ASSERT_NULL(strstr(b, "battery"));  // no own battery measured
+  s.battValid = true;
+  s.batt_mV = 3925;
+  buildStateJson(s, b, sizeof b);
+  TEST_ASSERT_NOT_NULL(strstr(b, "\"battery\":3.93"));
+}
+
 void test_state_json_stale_and_negative() {
   wh::SystemSnapshot s = full();
   s.nowMs = 99000 + kFreshMs + 1;
@@ -258,6 +269,7 @@ int main() {
   RUN_TEST(test_state_json_full);
   RUN_TEST(test_state_json_unknowns_omitted);
   RUN_TEST(test_state_json_stale_and_negative);
+  RUN_TEST(test_state_json_battery);
   RUN_TEST(test_state_json_vehicle);
   RUN_TEST(test_state_json_body_gear_aux);
   RUN_TEST(test_gear_name);
