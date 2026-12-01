@@ -1,8 +1,8 @@
 # Power saving concept for the receiver (draft, not implemented)
 
-Status 2026-11-30: analysis only. Nothing was measured; all current figures are estimates from
-datasheets. The open questions were answered on 2026-11-30, see "Decisions and findings
-2026-11-30" below. Measurement is still the first step.
+Status 2026-12-01: first current measurement on the bench, see "Current measurement 2026-12-01"
+at the end (Sleep 41 mA, Active 140-150 mA at the 5 V USB input). The figures in the older
+sections below are datasheet estimates from 2026-11-30.
 
 ## Where we stand
 
@@ -372,3 +372,101 @@ exchange with the fast path already takes about 1 s.
   state change (`lora= button= cmd= ble= canRx= timer=`).
 - Build-time BLE key: `tools/ble_key.py` derives K from `BLE_PASSPHRASE` (same salt and iterations as
   `ble_session.h`), the device skips PBKDF2. Sender boot to BLE advertising: 2 s (was 12 s).
+
+
+## Current measurement 2026-12-01 (bench, 5 V USB)
+
+**Setup.** Receiver powered from the PC USB port (CP2102 enumerated, serial open), 1.5 Ohm shunt
+in the 5 V line. Hantek 6022BE, CH1 before and CH2 after the shunt, both against the common ground
+(the receiver shares the PC ground, so the probe ground cannot sit on the shunt). Probes x10, 1 V
+range (+-10 V at the tip), 100 kS/s, gapless captures up to 160 s from the h6022 app
+(`tools/current_profile.py grab/stats`; I = (CH1 - CH2 - 75 mV) / 1.5 Ohm, the 75 mV come from a
+calibration with both tips on the same node). x1 does not work: 5.2 V clips the +-5 V range.
+On the bench the CAN transceiver (WCMCU-230) and the DS18B20 are **not connected**; their share is
+still to be measured.
+
+**Accuracy.** One ADC code is 79 mV at the tip, 53 mA through the shunt. The noise (about 0.3
+codes) dithers, so means over seconds are usable, but CH1 sits 90-97 % of the time on one code at
+low current and the offset itself is about one code. Absolute values below 60 mA: about +-15 mA. Differences inside one capture (same
+supply level): about +-3 mA. Recordings: `~/h6022-recordings/2026-12-01-receiver/*.npz`
+(ch1, ch2, fs), plots in `docs/img/power/`.
+
+Firmware: first the as-found build (version not read, with `RX_POWER_STATS`), then HEAD aeec07a
+plus the `gpio` log level fix without `RX_POWER_STATS`; bench timers (`RX_ACTIVE_IDLE_MS` 60 s,
+`RX_PASSIVE_INTERVAL_MS` 120 s).
+
+| State | Current (5 V) | Power | Notes |
+| --- | --- | --- | --- |
+| Active | 138-150 mA | 0.70-0.75 W | OLED on, BLE advertising, WiFi, LoRa RX; CPU stays at 240 MHz, no light sleep at all (`[power] awake: mean CPU 240.0 MHz`) |
+| Sleep | 41-42 mA | 0.21 W | 1 ms floor 32-38 mA; 3.4 % of the time above 100 mA |
+| Sleep, ESP32 held in reset (EN low via RTS) | 36-40 mA | | four runs; in the run that started from Sleep 37.8 mA against 40.9 mA Sleep in the same capture. The ESP32 incl. WiFi is a small part of Sleep, about 0-8 mA (SX1276 and OLED reset pins float while EN is low, so their state is not certain) |
+| Passive window | 87 mA for 6-7 s | | CAN driver on, CPU awake; about 0.3 C per window, negligible at 2 per day |
+| Boot | about 2 s to Active | | bootloader 80-90 mA for 1.5 s, WiFi/PEAP peaks up to 390 mA (1 ms mean) |
+| LoRa status reply, TX auto (low power, rssi -35) | +7 mA for 1.65 s | | SF12, 27 bytes; about 12 mC |
+| LoRa status reply, TX 2 dBm (`txpower min`) | below +5 mA | | not resolvable against the Active noise |
+| LoRa status reply, TX 20 dBm (`txpower power`) | +84 mA for 1.65 s | | 225 mA total in Active, about 140 mC per reply (`docs/img/power/tx20.png`) |
+| LoRa status reply, TX 10 dBm | +14 mA for 1.65 s | | about 23 mC; 3 s from sender query to reply = 1.16 s + 1.65 s airtime + 80 ms turnaround |
+
+As-found build with `RX_POWER_STATS` and the per-second `gpio: GPIO[35]` INFO line (each
+`analogReadMilliVolts`) against the clean build: 44.6 vs 43.8 mA with one passive window in 160 s,
+within the error (two builds, not one flag).
+
+**Sleep in detail** (`docs/img/power/sleep_clean_160s.png`):
+
+- WiFi `WIFI_PS_MAX_MODEM` wakes every 307 ms (3 x 102.4 ms beacon interval) for about 6 ms at
+  about 150 mA: 0.9 mC each, about 2-3 mA on average. That is most of the ESP32 share.
+- **CP2102 measured:** with `power/control = auto` and the port closed the CP2102 suspends
+  (`runtime_status suspended`): Sleep drops from 37 to **19-20 mA** in the same capture (resume by
+  opening the port). So about 18 mA are the CP2102 (datasheet 20 mA typ). In the car (no USB host)
+  Sleep is therefore about 19-20 mA.
+- **OLED** (temporary test build cycling the SSD1306 in Sleep, CP2102 suspended, same capture):
+  off as today (`0xAE`, charge pump on) 19-20 mA, off with charge pump off (`0x8D 0x10`) 18.6 mA,
+  on with the last frame 55.6 mA, on all white 58.5 mA. The standby works; the charge pump costs at
+  most about 1-2 mA (at the resolution limit). Since 2026-12-01 `OledUi::setPowerSave` also switches the charge pump off
+  (and on before 0xAF); checked: Active after a LoRa wake is back at 142 mA, so the display lights. A lit OLED costs **about 35 mA**, a quarter of Active.
+- The other about 38 mA (CP2102 active) are drawn with the ESP32 off. Not separated by measurement; datasheet
+  candidates: CP2102 enumerated 20 mA typ, 26 mA max, suspended 80 uA (CP2102/9 datasheet rev 1.8,
+  table 3), SX1276 continuous RX about 11 mA, the 3.3 V regulator. In the car the CP2102 sees no
+  USB host and should be suspended, so Sleep there is expected around 20 mA (estimate, to verify).
+- After every Active -> Sleep the receiver enters a passive window at once with `canRx=1`: on the
+  bench no transceiver is connected, so the CAN RX pin (GPIO25) floats and the level wake fires.
+  30 min hold-off afterwards; 7 s at 87 mA after each Active phase. Not expected in the car.
+- Unexplained: about 9 mA less for 1.8 s right before a LoRa packet arrived
+  (`docs/img/power/wake_tx10_zoom.png`, t = 7.9-9.8 s), and once a 1.5 s dip to about 10 mA in a
+  quiet Sleep. Possibly the SX1276 state around TX/RX; not resolved.
+
+**Wake by LoRa** (sender boot query, `docs/img/power/wake_tx10_zoom.png`): RxDone wakes the CPU,
+about 0.4 s at 67-74 mA, then Active at about 157 mA settling to 143 mA. The status reply (10 dBm)
+is on air from RxDone for 1.65 s, so both steps include about +14 mA TX. From packet to Active
+about 0.5 s.
+
+**Other findings**
+
+- The serial console does not work in Sleep: when the PM lowers the APB clock the UART baud rate
+  is wrong, output is garbled and input (`txpower ...`) is lost. Commands only in Active.
+- Opening the receiver port without the debug server (pyserial, `stty`) resets the board (DTR/RTS).
+- The sender goes to deep sleep about 35 s after boot and then ignores serial commands; its boot
+  sends a query, so a sender reset is the simplest LoRa stimulus.
+
+**Per day** (Sleep 41 mA plus one Active phase of 10 min per use, at 12.6 V with a buck converter
+of 85 %): Sleep 208 mW -> about 19 mA at 12 V, 0.47 Ah per day; each use adds about 17 mAh at 5 V
+(about 8 mAh at 12 V). With the CP2102 suspended (car) Sleep is 19-20 mA, roughly 0.23 Ah per
+day at 12 V. Estimates from bench
+values; the 12 V side was not measured.
+
+**Levers, by size**
+
+1. Active (140 mA) is 7 x Sleep in the car and the CPU never sleeps there; about 35 mA of it is the
+   lit OLED. A display timeout inside Active (for example 30-60 s after the last input) would cut
+   Active to about 105 mA. 10 min Active after every use
+   costs as much as about 34 min of Sleep (bench) or about 70 min (car, 20 mA). Shorter `activeIdleMs` or light sleep in Active (BLE without 32 kHz
+   crystal prevents it) would pay off most for frequent use.
+2. The board, not the ESP32, dominates Sleep: SX1276 continuous RX (about 11 mA) is the largest
+   car-relevant part; duty-cycled RX (CAD, long preamble) is the remaining big step.
+3. (Bench only) the floating CAN RX pin wakes a passive window after each Active phase.
+4. The ESP32 share in Sleep is small (about 0-8 mA); further WiFi tuning probably brings little.
+5. Still to measure: the CAN transceiver (Rs standby vs. normal) and the DS18B20 once connected.
+
+**Next measurements:** a floating supply without USB to the PC (probe ground on the shunt, x1,
+0.5 V range: a few mA per code) to resolve Sleep properly and the CP2102 share; the 12 V input in the car;
+CAN transceiver and DS18B20 once connected.
