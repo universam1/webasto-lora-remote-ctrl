@@ -23,7 +23,7 @@ namespace rx {
 namespace {
 
 constexpr uint32_t kPeriodMs = 200;
-constexpr uint32_t kSleepFloorMs = 100;
+constexpr uint32_t kSleepFloorMs = 500;
 constexpr uint32_t kStack = 3072;
 
 const char* stateName(wh::PowerState s) {
@@ -90,7 +90,12 @@ void reportSleepStats(bool sleep) {
   Serial.printf("[power] %s: mean CPU %.1f MHz over %.1f s (awake share of 26 MHz: %.0f %%)\n",
                 sleep ? "sleep" : "awake", (double)dc / (double)(t - t0), (double)(t - t0) / 1e6,
                 100.0 * (double)dc / (26.0 * (double)(t - t0)));
-  if (sleep) esp_pm_dump_locks(stdout);
+  if (sleep) {
+    esp_pm_dump_locks(stdout);
+    static char buf[1024];
+    vTaskGetRunTimeStats(buf);  // cumulative since boot: compare two dumps
+    Serial.printf("[power] task time (us, %% of total):\n%s\n", buf);
+  }
   t0 = t;
   c0 = c;
 }

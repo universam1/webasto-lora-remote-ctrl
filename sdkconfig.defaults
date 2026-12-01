@@ -33,3 +33,7 @@ CONFIG_ESP32_XTAL_FREQ_AUTO=y
 # (PBKDF2, 20000 rounds) in setup() on loopTask, which keeps core 1 busy for more than 5 s.
 CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1=n
 CONFIG_PM_PROFILING=y
+# Per-task CPU time (vTaskGetRunTimeStats), printed by power_task in Sleep to find what keeps the CPU awake.
+CONFIG_FREERTOS_USE_TRACE_FACILITY=y
+CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y
+CONFIG_FREERTOS_VTASKLIST_INCLUDE_COREID=y
