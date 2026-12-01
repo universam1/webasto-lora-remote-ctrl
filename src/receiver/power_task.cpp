@@ -42,6 +42,20 @@ bool heaterBusy(const wh::SystemSnapshot& s, heater::IHeater& h) {
          p == wh::HeaterPhase::Ventilating;
 }
 
+// GPIO0 press latch. The UI task polls the button only every 100 ms in Sleep and misses a short
+// press. gpio_wakeup_enable() turns the pin interrupt into a low-level one, so the ISR switches
+// itself off (else it fires continuously while the button is held) and powerTask re-arms it once
+// the button is released.
+void IRAM_ATTR onButton() {
+  ctx().buttonCount.fetch_add(1);
+  gpio_intr_disable((gpio_num_t)MENU_BUTTON_PIN);
+}
+
+void armButton() {
+  gpio_wakeup_enable((gpio_num_t)MENU_BUTTON_PIN, GPIO_INTR_LOW_LEVEL);
+  gpio_intr_enable((gpio_num_t)MENU_BUTTON_PIN);
+}
+
 void configureWake() {
   esp_pm_config_esp32_t pm = {};
   pm.max_freq_mhz = 240;
@@ -53,7 +67,8 @@ void configureWake() {
   // GPIO wake is level only. DIO0 shares int_type with the LoRa ISR: high level instead of a rising
   // edge. The ISR clears the SX1276 IRQ flags, which drops DIO0, so the level IRQ does not repeat.
   gpio_wakeup_enable((gpio_num_t)LORA_DIO0, GPIO_INTR_HIGH_LEVEL);
-  gpio_wakeup_enable((gpio_num_t)MENU_BUTTON_PIN, GPIO_INTR_LOW_LEVEL);
+  attachInterrupt(MENU_BUTTON_PIN, onButton, FALLING);
+  armButton();
   esp_sleep_enable_gpio_wakeup();
 }
 
@@ -100,6 +115,7 @@ void powerTaskFn(void*) {
   bool everPassive = false;
   uint32_t lastLora = c.lastSenderRequestMs.load();
   uint32_t lastCmd = c.cmdCount.load();
+  uint32_t lastButton = c.buttonCount.load();
   uint32_t lastPub = netTaskPublishCount();
   uint32_t pubAtRequest = lastPub;
   wh::PowerState lastState = wh::PowerState::Active;
@@ -118,7 +134,10 @@ void powerTaskFn(void*) {
     const uint32_t cmds = c.cmdCount.load();
     in.wakeMqtt = cmds != lastCmd;  // any routed command (MQTT, BLE, LoRa, menu)
     lastCmd = cmds;
-    in.wakeButton = c.menuOpen.load();
+    const uint32_t presses = c.buttonCount.load();
+    in.wakeButton = c.menuOpen.load() || presses != lastButton;  // any press wakes, not only the menu
+    lastButton = presses;
+    if (digitalRead(MENU_BUTTON_PIN) == HIGH) armButton();  // released: listen again
     in.heaterBusy = heaterBusy(snap, h);
     in.bleConnected = c.bleConnected.load();
     in.wifiConnected = netTaskLinkState() == 2;  // MQTT up, not only WiFi

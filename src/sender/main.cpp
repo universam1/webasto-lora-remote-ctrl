@@ -17,6 +17,8 @@
 #if defined(ENABLE_BLE) && ENABLE_BLE
 #include "sender_ble.h"
 #include "ui_text.h"
+#include <esp_sleep.h>
+#include <driver/rtc_io.h>
 #endif
 
 // ---------------------------------------------------------------------------------------------
@@ -34,6 +36,9 @@
 #ifndef SENDER_STATUS_INTERVAL_MS
 #define SENDER_STATUS_INTERVAL_MS 10000   // expected receiver status interval; "veraltet" after 3 of them
 #endif
+#ifndef SENDER_DEEP_SLEEP_MS
+#define SENDER_DEEP_SLEEP_MS 180000       // deep sleep this long after the last activity (battery); button wakes
+#endif
 #ifndef SENDER_USER_ACTIVE_MS
 #define SENDER_USER_ACTIVE_MS 120000      // gUserActive stays true this long after the last activity
 #endif
@@ -50,6 +55,7 @@ static constexpr uint32_t kSenderJobTimeoutMs = SENDER_JOB_TIMEOUT_MS;
 static constexpr uint32_t kSenderKeepaliveMs = SENDER_KEEPALIVE_MS;
 static constexpr uint32_t kSenderStatusIntervalMs = SENDER_STATUS_INTERVAL_MS;
 static constexpr uint32_t kSenderUserActiveMs = SENDER_USER_ACTIVE_MS;
+static constexpr uint32_t kSenderDeepSleepMs = SENDER_DEEP_SLEEP_MS;
 static constexpr uint32_t kSenderInactiveHintMs = SENDER_INACTIVE_HINT_MS;
 
 // Job result reporting (values match the BLE result characteristic: ble::Stage and wh::CmdResult).
@@ -891,6 +897,7 @@ void setup()
 
   statusLed.begin();
   statusLed.setOff();
+  senderNoteUserActivity();  // boot (or a button wake from deep sleep) counts as activity
 
   ui.begin();
   home.begin(ui.display());
@@ -963,6 +970,35 @@ static void pumpLoRaRx(uint32_t now)
     Serial.printf("[LOOP] status phase=%u lastCmdSeq=%u job=%u\n", (unsigned)st.phase, st.lastCmdSeq, gJob.seq);
     onStatusReceived(st);
   }
+}
+
+// Deep sleep (battery): after kSenderDeepSleepMs without activity (button, menu, serial, BLE, a job or a
+// result on the display) the sender powers the OLED and the radio down and sleeps until the button
+// (GPIO0, low) is pressed. A wake is a normal boot (about 2 s). Activity: senderNoteUserActivity().
+static void serviceDeepSleep(uint32_t now)
+{
+  if (kSenderDeepSleepMs == 0)
+    return;
+  bool busy = jobBusy() || gRange.active() || menu.getState() == MenuState::Visible ||
+              digitalRead(MENU_BUTTON_PIN) == LOW || gOverlay.active(now) ||
+              (gResultUntilMs != 0 && (int32_t)(gResultUntilMs - now) > 0);
+#if defined(ENABLE_BLE) && ENABLE_BLE
+  busy = busy || sbl::shared().connected.load();
+#endif
+  if (busy)
+  {
+    gUserActivityMs = now;  // the idle time starts when the last of these ends
+    return;
+  }
+  if ((uint32_t)(now - gUserActivityMs) < kSenderDeepSleepMs)
+    return;
+  Serial.println("[sleep] idle: deep sleep, button wakes");
+  Serial.flush();
+  ui.setPowerSave(true);
+  loraLink.sleep();
+  statusLed.setOff();
+  esp_sleep_enable_ext0_wakeup((gpio_num_t)MENU_BUTTON_PIN, 0);
+  esp_deep_sleep_start();
 }
 
 // Keep-alive: the receiver transmits only while a sender is active (packet younger than 30 min).
@@ -1047,6 +1083,7 @@ static void senderLoopOnce()
 #if defined(ENABLE_BLE) && ENABLE_BLE
   publishBleSnapshot(now);
 #endif
+  serviceDeepSleep(now);
   updateBattery(now);
 
   // OLED refresh: faster in the menu (progress bar), slower otherwise. I2C, short.

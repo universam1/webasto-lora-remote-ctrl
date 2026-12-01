@@ -38,6 +38,8 @@ static int payloadSizeForType(uint8_t type) {
   }
 }
 
+void LoRaLink::sleep() { LoRa.sleep(); }
+
 void LoRaLink::service() {
   if (!txInFlight) return;
   if (txDoneFlag || (uint32_t)(millis() - txStartMs) > kTxTimeoutMs) {
