@@ -13,8 +13,18 @@ void OledUi::begin() {
   u8g2.setFontPosTop();
 }
 
+// u8g2 only sends 0xAE/0xAF; the SSD1306 charge pump (enabled with 0x8D 0x14 at init) keeps running
+// while the display is off. Power-down per the SSD1306 application note: display off, then charge
+// pump off; on wake the pump goes on before the display. Saves up to about 1-2 mA in Sleep
+// (docs/power-concept.md, current measurement 2026-12-01).
 void OledUi::setPowerSave(bool enable) {
-  u8g2.setPowerSave(enable ? 1 : 0);
+  if (enable) {
+    u8g2.setPowerSave(1);
+    u8g2.sendF("ca", 0x8d, 0x10);
+  } else {
+    u8g2.sendF("ca", 0x8d, 0x14);
+    u8g2.setPowerSave(0);
+  }
 }
 
 void OledUi::setLine(uint8_t idx, const String& text) {

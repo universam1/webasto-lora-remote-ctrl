@@ -18,6 +18,7 @@
 //       heater events -> ctrlTask -> per source event queue (loraEvents, bleEvents, netEvents).
 //       ctrlTask -> SnapshotBuffer<SystemSnapshot> -> all other tasks (wait-free read).
 #include <Arduino.h>
+#include <esp_log.h>
 
 #include "heater_iface.h"
 #include "history_store.h"
@@ -44,6 +45,9 @@ void setup() {
   heater::instance().begin();
 
   Serial.begin(115200);
+  // analogReadMilliVolts() (battery, every second) reconfigures GPIO35 and the IDF gpio driver logs
+  // each call at INFO: one UART line per second (log noise; measured cost in Sleep below 1 mA).
+  esp_log_level_set("gpio", ESP_LOG_WARN);
   Serial.println("\n==================================");
   Serial.println("  WEBASTO LORA RECEIVER (Phase D)");
   Serial.printf("  heater transport: %s\n", heater::instance().transport());
