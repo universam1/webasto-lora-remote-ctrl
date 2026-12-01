@@ -470,3 +470,23 @@ values; the 12 V side was not measured.
 **Next measurements:** a floating supply without USB to the PC (probe ground on the shunt, x1,
 0.5 V range: a few mA per code) to resolve Sleep properly and the CP2102 share; the 12 V input in the car;
 CAN transceiver and DS18B20 once connected.
+
+### Sender (2026-12-01, same setup, shunt in the sender's USB line)
+
+Bench timer `SENDER_DEEP_SLEEP_MS` 30 s (default 3 min). Plot: `docs/img/power/sender_cycle_suspend_90s.png`,
+recordings `~/h6022-recordings/2026-12-01-sender/`.
+
+| State | Current (5 V) | Notes |
+| --- | --- | --- |
+| Boot | about 1.5 s at 70-100 mA | peak about 300 mA (1 ms mean) when the radio/BLE start |
+| Active (after a wake, until deep sleep) | 145-160 mA for about 34 s | OLED on, BLE advertising, LoRa RX, CPU at 240 MHz; about 5.4 C = 1.5 mAh at 5 V per use |
+| Deep sleep, CP2102 active | 15-30 mA | the CP2102 (about 18 mA) dominates |
+| Deep sleep, CP2102 suspended | below the resolution (reads 3-10 mA, +-15 mA) | both channels sit 95-100 % on one code; the steps in the plot follow CH1 code changes (supply drift), not the load |
+
+- The real deep sleep current of the sender (ESP32 deep sleep, SX1276 sleep, OLED off, regulator,
+  CP2102 suspended: datasheet sum well below 1 mA) needs a uA/mA meter in series or a larger shunt;
+  the 8-bit scope with 1.5 Ohm cannot see it.
+- Opening the sender's serial port wakes it from deep sleep, even without a reset (DTR/RTS glitch on
+  GPIO0, the wake pin).
+- For a battery-powered sender the active phase dominates: 34 s at about 155 mA per use. Shorter
+  idle-to-sleep and the OLED (about 35 mA lit, see the receiver) are the levers.
