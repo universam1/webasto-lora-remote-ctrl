@@ -348,8 +348,14 @@ exchange with the fast path already takes about 1 s.
 - Proof of sleep: the CPU cycle counter stops in light sleep, `esp_timer` does not. In Sleep the mean
   CPU clock is 27 to 30 MHz over 10 s windows (awake: 240 MHz), so the CPU sleeps most of the time.
   `CONFIG_PM_PROFILING=y` and the power task print the PM lock table and mode times.
-- What still wakes the CPU: `rtos0`/`rtos1` (tasks with a 100 ms floor, about 20 % and 8 %), the WiFi
-  lock (about 9 %). Next: stretch the task floors in Sleep, find the Core 0 task.
+- Task load in Sleep (per-task run time, `CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS`, printed every 10 s):
+  with the task floor at 100 ms the CPU slept 67 % of the time, `rtos0` held CPU_MAX 22 %. Floor 500 ms:
+  76 % asleep, CPU_MAX 14 %, APB_MAX 10 % (the WiFi lock). The tasks themselves use little: per 10 s the
+  WiFi task 305 ms, BLE task 237 ms, powerTask 141 ms (mostly the statistics print itself), netTask 34 ms,
+  everything else under 10 ms. The rest is interrupts: WiFi beacons (DTIM 1, AP beacon interval
+  102.4 ms, so a wake every 100 ms) and the UART output of the statistics.
+- Next lever: WiFi `WIFI_PS_MAX_MODEM` with a listen interval of 3 to 10 beacons (wake every 0.3 to
+  1 s instead of every 0.1 s). MQTT commands then arrive up to that delay later.
 - Wake sources tested: LoRa packet (DIO0), MQTT command (over the associated WiFi), timer (passive
   window, `RX_PASSIVE_INTERVAL_MS` shortened for the bench), CAN RX (a passive window starts at the first
   dominant bit; seen right after boot, source not confirmed). The wake reason is logged with every
