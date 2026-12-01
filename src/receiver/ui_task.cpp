@@ -154,6 +154,8 @@ wh::HomeInput makeHomeInput(const wh::SystemSnapshot& s, bool haveSnap) {
     return in;
   }
   const wh::HeaterSnapshot& h = s.heater;
+  in.battValid = s.battValid;
+  in.batt_mV = s.batt_mV;
   in.p = wh::makeOledInput(s);
   in.haveData = true;
   in.assumed = h.phaseAssumed;

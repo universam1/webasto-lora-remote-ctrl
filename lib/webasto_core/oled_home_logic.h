@@ -184,15 +184,16 @@ inline HomeText formatHome(const HomeInput& in) {
 
 // ---- Extra pages (short button press) ------------------------------------------------------------
 
-enum class HomePage : uint8_t { Home, Outside, Voltage, Fuel, Link, Count };
+enum class HomePage : uint8_t { Home, Outside, Voltage, Battery, Fuel, Link, Count };
 
 inline bool homePageAvailable(HomePage pg, const HomeInput& in) {
-  if (!in.haveData && pg != HomePage::Home && pg != HomePage::Link) return false;
+  if (!in.haveData && pg != HomePage::Home && pg != HomePage::Link && pg != HomePage::Battery) return false;
   switch (pg) {
     case HomePage::Home:
     case HomePage::Link: return true;
     case HomePage::Outside: return in.p.outsideValid;
     case HomePage::Voltage: return in.p.voltageValid;
+    case HomePage::Battery: return in.battValid;
     case HomePage::Fuel: return true;
     default: return false;
   }
@@ -239,6 +240,13 @@ inline PageText formatHomePage(HomePage pg, const HomeInput& in) {
       }
       break;
     case HomePage::Voltage: t = formatPage(OledPage::Voltage, in.p); break;
+    case HomePage::Battery: {
+      setStr(t.title, sizeof(t.title), UI_TXT("AKKU", "BATTERY"));
+      const unsigned hundredths = ((unsigned)in.batt_mV + 5u) / 10u;
+      snprintf(t.value, sizeof(t.value), "%u" UI_DEC_FMT "%02u", hundredths / 100u, hundredths % 100u);
+      setStr(t.unit, sizeof(t.unit), "V");
+      break;
+    }
     case HomePage::Fuel: t = formatPage(OledPage::Fuel, in.p); break;
     case HomePage::Link:
       setStr(t.title, sizeof(t.title), UI_TXT("VERBINDUNG", "LINK"));
