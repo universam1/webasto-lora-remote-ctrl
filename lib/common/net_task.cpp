@@ -10,6 +10,7 @@
 #include "mqtt_client.h"
 #include "mqtt_codec.h"
 #include "project_config.h"
+#include "secrets.h"
 #include "task_stacks.h"
 #include "task_utils.h"
 #include "wifi_manager.h"
@@ -154,18 +155,22 @@ bool netTaskStart(rt::CommandQueue<rt::Command, 8>& cmdQueue,
   {
     // Network 0: WPA2-Enterprise (PEAP). Networks 1 and 2: WPA2-PSK (empty SSID = unused).
     WiFiManager::Network nets[wsel::kMaxNetworks];
-    nets[0].ssid = MQTT_WIFI_SSID;
+    const wsec::NetRecord& sec = secrets::net();
+    nets[0].ssid = sec.wifi[0].ssid;
     nets[0].auth = wsel::Auth::Peap;
-    nets[0].user = MQTT_WIFI_USERNAME;
-    nets[0].password = MQTT_WIFI_PASSWORD;
-    nets[0].anonymousId = MQTT_WIFI_ANONYMOUS_ID;
-    nets[1].ssid = WIFI_PSK1_SSID;
-    nets[1].password = WIFI_PSK1_PASSWORD;
-    nets[2].ssid = WIFI_PSK2_SSID;
-    nets[2].password = WIFI_PSK2_PASSWORD;
+    nets[0].user = sec.wifi[0].user;
+    nets[0].password = sec.wifi[0].password;
+    nets[0].anonymousId = sec.wifi[0].anonymousId;
+    nets[1].ssid = sec.wifi[1].ssid;
+    nets[1].password = sec.wifi[1].password;
+    nets[2].ssid = sec.wifi[2].ssid;
+    nets[2].password = sec.wifi[2].password;
     g_wifi.begin(nets, wsel::kMaxNetworks);
   }
-  g_mqtt.begin(MQTT_BROKER, MQTT_PORT, MQTT_CLIENT_ID, MQTT_USERNAME, MQTT_PASSWORD);
+  {
+    const wsec::NetRecord& sec = secrets::net();
+    g_mqtt.begin(sec.broker, sec.mqttPort, MQTT_CLIENT_ID, sec.mqttUser, sec.mqttPassword);
+  }
   g_mqtt.setRtCommandCallback(onCommand);
 
   rt::TaskSpec spec = {"netTask", netTaskFn, rt::kStackNet, 2, 0, nullptr};

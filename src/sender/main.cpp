@@ -9,6 +9,7 @@
 #include "protocol.h"
 #include "status_led.h"
 #include "encryption.h"
+#include "secrets.h"
 #include "menu_handler.h"
 #include "status_codec.h"
 #include "lora_airtime.h"
@@ -922,7 +923,12 @@ void setup()
   ui.render();
 
   // Initialize encryption (key from include/credentials.h)
-  if (!crypto::AES128CTR::setKeyHex(LORA_PSK_HEX)) Serial.println("[SETUP] LORA_PSK_HEX invalid");
+  {
+    uint8_t loraKey[wsec::kLoraKeyLen];
+    secrets::loraKey(loraKey);
+    crypto::AES128CTR::setKey(loraKey);
+    memset(loraKey, 0, sizeof loraKey);
+  }
   Serial.println("[SETUP] AES-128-CTR encryption initialized");
 
   // Initialize button/menu on GPIO0

@@ -9,14 +9,12 @@
 
 #include "ble_server.h"
 #include "ble_key.h"
+#include "secrets.h"
 #include "project_config.h"
 #include "sender_ble_map.h"
 #include "task_stacks.h"
 #include "task_utils.h"
 
-#ifndef FW_VERSION
-#define FW_VERSION "phase-d"
-#endif
 // kBleKey is derived from BLE_PASSPHRASE of include/credentials.h at build time (tools/ble_key.py).
 
 namespace sbl {
@@ -73,8 +71,11 @@ bool start(uint32_t staleAfterMs) {
   }
   Serial.printf("[setup] BLE name: %s\n", c.name);
   // Transport "none": the sender has no heater transport, it relays over LoRa.
-  if (!g_ble.begin(c.cmdQueue, ble::RoleSender, ble::TransportNone, FW_VERSION, c.name,
-                   kBleKey)) {
+  uint8_t bleKey[wsec::kBleKeyLen];
+  secrets::bleKey(kBleKey, bleKey);
+  const bool bleBegun = g_ble.begin(c.cmdQueue, ble::RoleSender, ble::TransportNone, FW_VERSION, c.name, bleKey);
+  memset(bleKey, 0, sizeof bleKey);
+  if (!bleBegun) {
     Serial.println("[setup] BLE begin failed");
     return false;
   }

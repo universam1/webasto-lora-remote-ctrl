@@ -11,7 +11,7 @@ BLE pairing is off (`setSecurityAuth(false, false, false)`). The phone holds a p
 Setup:
 
 - `BLE_PASSPHRASE` is defined in `include/credentials.h`, the same value on sender and receiver and in the PWA.
-- `tools/ble_key.py` (PlatformIO pre-script) derives K at build time and writes `include/ble_key.h` (`kBleKey`, gitignored). The device never runs PBKDF2 and the passphrase is not in the firmware image.
+- `tools/ble_key.py` (PlatformIO pre-script) derives K at build time and writes `include/ble_key.h` (`kBleKey`, gitignored). At boot `secrets::bleKey()` uses a valid K from NVS (namespace `sec`, key `ble`) instead and falls back to `kBleKey`. Nothing writes that record yet. The device never runs PBKDF2 and the passphrase is not in the firmware image.
 - The PWA derives K with WebCrypto from the passphrase entered once under Einstellungen, Zugang. It stores only K (hex, `localStorage` key `bleKeyV2`), not the passphrase.
 
 `K = PBKDF2-HMAC-SHA256(passphrase, salt "webasto-ble-v2", 20000 iterations, 32 bytes)`. Salt and iteration count come from `ble_session.h`; `ble_key.py` reads them from there.
