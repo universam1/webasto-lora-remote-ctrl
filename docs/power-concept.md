@@ -550,3 +550,31 @@ at about 140 mA for the whole session (8 h = 1120 mAh per night) instead of abou
   when not sent, Unknown phase). All 330 native tests pass.
 - Not verified, needs the car: that a Heat request on a sleeping bus works after our own Wake (the 3 s
   "request waits for our own wake" path in `HeaterCan::startPending`), and the real current over a night.
+
+### Corrections and BLE/OLED follow-up measurements (2026-12-02)
+
+**1. The Active figures of 2026-12-01 include the CP2102.** Every Active measurement of 2026-12-01 ran
+with the serial port held open by the debug server, so the CP2102 drew about 18 mA. Only the Sleep
+figures were repeated with the CP2102 suspended. The "car" tables above (battery life, per-day
+consumption) combine a car Sleep of 20 mA with a bench Active of 140 mA. Cleaned up, Active in the car is
+about 18 mA lower than the 138-150 mA quoted above, i.e. roughly 120-130 mA. The 8 h climate lines in
+the battery table that assume 140 mA are therefore about 13 % too high; they only apply to the old
+firmware anyway (climate mode held Active until the sleep variant of 2026-12-02).
+
+**2. The OLED costs 5-35 mA, depending on the page, not a constant 35 mA.** The Sleep test of 2026-12-01
+lit the panel with the last frame (a large-font page) and with an all-white frame: +36 and +39 mA. In
+Active, the capture of 2026-12-02 (20 s timeout build, port open) shows 139 mA before Sleep (display
+already off), 121 mA 15-30 s after a LoRa wake (display off again) and 147 mA in the first 5 s after the
+wake, which also contains the LoRa reply, the BLE start and the lit display. The panel share in Active is
+not separated cleanly (about 5-25 mA at the resolution of this setup). The claim "Active falls from 140 to
+105 mA after the timeout" is **not supported**; the timeout still helps, by an amount that depends on the
+page on screen.
+
+**3. BLE in Sleep costs the whole Sleep advantage** (test build with `bleWanted` kept on in Sleep, CP2102
+suspended): 135-142 mA, no step at the Active -> Sleep transition. The BT controller runs from the 26 MHz
+main crystal (no 32 kHz source on this board) and holds the PM lock, so the CPU stays at 240 MHz
+(`mean CPU 240.0 MHz` in Sleep). BLE advertises (`Webasto-RX-89CA`, -46 dBm) and a connection with
+handshake works from this state (connect 2.8 s, handshake 0.35 s), after which the receiver goes Active as
+designed. Conclusion: BLE stays off in Sleep. The estimate of 30-35 mA in an earlier note was wrong.
+
+Recordings: `~/h6022-recordings/2026-12-02-ble-sleep/`, `~/h6022-recordings/2026-12-02-receiver/`.
