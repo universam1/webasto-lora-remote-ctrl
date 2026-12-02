@@ -182,7 +182,7 @@ Display refresh is 250 ms, 50 ms in the menu. The sender has no full-screen heat
 
 ### Deep sleep
 
-After `SENDER_DEEP_SLEEP_MS` without activity (default 180000, 3 min) the sender turns the OLED and radio off and enters deep sleep. The button wakes it with a normal boot of about 2 s. Activity is the same as for the keep-alive, plus a running job, range test, shown result or held button. `platformio.ini` sets 30000 for bench work. Measurements: [power.md](power.md), section Sender.
+After `SENDER_DEEP_SLEEP_MS` without activity (default 180000, 3 min) the sender turns the OLED and radio off and enters deep sleep. The button wakes it with a normal boot of about 2 s. Activity is the same as for the keep-alive, plus a running job, range test, shown result or held button. The serial command `sleep` skips the wait (bench). Measurements: [power.md](power.md), section Sender.
 
 ## Receiver user interface
 
