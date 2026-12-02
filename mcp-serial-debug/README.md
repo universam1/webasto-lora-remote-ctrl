@@ -25,7 +25,7 @@ venv/bin/python -m pytest -q
 
 ```json
 "webasto-device-debug": {
-  "command": "/home/sam/src/webasto-lora-remote-ctrl/mcp-serial-debug/venv/bin/python",
+  "command": "<repo>/mcp-serial-debug/venv/bin/python",
   "args": ["-m", "webasto_serial_debug"]
 }
 ```
@@ -58,13 +58,9 @@ with DTR held low, so the board boots normally instead of entering download mode
 Ports are opened exclusively (flock + `TIOCEXCL`). If another program holds a port, `attach` fails
 with "busy".
 
-The reader thread survives transient USB errors such as "device reports readiness to read but
-returned no data": it closes the port, waits 0.5 s (backing off to 5 s while the device is gone), and
-reopens without a reset. `health` reports the error and reopen counts, and the log shows an
-`[mcp] ... reopened` note.
+After a transient USB read error the reader thread closes the port, waits 0.5 s (backing off to 5 s while the device is gone) and reopens without a reset. `health` reports the error and reopen counts, and the log shows an `[mcp] ... reopened` note.
 
-Exception: a sender in deep sleep wakes up when its port is opened, even without a reset. GPIO0 is
-its wake pin, and the DTR/RTS lines glitch on open (measured 2026-12-01).
+A sender in deep sleep wakes when the port opens (GPIO0).
 
 ### Board identity
 
@@ -107,7 +103,7 @@ per direction, the characteristic number as AAD). `webasto_serial_debug/ble_auth
 `lib/webasto_core/ble_session.h` and `pwa/blecrypto.js`; it checks the server MAC before it sends the
 proof and drops frames that are forged, replayed or moved to another characteristic.
 
-- **Passphrase source, in this order:** the `passphrase` parameter, env `WEBASTO_BLE_PASSPHRASE`, the
+- Passphrase source, in this order: the `passphrase` parameter, env `WEBASTO_BLE_PASSPHRASE`, the
   `BLE_PASSPHRASE` define in `../include/credentials.h` (the server parses only that line). It is
   never logged or returned. The key (PBKDF2, 20000 iterations) is derived once per server process.
 - A device that gets a wrong proof answers FAIL and drops the link; a link that does not
@@ -115,15 +111,4 @@ proof and drops frames that are forged, replayed or moved to another characteris
 
 ## Tests
 
-`venv/bin/python -m pytest -q` runs without hardware:
-
-- `test_profile.py`: status/info/result decoding, command encoding, names, including a real
-  receiver status capture.
-- `test_serial_pty.py`: a fake ESP32 on a pseudo-terminal: attach without reset, grep/since, send
-  with wait_for, reset pulse, health counts, recovery after read errors. A guard fails any test that
-  tries to open a non-pty port.
-- `test_ble_logic.py`: the reference vector (K, MACs, SK, sealed command), seal/open with counters,
-  replay, wrong characteristic and tampering, wrong server MAC, passphrase source, name/address
-  matching, result-stage collection, the history summary, and handshake/read/command/watch/
-  history flows against a fake device that runs the server end of the protocol.
-- `test_stdio.py`: starts the server over stdio and lists its tools.
+Tests run without hardware: `venv/bin/python -m pytest -q`.
