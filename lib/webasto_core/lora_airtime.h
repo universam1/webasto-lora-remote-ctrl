@@ -35,4 +35,16 @@ inline uint32_t commandRetryMs(uint32_t cmdAirUs, uint32_t replyAirUs, uint32_t 
   return (cmdAirUs + replyAirUs + 999) / 1000 + receiverTurnaroundMs + guardMs;
 }
 
+// Wake-up preamble for a receiver that scans with CAD (channel activity detection) every scanPeriodMs
+// instead of listening continuously. The preamble must outlast one scan period, the scan itself
+// (kCadScanSyms symbols), the symbols the modem needs to lock after a hit and a margin.
+// Result in symbols, for the transmitter's preamble length (SX1276 register 0x20/0x21).
+constexpr uint32_t kCadScanSyms = 3;
+constexpr uint32_t kCadLockSyms = 6;
+constexpr uint32_t kCadMarginSyms = 4;
+constexpr uint32_t wakePreambleSyms(uint32_t scanPeriodMs, uint32_t sf, uint32_t bwHz) {
+  return (uint32_t)((((uint64_t)scanPeriodMs * bwHz) + ((uint64_t)1000 << sf) - 1) / ((uint64_t)1000 << sf)) +
+         kCadScanSyms + kCadLockSyms + kCadMarginSyms;
+}
+
 }  // namespace lora

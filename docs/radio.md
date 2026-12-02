@@ -9,7 +9,7 @@ LoRa link between sender and receiver: frequency, radio profile, TX power, airti
 - `LORA_FREQUENCY_HZ` is set in `platformio.ini` and has no default: the build stops without it. The value is 433175000 (433.175 MHz). Sender and receiver must use the same value, profile and sync word.
 - 433.175 MHz is LoRaWAN EU433 channel 1. With BW125 the signal occupies 433.1125 to 433.2375 MHz, fully inside the short range device band 433.05 to 434.79 MHz. 433.000 MHz would be half outside it.
 - The band assignment for Germany allows 10 mW ERP and a 10 % duty cycle (Bundesnetzagentur Vfg. 91/2025).
-- Sync word 0x12 (`LORA_SYNC_WORD`), explicit header, radio CRC on, preamble 8 symbols (library default).
+- Sync word 0x12 (`LORA_SYNC_WORD`), explicit header, radio CRC on, preamble 8 symbols (library default). The sender's Command and Ping use 29 symbols at SF12 with `RX_LORA_CAD`, so a receiver that only scans in Sleep catches them ([power.md](power.md), section LoRa scan in Sleep).
 - The boards are 433 MHz variants. Use 433 MHz only, see the table at the end.
 
 ### Radio profile
@@ -48,6 +48,7 @@ Values derived from the profile at run time:
 | SF12 CR4/8 | 4237 ms | 3888 ms | 15950 ms |
 
 - Command retry interval = command airtime + status airtime + 250 ms receiver turnaround + 300 ms guard, at least 1300 ms, plus 0 to 25 % random jitter. The reply must fit between two retries, because the sender is deaf while it transmits. Job timeout and ACK mechanism are in [protocol.md](protocol.md).
+- With `RX_LORA_CAD=1` (default) the tables above change for the sender's Command and Ping at SF12 CR4/5: command airtime 1843 ms instead of 1155 ms, command retry interval 4040 ms instead of 3352 ms, range test timeout 4085 ms and interval 18473 ms. The airtime of the receiver's Status and Pong is unchanged.
 - Range test timeout = ping airtime + pong airtime + 250 ms + 1000 ms. The interval is the larger of 11 times the longest airtime (10 % duty cycle) and timeout + 500 ms.
 - Duty cycle with the active profile: a status takes 1.65 s. A status every 15 s (heater running, interval in [power.md](power.md)) is about 11 %, which exceeds the 10 % limit while the heater runs. Climate mode (every 30 s) is about 5.5 % and idle (every 120 s) about 1.4 %.
 - Transmission is asynchronous: `endPacket(true)` returns at once and TxDone arrives on DIO0. If TxDone does not arrive within 4000 ms the link re-arms receive. The longest packet of any profile (2.2 s) fits.

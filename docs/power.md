@@ -1,6 +1,6 @@
 # Receiver power: states, WiFi, measurements
 
-The receiver runs on the vehicle's board battery or on its own cell, so idle current matters. It uses automatic light sleep on an ESP-IDF build (Arduino as an IDF component). There is no deep sleep. WiFi and MQTT stay associated, LoRa stays in continuous receive, and BLE and the OLED are off in Sleep. Logic is in `lib/webasto_core/power_policy.h` (native tests in `test/test_power_policy/`), applied by `src/receiver/power_task.cpp`. Both exist only in the receiver (`[env:receiver]`).
+The receiver runs on the vehicle's board battery or on its own cell, so idle current matters. It uses automatic light sleep on an ESP-IDF build (Arduino as an IDF component). There is no deep sleep. WiFi and MQTT stay associated, BLE and the OLED are off in Sleep, and LoRa listens continuously in Active and Passive but only scans in Sleep (CAD, see "LoRa scan in Sleep"). Logic is in `lib/webasto_core/power_policy.h` (native tests in `test/test_power_policy/`), applied by `src/receiver/power_task.cpp`. Both exist only in the receiver (`[env:receiver]`).
 
 ## Power states
 
@@ -9,7 +9,7 @@ What runs in each state:
 | | Sleep | Passive | Active |
 | --- | --- | --- | --- |
 | CPU | automatic light sleep whenever all tasks wait and no driver holds a PM lock; frequency between 26 MHz (the crystal) and 240 MHz | awake (CAN driver installed, tasks at normal periods; measured 87 mA) | 240 MHz, no light sleep (measured mean CPU 240.0 MHz) |
-| LoRa SX1276 | continuous RX, DIO0 wakes the CPU | continuous RX | continuous RX |
+| LoRa SX1276 | CAD scan once per 500 ms with the radio in sleep mode in between (`RX_LORA_CAD`, default 1); a hit switches to continuous RX and DIO0 wakes the CPU. With `RX_LORA_CAD=0`: continuous RX | continuous RX | continuous RX |
 | BLE | off (`NimBLEDevice::deinit`) | off | on, advertising every 1.0 s, see [ble-pwa.md](ble-pwa.md) |
 | WiFi and MQTT | associated, modem sleep `WIFI_PS_MAX_MODEM` | associated, publishes once | associated |
 | CAN (TWAI) | driver uninstalled, TX (GPIO32) held recessive, Rs high (standby; firmware only until the wire exists, see "Rs pin wiring") | listen-only, one wake frame after MQTT is up | as in Passive, normal mode only while sending |
@@ -66,11 +66,24 @@ The controller starts the heater only with a trusted phase (`phaseTrusted`: a 0x
 
 Status: this code is in the tree. The receiver firmware that was flashed and measured predates it, and there a climate session holds Active for its whole duration. Not verified, needs the car: that a Heat request on a sleeping bus works after the receiver's own Wake (`HeaterCan::startPending` makes the request wait up to 3 s for the wake), and the real current over a night.
 
+### LoRa scan in Sleep
+
+Status: in the tree, builds, not flashed, not measured, not tested on hardware.
+
+- In Sleep, `loraTask` runs `LoRaLink::cadService()` once per pass. The pass period is the sleep floor (`RX_SLEEP_FLOOR_MS`, 500 ms). A scan puts the SX1276 into standby, unmaps DIO0, clears the IRQ flags, starts CAD and polls the flags until CadDone. No hit: radio sleep mode. Hit (CadDetected): `LoRa.receive()` and a hold until the packet arrives or the longest command, with the long preamble, plus 500 ms has passed. During the hold `send()` and `setTxPowerDbm()` return false. A hold without a packet counts as a false hit.
+- DIO0 stays unmapped during the scan. Mapped to CadDone it would trigger the LoRa library's ISR, which clears all IRQ flags and drops CadDetected.
+- The sender's Command and Ping carry a longer preamble, `lora::wakePreambleSyms` (`lib/webasto_core/lora_airtime.h`): the scan period in symbols, plus 3 for the scan, 6 for the lock and 4 of margin. At SF12 and BW125 that is 16 + 13 = 29 symbols, 0.95 s. The receiver's Status and Pong keep 8 symbols, because the sender listens continuously while it is awake.
+- Cost on air: a command takes 1.84 s instead of 1.16 s, the retry interval is 4.04 s instead of 3.35 s, see [radio.md](radio.md).
+- Sender and receiver need the same `RX_LORA_CAD` and must be flashed together. A sender with the 8-symbol preamble is mostly missed in Sleep.
+- The log prints `[lora] CAD scans=.. hits=.. false=.. timeouts=..` at most once per minute while scans run.
+- Expected saving, an estimate from datasheet values: the radio drops from about 11 mA in continuous RX to about 1 mA, so Sleep goes from 20 mA to about 10 mA at about 0.5 s more latency on average. To measure it, build with and without `-D RX_LORA_CAD=0`, see [ideas.md](ideas.md).
+- Not confirmed: the CAD op mode (0x87) and the DIO0 mapping "11, no signal" (0xC0) come from the datasheet table and memory, not from a run. CAD sensitivity compared with continuous RX at range is unknown.
+
 ## Wake sources
 
 | Source | Pin or mechanism | How |
 | --- | --- | --- |
-| LoRa packet | DIO0, GPIO26 (RTC capable) | high-level GPIO wake; GPIO wake is level only, and the LoRa ISR clears the SX1276 IRQ flags, which drops DIO0, so the level does not repeat |
+| LoRa packet | DIO0, GPIO26 (RTC capable) | in Sleep only after a CAD hit has put the radio into RX; high-level GPIO wake; GPIO wake is level only, and the LoRa ISR clears the SX1276 IRQ flags, which drops DIO0, so the level does not repeat |
 | Button | GPIO0 | low-level GPIO wake; the pin ISR counts the press and disables itself, powerTask re-arms it after release; any press wakes to Active |
 | MQTT command | associated WiFi link | the modem-sleep beacon wakes (about every 307 ms) bring the packet in; measured: wake within about 1 s |
 | Passive timer | `esp_sleep_enable_timer_wakeup` | next passive window |

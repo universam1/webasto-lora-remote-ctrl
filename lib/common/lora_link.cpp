@@ -1,6 +1,7 @@
 #include "lora_link.h"
 
 #include <SPI.h>
+#include <driver/gpio.h>
 #include <stddef.h>
 
 // Static members for ISR
@@ -19,6 +20,32 @@ uint32_t LoRaLink::txStartMs = 0;
 // the IRQ flags (RxDone -> _onReceive, TxDone -> _onTxDone). LoRa.receive() maps DIO0 back to RxDone, so the
 // radio must be re-armed with receive() after every TX. That is done in service(), not in the ISR (SPI access).
 static const uint32_t kTxTimeoutMs = 4000;  // lost TxDone IRQ: airtime of the largest packet is ~1.65 s at SF12/BW125/CR4-5, 2.2 s at CR4-8
+
+// Register read like the library does it (same SPI settings, CS low, address with bit 7 = 0).
+static uint8_t readRadioReg(uint8_t addr) {
+  SPI.beginTransaction(SPISettings(8E6, MSBFIRST, SPI_MODE0));
+  digitalWrite(LORA_CS, LOW);
+  SPI.transfer(addr & 0x7F);
+  const uint8_t v = SPI.transfer(0x00);
+  digitalWrite(LORA_CS, HIGH);
+  SPI.endTransaction();
+  return v;
+}
+
+static void writeRadioReg(uint8_t addr, uint8_t val) {
+  SPI.beginTransaction(SPISettings(8E6, MSBFIRST, SPI_MODE0));
+  digitalWrite(LORA_CS, LOW);
+  SPI.transfer(addr | 0x80);
+  SPI.transfer(val);
+  digitalWrite(LORA_CS, HIGH);
+  SPI.endTransaction();
+}
+
+// SX1276 registers and bits used for CAD (datasheet rev 5, LoRa mode).
+static const uint8_t kRegOpMode = 0x01, kRegIrqFlags = 0x12, kRegDioMapping1 = 0x40;
+static const uint8_t kModeLora = 0x80, kModeStdby = 0x01, kModeCad = 0x07;
+static const uint8_t kIrqCadDone = 0x04, kIrqCadDetected = 0x01;
+static const uint8_t kDio0None = 0xC0;  // DIO0 mapping 11: no signal, so the LoRa library's ISR stays quiet
 
 #define LORA_ISR_ATTR IRAM_ATTR
 
@@ -46,7 +73,93 @@ void LoRaLink::service() {
     if (!txDoneFlag) Serial.println("[LORA] TX timeout, re-arming RX");
     txDoneFlag = false;
     txInFlight = false;
-    LoRa.receive();  // DIO0 back to RxDone; onReceive callback stays registered
+    restoreRx();  // DIO0 back to RxDone; onReceive callback stays registered
+  }
+}
+
+void LoRaLink::restoreRx() {
+  if (cadWanted) {
+    cadState = CadState::Idle;
+    LoRa.sleep();  // the next cadService() scans from here
+  } else {
+    LoRa.receive();
+  }
+}
+
+void LoRaLink::wakeRadio() {
+  if (cadWanted) {
+    LoRa.idle();
+    delayMicroseconds(1000);  // oscillator start-up after sleep mode (250 us typical)
+  }
+}
+
+void LoRaLink::setCad(bool on) {
+  if (on == cadWanted) return;
+  if (on && (!configured || !interruptMode)) return;
+  cadWanted = on;
+  if (on) {
+    cadState = CadState::Idle;  // cadService() takes the radio from continuous RX
+  } else {
+    cadState = CadState::Off;
+    if (!txInFlight && configured) LoRa.receive();  // else service() re-arms after TxDone
+  }
+}
+
+bool LoRaLink::cadScanOnce() {
+  static const uint32_t kScanTimeoutMs = []() {
+    const uint32_t ms = (uint32_t)(((uint64_t)10 << LORA_SF) * 1000ULL / (uint32_t)LORA_BW);  // 10 symbols
+    return ms < 20 ? 20 : ms;
+  }();
+  cadStat.scans++;
+  // No SPI access from the DIO0 ISR while the mode changes (see recv()).
+  gpio_intr_disable((gpio_num_t)LORA_DIO0);
+  writeRadioReg(kRegOpMode, kModeLora | kModeStdby);
+  delayMicroseconds(1000);
+  writeRadioReg(kRegDioMapping1, kDio0None);
+  writeRadioReg(kRegIrqFlags, kIrqCadDone | kIrqCadDetected);
+  writeRadioReg(kRegOpMode, kModeLora | kModeCad);
+  const uint32_t t0 = millis();
+  uint8_t flags = 0;
+  do {
+    vTaskDelay(pdMS_TO_TICKS(5));
+    flags = readRadioReg(kRegIrqFlags);
+  } while (!(flags & kIrqCadDone) && (uint32_t)(millis() - t0) < kScanTimeoutMs);
+  writeRadioReg(kRegIrqFlags, kIrqCadDone | kIrqCadDetected);
+  const bool done = flags & kIrqCadDone;
+  const bool hit = done && (flags & kIrqCadDetected);
+  if (!done) cadStat.timeouts++;
+  if (hit) {
+    cadStat.hits++;
+    LoRa.receive();  // DIO0 = RxDone, continuous RX: the preamble continues into the packet
+  } else {
+    LoRa.sleep();
+  }
+  gpio_intr_enable((gpio_num_t)LORA_DIO0);
+  return hit;
+}
+
+void LoRaLink::cadService() {
+  if (!cadWanted || !configured || !interruptMode || txInFlight) return;
+  if (cadState == CadState::Hold) {
+    // The hold ends with a packet (the ISR counted it, recv() consumes it this pass) or when the longest
+    // wake packet must be over. A hold that ends without a packet was a false hit.
+    static const uint32_t kHoldMs =
+        lora::airtimeUs(sizeof(proto::PacketHeader) + sizeof(proto::CommandPayload) + 2, LORA_SF,
+                        (uint32_t)LORA_BW, LORA_CR, lora::kCommandPreambleSyms) / 1000 + 500;
+    if (isrCallCount != holdIsrCount) {
+      cadState = CadState::Idle;  // radio stays in RX; the next scan or a reply takes it from there
+      return;
+    }
+    if ((uint32_t)(millis() - holdStartMs) < kHoldMs) return;
+    cadStat.falseHits++;
+    Serial.println("[LORA] CAD hit without a packet");
+    cadState = CadState::Idle;
+  }
+  if (cadState != CadState::Idle) return;
+  holdIsrCount = isrCallCount;
+  if (cadScanOnce()) {
+    holdStartMs = millis();
+    cadState = CadState::Hold;
   }
 }
 
@@ -80,17 +193,6 @@ void LoRaLink::onReceiveISR(int pktSize) {
   // Note: Serial.println() in ISR is generally unsafe on ESP32
 }
 
-// Register read like the library does it (same SPI settings, CS low, address with bit 7 = 0).
-static uint8_t readRadioReg(uint8_t addr) {
-  SPI.beginTransaction(SPISettings(8E6, MSBFIRST, SPI_MODE0));
-  digitalWrite(LORA_CS, LOW);
-  SPI.transfer(addr & 0x7F);
-  const uint8_t v = SPI.transfer(0x00);
-  digitalWrite(LORA_CS, HIGH);
-  SPI.endTransaction();
-  return v;
-}
-
 void LoRaLink::logTxPower() {
   Serial.printf("[LORA] TX power %d dBm (PaConfig=0x%02X PaDac=0x%02X)\n", currentDbm, readRadioReg(0x09),
                 readRadioReg(0x4D));
@@ -102,11 +204,11 @@ void LoRaLink::logTxPower() {
 bool LoRaLink::setTxPowerDbm(int dbm) {
   if (!configured) return false;
   service();
-  if (txInFlight) return false;  // never change the PA while a packet is on air
+  if (txInFlight || rxHold()) return false;  // never change the PA while a packet is on air or arriving
   dbm = wh::clampTxDbm(dbm);
   currentDbm = dbm;
   LoRa.setTxPower(dbm, PA_OUTPUT_PA_BOOST_PIN);  // PaConfig + PaDac + OCP, valid in any mode
-  LoRa.receive();                                // back to continuous RX (DIO0 = RxDone)
+  restoreRx();                                   // back to RX (DIO0 = RxDone), or radio sleep in CAD mode
   logTxPower();
   return true;
 }
@@ -132,6 +234,11 @@ bool LoRaLink::begin() {
   LoRa.setSpreadingFactor(LORA_SF);
   LoRa.setCodingRate4(LORA_CR);
   LoRa.enableCrc();
+#if defined(DEVICE_ROLE_SENDER)
+  // Long preamble so a receiver that only scans (CAD) in Sleep catches it. The receiver's packets keep 8.
+  LoRa.setPreambleLength(lora::kCommandPreambleSyms);
+  Serial.printf("[LORA] preamble %u symbols\n", (unsigned)lora::kCommandPreambleSyms);
+#endif
 
   // TX power at the PA_BOOST pin (the board's antenna is wired to it). Always set explicitly.
   currentDbm = wh::dbmFromBuildFlag(LORA_TX_POWER_DBM);
@@ -235,7 +342,8 @@ bool LoRaLink::send(const proto::Packet& pkt) {
     return false;
   }
   service();
-  if (txInFlight) return false;  // previous transmission still on air
+  if (txInFlight || rxHold()) return false;  // previous transmission on air, or a packet arriving
+  wakeRadio();
 
   // Create a copy to encrypt
   proto::Packet encrypted_pkt = pkt;
@@ -244,6 +352,7 @@ bool LoRaLink::send(const proto::Packet& pkt) {
 
   if (!LoRa.beginPacket()) {  // switches the radio to standby; fails if it is transmitting
     Serial.println("[LORA] send: beginPacket failed!");
+    restoreRx();
     return false;
   }
 
@@ -254,7 +363,7 @@ bool LoRaLink::send(const proto::Packet& pkt) {
       LoRa.write(reinterpret_cast<const uint8_t*>(&encrypted_pkt.p), payloadSize) != payloadSize ||
       LoRa.write(reinterpret_cast<const uint8_t*>(&encrypted_pkt.crc), sizeof(encrypted_pkt.crc)) != sizeof(encrypted_pkt.crc)) {
     Serial.println("[LORA] send: FIFO write failed");
-    LoRa.receive();
+    restoreRx();
     return false;
   }
 
@@ -365,7 +474,7 @@ bool LoRaLink::recv(proto::Packet& pkt, int& rssi, float& snr) {
   proto::decryptPacket(pkt);
 
   // Continuous RX stays active after a packet. Re-arm only when no TX is on air (it would abort the TX).
-  if (!txInFlight) LoRa.receive();
+  if (!txInFlight && !cadWanted) LoRa.receive();
 
   Serial.printf("[LORA] recv: decrypted packet OK (seq=%d, type=%d, wireSize=%d, payloadSize=%d)\n", 
                 pkt.h.seq, static_cast<uint8_t>(pkt.h.type), pktSize, expectedPayloadBytes);

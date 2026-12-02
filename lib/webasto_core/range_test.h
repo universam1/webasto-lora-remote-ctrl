@@ -21,9 +21,9 @@ struct RangeParams {
 // and neither radio exceeds a 10 % duty cycle (433.05..434.79 MHz SRD band). The busier node is
 // the one with the longer packet: interval >= 11 * max(ping airtime, pong airtime).
 inline RangeParams rangeParamsFor(uint8_t sf, uint32_t bwHz, uint8_t cr4, uint16_t pingWireBytes,
-                                  uint16_t pongWireBytes) {
+                                  uint16_t pongWireBytes, uint16_t pingPreamble = 8) {
   RangeParams p;
-  const uint32_t pingAir = lora::airtimeUs(pingWireBytes, sf, bwHz, cr4);
+  const uint32_t pingAir = lora::airtimeUs(pingWireBytes, sf, bwHz, cr4, pingPreamble);
   const uint32_t pongAir = lora::airtimeUs(pongWireBytes, sf, bwHz, cr4);
   if (pingAir == 0 || pongAir == 0) return p;  // invalid radio settings: keep the defaults
   // The receiver may still be sending a status when the ping arrives: allow 1 s of delay.

@@ -6,7 +6,19 @@
 
 #include "project_config.h"
 #include "protocol.h"
+#include "../webasto_core/lora_airtime.h"
 #include "../webasto_core/tx_power.h"
+
+namespace lora {
+// Preamble of the sender's packets (Command, Ping). Long when the receiver scans with CAD in Sleep
+// (RX_LORA_CAD), else the library default of 8 symbols. The receiver's own packets keep 8.
+#if RX_LORA_CAD
+constexpr uint16_t kCommandPreambleSyms =
+    (uint16_t)wakePreambleSyms(RX_SLEEP_FLOOR_MS, LORA_SF, (uint32_t)LORA_BW);
+#else
+constexpr uint16_t kCommandPreambleSyms = 8;
+#endif
+}  // namespace lora
 
 class LoRaLink {
  public:
@@ -27,6 +39,18 @@ class LoRaLink {
   void sleep();  // SX1276 sleep mode (about 0.2 uA), before deep sleep of the host
   bool recv(proto::Packet& pkt, int& rssi, float& snr);
 
+  // Receiver in Sleep: scan with CAD (channel activity detection) once per cadService() instead of
+  // listening continuously, radio in sleep mode in between (docs/power.md). Only the task that owns the
+  // SPI bus may call these. setCad(false) returns to continuous RX. While a scan hit holds the radio in
+  // RX (rxHold()), send() and setTxPowerDbm() return false so they do not abort the wake packet.
+  void setCad(bool on);
+  void cadService();  // call once per pass, after service(); a scan blocks for a few symbols
+  bool rxHold() const { return cadState == CadState::Hold; }
+  struct CadStats {
+    uint32_t scans = 0, hits = 0, falseHits = 0, timeouts = 0;
+  };
+  const CadStats& cadStats() const { return cadStat; }
+
   // Sets the TX power (2..20 dBm at the PA_BOOST pin; 20 dBm = PaDac 0x87 mode) at run time and puts the
   // radio back into continuous RX. Only the task that owns the SPI bus may call it. Returns false (nothing
   // changed) while a transmission is in flight or when the radio is not configured: try again next pass.
@@ -43,6 +67,16 @@ class LoRaLink {
   // After every reset: LORA_TX_POWER_DBM clamped to 2..20.
   int currentDbm = wh::dbmFromBuildFlag(LORA_TX_POWER_DBM);
   void logTxPower();           // "[LORA] TX power N dBm (PaConfig=.. PaDac=..)"
+
+  enum class CadState : uint8_t { Off, Idle, Hold };
+  bool cadWanted = false;
+  CadState cadState = CadState::Off;
+  uint32_t holdStartMs = 0;
+  uint32_t holdIsrCount = 0;
+  CadStats cadStat;
+  bool cadScanOnce();   // true: a LoRa preamble was detected, the radio is in continuous RX
+  void wakeRadio();     // CAD mode: sleep -> standby before a transmission
+  void restoreRx();     // continuous RX, or radio sleep in CAD mode
   
   // ISR packet buffer - stores complete packet read in ISR
   static volatile bool packetAvailable;       // Set by ISR when packet arrives

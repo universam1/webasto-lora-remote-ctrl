@@ -23,7 +23,7 @@ namespace rx {
 namespace {
 
 constexpr uint32_t kPeriodMs = 200;
-constexpr uint32_t kSleepFloorMs = 500;
+constexpr uint32_t kSleepFloorMs = RX_SLEEP_FLOOR_MS;  // also the LoRa CAD scan period
 constexpr uint32_t kStack = 3072;
 
 // OLED timeout inside Active: the display goes dark this long after the last button press, routed
@@ -195,6 +195,7 @@ void powerTaskFn(void*) {
 
     const bool sleep = out.state == wh::PowerState::Sleep;
     c.bleWanted.store(out.bleOn);
+    c.loraCad.store(RX_LORA_CAD && sleep);
     // The OLED is on in Active only, and only for kOledIdleMs after the last activity. lastState still
     // holds the previous state here, so the first pass in Active counts as activity.
     if (in.wakeLora || in.wakeButton || userCmd ||

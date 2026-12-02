@@ -164,6 +164,13 @@ void test_params_for_a_fast_profile_are_limited_by_the_cycle() {
   TEST_ASSERT_EQUAL_UINT32(p.timeoutMs + 500, p.intervalMs);
 }
 
+void test_params_with_a_wake_preamble_lengthen_the_ping() {
+  const RangeParams a = wh::rangeParamsFor(12, 125000, 5, 8, 12);
+  const RangeParams b = wh::rangeParamsFor(12, 125000, 5, 8, 12, 29);
+  TEST_ASSERT_TRUE(b.timeoutMs > a.timeoutMs);
+  TEST_ASSERT_TRUE(b.intervalMs >= a.intervalMs);
+}
+
 void test_params_for_invalid_radio_settings_keep_the_defaults() {
   const RangeParams d;
   const RangeParams p = wh::rangeParamsFor(3, 125000, 7, 8, 12);
@@ -191,6 +198,7 @@ int main() {
   RUN_TEST(test_restart_resets_statistics);
   RUN_TEST(test_params_for_the_long_range_profile);
   RUN_TEST(test_params_for_a_fast_profile_are_limited_by_the_cycle);
+  RUN_TEST(test_params_with_a_wake_preamble_lengthen_the_ping);
   RUN_TEST(test_params_for_invalid_radio_settings_keep_the_defaults);
   RUN_TEST(test_series_with_no_samples);
   return UNITY_END();
