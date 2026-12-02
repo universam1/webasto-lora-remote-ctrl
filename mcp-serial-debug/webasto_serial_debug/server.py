@@ -3,7 +3,7 @@
 Serial: attach without resetting the board, background ring buffer, grep/since reads,
 commands with wait-for-regex, reset with boot capture, health summary.
 BLE: scan, auth test, read/decode info + status, commands with result stages, history download,
-status watch. Every BLE call authenticates with BLE_PASSPHRASE (no BLE pairing).
+status watch. Every BLE call authenticates with the BLE passphrase (no BLE pairing).
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ mcp = FastMCP(
         "Debug the Webasto ESP32 boards (receiver, sender, simulator). Serial: attach opens WITHOUT "
         "resetting the board; read_log/send_command/health work on a background buffer. Call detach_all "
         "before flashing with PlatformIO or opening a port elsewhere. BLE (no pairing; every call runs the "
-        "app-level handshake with BLE_PASSPHRASE from include/credentials.h): ble_scan, ble_auth, ble_read, "
+        "app-level handshake with the passphrase from the passphrase parameter or env WEBASTO_BLE_PASSPHRASE): ble_scan, ble_auth, ble_read, "
         "ble_command (incl. history_get), ble_watch. The CAN "
         "sniffer is handled by the webasto-can-capture server."
     ),
@@ -251,9 +251,9 @@ async def ble_auth(name_or_address: str, wrong_passphrase: bool = False, passphr
     """Run only the application-level handshake (HELLO, CHALLENGE, PROOF, OK; docs/ble-pwa.md) and
     report ok, connect and handshake time and the decoded info. There is no BLE pairing.
     `name_or_address`: receiver | sender, a BLE name (Webasto-RX-89CA), a unique part of it, or a MAC.
-    Passphrase: parameter, else env WEBASTO_BLE_PASSPHRASE, else BLE_PASSPHRASE from include/credentials.h
-    (never logged). wrong_passphrase=True uses a random wrong key, expects the server MAC check to fail,
-    sends the unchecked proof and reports whether the device answers FAIL and drops the link."""
+    Passphrase: parameter, else env WEBASTO_BLE_PASSPHRASE (never logged). wrong_passphrase=True uses a
+    random wrong key, expects the server MAC check to fail, sends the unchecked proof and reports whether
+    the device answers FAIL and drops the link."""
     return _j(await B.guarded(ble_tool.auth(name_or_address, passphrase, wrong_passphrase), 60))
 
 

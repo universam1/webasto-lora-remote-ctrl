@@ -7,16 +7,16 @@ The receiver build publishes its state to an MQTT broker and accepts commands fr
 ### Build and setup
 
 - MQTT is compiled in with `-D ENABLE_MQTT_CONTROL=1` (set in `[env:receiver]`). `-D MQTT_ENABLE_DIAGNOSTIC_SENSORS=1` adds the diagnostic topics and entities and is set there too. `MQTT_ENABLE_OTA` is commented out.
-- Broker and WiFi values come from a valid NVS record (namespace `sec`, key `net`, read by `secrets::net()`) or else from `include/credentials.h`. Nothing writes the NVS record yet. The exact defines are in `include/credentials.h.template`; the README owns the setup walkthrough.
+- Broker and WiFi values come only from an NVS record (namespace `sec`, key `net`, read by `secrets::net()`), written by the setup from the PWA ([ble-pwa.md](ble-pwa.md), section Provisioning). A receiver that is not set up has no WiFi and no MQTT and logs `[secrets] WiFi and MQTT not set up`. The client id `MQTT_CLIENT_ID` is a build value (default `webasto_receiver` in `include/project_config.h`).
 - The topic base is `MQTT_TOPIC_BASE` (default `webasto/receiver`) and the discovery prefix is `MQTT_DISCOVERY_PREFIX` (default `homeassistant`). All topics below are relative to the base.
-- The connection is plain TCP, no TLS. The template uses port 1883.
+- The connection is plain TCP, no TLS. The port is set in the setup; the PWA field defaults to 1883.
 - WiFi can join one WPA2-Enterprise (PEAP) network and two WPA2-PSK networks, strongest visible known network first. Connect timeouts, back-off and fast reconnect are in `docs/power.md`, section "WiFi connect and recovery".
 - In light sleep the receiver may be unreachable for a while. Wake behavior and the passive publish window are in `docs/power.md`.
 
 ### Connection
 
 - One task, `netTask` (core 0, priority 2, 50 ms loop), owns WiFi and the MQTT client. Other tasks reach it only through queues and a snapshot buffer.
-- Client ID is `MQTT_CLIENT_ID`. User name and password are sent only when `MQTT_USERNAME` is not empty.
+- Client ID is `MQTT_CLIENT_ID`. User name and password are sent only when the user name from the setup is not empty.
 - Last will: `availability` = `offline`, retained, QoS 1. After the connect and the discovery messages the receiver publishes `online` (retained).
 - Keep-alive 60 s. Socket timeout 2 s, so one connect attempt can block the net task for up to about 2 s. Client buffer 1280 bytes.
 - Reconnect back-off: 1 s, 2 s, 4 s, up to 30 s, reset after a successful connect.

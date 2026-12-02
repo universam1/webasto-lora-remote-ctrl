@@ -1,5 +1,4 @@
 #include "encryption.h"
-#include "psk_hex.h"
 #include "mbedtls/aes.h"
 
 namespace crypto {
@@ -8,14 +7,6 @@ uint8_t AES128CTR::psk[AES128CTR::KEY_SIZE] = {0};
 
 void AES128CTR::setKey(const uint8_t key[KEY_SIZE]) {
   memcpy(psk, key, KEY_SIZE);
-}
-
-bool AES128CTR::setKeyHex(const char* hex) {
-  uint8_t k[KEY_SIZE];
-  if (!wh::parsePskHex(hex, k)) return false;
-  setKey(k);
-  memset(k, 0, sizeof k);
-  return true;
 }
 
 void AES128CTR::buildNonce(uint8_t nonce[NONCE_SIZE], uint32_t seq, uint8_t src, uint8_t dst) {

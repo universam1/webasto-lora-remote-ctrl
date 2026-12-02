@@ -967,7 +967,7 @@ void setup()
   ui.setLine(4, "start|stop|climate");
   ui.render();
 
-  // Initialize encryption (key from include/credentials.h)
+  // LoRa key from NVS (secrets::loraKey); random when the sender is not set up
   {
     uint8_t loraKey[wsec::kLoraKeyLen];
     secrets::loraKey(loraKey);

@@ -31,24 +31,18 @@ Pins and schematics are in [docs/hw/](docs/hw/README.md). The board has no 32 kH
 ## Quick start
 
 1. Open the folder in VS Code with PlatformIO installed.
-2. Copy `include/credentials.h.template` to `include/credentials.h` and fill it in. The file is mandatory for every firmware build and is gitignored. The build stops without it, without a `BLE_PASSPHRASE` of at least 12 characters, or without a valid `LORA_PSK_HEX`. In a git worktree, symlink the file from the main checkout.
-3. Generate the LoRa key with `openssl rand -hex 16` and set it in the same file. Sender and receiver must use the same key, so flash both after a change.
-
-   ```cpp
-   #define LORA_PSK_HEX "00112233445566778899aabbccddeeff"  // your own value, 32 hex characters
-   #define BLE_PASSPHRASE "at least 12 characters"
-   ```
-
-4. Flash both boards.
+2. Flash both boards. A build needs no secrets file.
 
    ```
    pio run -e sender -t upload
    pio run -e receiver -t upload
    ```
 
-   Both are ESP-IDF builds (Arduino as a component). A clean build takes 2 to 9 min. Flash both boards whenever the LoRa packet layout or the `LORA_PSK_HEX` changes (protocol v6, see [docs/protocol.md](docs/protocol.md)).
+   Both are ESP-IDF builds (Arduino as a component). A clean build takes 2 to 9 min. Flash both boards whenever the LoRa packet layout changes (protocol v6, see [docs/protocol.md](docs/protocol.md)).
 
-5. For a first test on the vehicle, add `-D CAN_ALLOW_TX=0` to the receiver build flags. The receiver then listens only and transmits nothing on the bus.
+3. Set up both boards from the PWA ([docs/ble-pwa.md](docs/ble-pwa.md), section Provisioning). Enter one passphrase under Einstellungen, Zugang. On each board open the menu item Einrichten, then in the PWA "Gerät einrichten" type the 10 character code from the display and send the keys, the WLAN and, for the receiver, MQTT. Both boards get the same LoRa key and BLE key from the passphrase. A board that is not set up uses random keys and reaches nothing.
+
+4. For a first test on the vehicle, add `-D CAN_ALLOW_TX=0` to the receiver build flags. The receiver then listens only and transmits nothing on the bus.
 
 Other build options: `-D UI_LANG_EN` for English OLED texts, `-D ENABLE_BLE=1` in `[env:sender]` for BLE on the sender (remove it to build without BLE), and the environments listed in `platformio.ini` for the sniffer, the W-BUS build and the bench simulator.
 

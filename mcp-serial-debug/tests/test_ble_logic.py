@@ -239,21 +239,24 @@ def test_wrong_server_mac_and_wrong_proof():
         A.Session(K).seal(A.CHR_COMMAND, b"x")  # not authenticated
 
 
-def test_passphrase_sources(tmp_path, monkeypatch):
-    creds = tmp_path / "credentials.h"
-    creds.write_text('#define WIFI_PASSWORD "secret"\n  #define BLE_PASSPHRASE "a \\"quoted\\" phrase"\n')
+def test_passphrase_sources(monkeypatch):
     monkeypatch.delenv("WEBASTO_BLE_PASSPHRASE", raising=False)
-    assert A.resolve_passphrase(None, creds) == ('a "quoted" phrase', f"BLE_PASSPHRASE in {creds}")
-    assert A.resolve_passphrase("parameter phrase", creds) == ("parameter phrase", "parameter")
-    monkeypatch.setenv("WEBASTO_BLE_PASSPHRASE", "environment phrase")
-    assert A.resolve_passphrase(None, creds) == ("environment phrase", "env WEBASTO_BLE_PASSPHRASE")
-    monkeypatch.delenv("WEBASTO_BLE_PASSPHRASE")
     with pytest.raises(A.AuthError) as e:
-        A.resolve_passphrase("too short", creds)
+        A.resolve_passphrase(None)
+    assert "passphrase" in str(e.value) and "WEBASTO_BLE_PASSPHRASE" in str(e.value)
+    assert A.resolve_passphrase("parameter phrase") == ("parameter phrase", "parameter")
+    monkeypatch.setenv("WEBASTO_BLE_PASSPHRASE", "environment phrase")
+    assert A.resolve_passphrase(None) == ("environment phrase", "env WEBASTO_BLE_PASSPHRASE")
+    assert A.resolve_passphrase("") == ("environment phrase", "env WEBASTO_BLE_PASSPHRASE")
+    assert A.resolve_passphrase("parameter phrase") == ("parameter phrase", "parameter")
+    monkeypatch.setenv("WEBASTO_BLE_PASSPHRASE", "too short")
+    with pytest.raises(A.AuthError) as e:
+        A.resolve_passphrase(None)
     assert "too short" not in str(e.value)  # the value never shows up in a message
-    with pytest.raises(A.AuthError):
-        A.resolve_passphrase(None, tmp_path / "missing.h")
-    assert "secret" not in repr(A.Session(K))
+    with pytest.raises(A.AuthError) as e:
+        A.resolve_passphrase("short one")
+    assert "short one" not in str(e.value)
+    assert "environment phrase" not in repr(A.Session(K))
 
 
 # ---- tool flows against the fake device

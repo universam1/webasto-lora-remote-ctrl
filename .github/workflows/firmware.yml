@@ -1,8 +1,7 @@
 name: Firmware build and native tests
 
 # Builds sender and receiver (both ESP-IDF with Arduino as a component) and runs the host unit tests on every push to main and
-# every pull request that touches firmware sources or build files. include/credentials.h is not in
-# git: the jobs create it from the template with a dummy BLE passphrase and LoRa key (no real secrets).
+# every pull request that touches firmware sources or build files. The build needs no secrets file.
 
 on:
   push:
@@ -66,11 +65,4 @@ jobs:
           path: ~/.platformio
           key: pio-idf-${{ hashFiles('platformio.ini', 'sdkconfig.defaults') }}
       - run: pip install platformio
-      - name: Dummy credentials
-        run: |
-          sed -e 's/^#define BLE_PASSPHRASE ""$/#define BLE_PASSPHRASE "ci-dummy-passphrase"/' \
-              -e 's/^#define LORA_PSK_HEX ""$/#define LORA_PSK_HEX "00112233445566778899aabbccddeeff"/' \
-            include/credentials.h.template > include/credentials.h
-          grep -q 'BLE_PASSPHRASE "ci-dummy-passphrase"' include/credentials.h
-          grep -q 'LORA_PSK_HEX "00112233445566778899aabbccddeeff"' include/credentials.h
       - run: pio run -e sender -e receiver

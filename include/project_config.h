@@ -1,27 +1,8 @@
 #pragma once
 
-// Local secrets (not in git): WiFi, MQTT, the LoRa key and the BLE passphrase. Included for every role,
-// so the sender (no MQTT) also gets BLE_PASSPHRASE. MANDATORY: there are no defaults, the build
-// stops when the file or the BLE passphrase is missing (in a git worktree: symlink the file from
-// the main checkout).
-#if !__has_include("credentials.h")
-#error "include/credentials.h is missing. Copy 'credentials.h.template' to include/credentials.h and fill it in (in a git worktree: ln -s <main checkout>/include/credentials.h include/credentials.h)."
-#endif
-#include "credentials.h"
-
-// LoRa key: mandatory, no default (the old built-in key was public in the repository).
-#include "psk_hex.h"
-#ifndef LORA_PSK_HEX
-#error "include/credentials.h: LORA_PSK_HEX is not defined. Add '#define LORA_PSK_HEX \"<32 hex characters>\"' (openssl rand -hex 16), same value on sender and receiver."
-#endif
-static_assert(wh::validPskHex(LORA_PSK_HEX, sizeof(LORA_PSK_HEX) - 1), "include/credentials.h: LORA_PSK_HEX needs exactly 32 hex characters (0-9, a-f).");
-
-#if defined(ENABLE_BLE) && ENABLE_BLE
-#ifndef BLE_PASSPHRASE
-#error "include/credentials.h: BLE_PASSPHRASE is not defined. Add '#define BLE_PASSPHRASE \"...\"' with at least 12 characters, see docs/ble-pwa.md."
-#endif
-static_assert(sizeof(BLE_PASSPHRASE) - 1 >= 12, "include/credentials.h: BLE_PASSPHRASE needs at least 12 characters.");
-#endif
+// Secrets (LoRa key, BLE key, WiFi, MQTT) are not compiled in. They live only in NVS, written by the
+// BLE setup from the PWA (docs/ble-pwa.md, section Provisioning). A device that is not set up draws
+// random keys at every boot and is reachable only through the setup window (lib/common/secrets.cpp).
 
 // -------------------------
 // Board pinout (TTGO LoRa32 SX1276 OLED, https://makeradvisor.com/esp32-sx1276-lora-ssd1306-oled)
@@ -98,7 +79,7 @@ static_assert(sizeof(BLE_PASSPHRASE) - 1 >= 12, "include/credentials.h: BLE_PASS
 // Firmware version (SemVer), reported to Home Assistant as sw_version. Bump it with every change to
 // the firmware (CLAUDE.md, Rules).
 #ifndef FW_VERSION
-#define FW_VERSION "1.5.0"
+#define FW_VERSION "1.6.0"
 #endif
 
 // GitHub repository the devices take firmware releases from (lib/common/fw_update.cpp).
@@ -293,32 +274,15 @@ static_assert(sizeof(BLE_PASSPHRASE) - 1 >= 12, "include/credentials.h: BLE_PASS
 
 #ifdef ENABLE_MQTT_CONTROL
 
-// WiFi & MQTT credentials - Include from separate file (not in git)
-// Copy include/credentials.h.template to include/credentials.h and fill in your credentials
-#include "credentials.h"
-
-// Two additional WPA2-PSK networks (for example a camper router and a phone hotspot).
-// Define them in credentials.h; an empty SSID disables the slot. The manager scans and joins the
-// strongest visible known network, so the order does not matter.
-#ifndef WIFI_PSK1_SSID
-#define WIFI_PSK1_SSID ""
-#endif
-#ifndef WIFI_PSK1_PASSWORD
-#define WIFI_PSK1_PASSWORD ""
-#endif
-#ifndef WIFI_PSK2_SSID
-#define WIFI_PSK2_SSID ""
-#endif
-#ifndef WIFI_PSK2_PASSWORD
-#define WIFI_PSK2_PASSWORD ""
+// MQTT client id: compiled in, not a secret. The Home Assistant discovery unique ids use it.
+#ifndef MQTT_CLIENT_ID
+#define MQTT_CLIENT_ID "webasto_receiver"
 #endif
 
 // WiFi connection parameters
 #ifndef MQTT_WIFI_RETRY_INTERVAL_MS
 #define MQTT_WIFI_RETRY_INTERVAL_MS 5000 // Retry every 5s if failed
 #endif
-
-// NOTE: MQTT broker credentials are now in credentials.h (not in git)
 
 // MQTT topics
 #ifndef MQTT_TOPIC_BASE

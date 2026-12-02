@@ -2,9 +2,9 @@
 
 #include <Arduino.h>
 #include <Preferences.h>
+#include <esp_random.h>
 
 #include "project_config.h"
-#include "psk_hex.h"
 
 namespace secrets {
 namespace {
@@ -29,49 +29,28 @@ bool loadKey(const char* key, size_t len, uint8_t* out) {
 
 }  // namespace
 
+// Not set up: a random key for this boot. It matches no other device, so LoRa packets decrypt to
+// noise and a normal BLE handshake fails; only the setup window (its own key from the code) gets in.
+// Called after the radio stack runs (LoRa and BLE start late in setup), so esp_fill_random has entropy.
 void loraKey(uint8_t out[wsec::kLoraKeyLen]) {
   if (loadKey("lora", wsec::kLoraKeyLen, out)) {
     Serial.println("[secrets] LoRa key from NVS");
     return;
   }
-  if (!wh::parsePskHex(LORA_PSK_HEX, out)) {  // the build already refuses an invalid value
-    memset(out, 0, wsec::kLoraKeyLen);
-    Serial.println("[secrets] LORA_PSK_HEX invalid");
-    return;
-  }
-  Serial.println("[secrets] LoRa key from the build");
+  esp_fill_random(out, wsec::kLoraKeyLen);
+  Serial.println("[secrets] LoRa key not set up (random until the setup)");
 }
 
-void bleKey(const uint8_t fallback[wsec::kBleKeyLen], uint8_t out[wsec::kBleKeyLen]) {
+void bleKey(uint8_t out[wsec::kBleKeyLen]) {
   if (loadKey("ble", wsec::kBleKeyLen, out)) {
     Serial.println("[secrets] BLE key from NVS");
     return;
   }
-  memcpy(out, fallback, wsec::kBleKeyLen);
-  Serial.println("[secrets] BLE key from the build");
+  esp_fill_random(out, wsec::kBleKeyLen);
+  Serial.println("[secrets] BLE key not set up (random until the setup)");
 }
 
 #ifdef ENABLE_MQTT_CONTROL
-namespace {
-bool fillCompiled(wsec::NetRecord& rec) {
-  memset(&rec, 0, sizeof rec);
-  bool ok = true;
-  ok &= wsec::setStr(rec.wifi[0].ssid, sizeof rec.wifi[0].ssid, MQTT_WIFI_SSID);
-  ok &= wsec::setStr(rec.wifi[0].user, sizeof rec.wifi[0].user, MQTT_WIFI_USERNAME);
-  ok &= wsec::setStr(rec.wifi[0].password, sizeof rec.wifi[0].password, MQTT_WIFI_PASSWORD);
-  ok &= wsec::setStr(rec.wifi[0].anonymousId, sizeof rec.wifi[0].anonymousId, MQTT_WIFI_ANONYMOUS_ID);
-  ok &= wsec::setStr(rec.wifi[1].ssid, sizeof rec.wifi[1].ssid, WIFI_PSK1_SSID);
-  ok &= wsec::setStr(rec.wifi[1].password, sizeof rec.wifi[1].password, WIFI_PSK1_PASSWORD);
-  ok &= wsec::setStr(rec.wifi[2].ssid, sizeof rec.wifi[2].ssid, WIFI_PSK2_SSID);
-  ok &= wsec::setStr(rec.wifi[2].password, sizeof rec.wifi[2].password, WIFI_PSK2_PASSWORD);
-  ok &= wsec::setStr(rec.broker, sizeof rec.broker, MQTT_BROKER);
-  ok &= wsec::setStr(rec.mqttUser, sizeof rec.mqttUser, MQTT_USERNAME);
-  ok &= wsec::setStr(rec.mqttPassword, sizeof rec.mqttPassword, MQTT_PASSWORD);
-  rec.mqttPort = MQTT_PORT;
-  return ok;
-}
-}  // namespace
-
 const wsec::NetRecord& net() {
   static wsec::NetRecord rec;
   static bool done = false;
@@ -85,8 +64,9 @@ const wsec::NetRecord& net() {
     return rec;
   }
 
-  const bool ok = fillCompiled(rec);
-  Serial.printf("[secrets] WiFi and MQTT from the build%s\n", ok ? "" : " (a value was cut to fit)");
+  memset(&rec, 0, sizeof rec);  // not set up: no WiFi slot and no broker, netTask stays idle
+  wsec::finalizeNetRecord(rec);
+  Serial.println("[secrets] WiFi and MQTT not set up");
   return rec;
 }
 #endif
@@ -141,20 +121,17 @@ bool eraseAll() {
   return ok;
 }
 
-void netBase(bool compiledOnly, wsec::NetRecord& out) {
+void netBase(bool empty, wsec::NetRecord& out) {
 #ifdef ENABLE_MQTT_CONTROL
-  if (compiledOnly) {
-    memset(&out, 0, sizeof out);
-    fillCompiled(out);
-    wsec::finalizeNetRecord(out);
-  } else {
+  if (!empty) {
     out = net();
+    return;
   }
 #else
-  (void)compiledOnly;
+  (void)empty;
+#endif
   memset(&out, 0, sizeof out);
   wsec::finalizeNetRecord(out);
-#endif
 }
 
 }  // namespace secrets

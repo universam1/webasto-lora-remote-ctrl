@@ -103,9 +103,8 @@ per direction, the characteristic number as AAD). `webasto_serial_debug/ble_auth
 `lib/webasto_core/ble_session.h` and `pwa/blecrypto.js`; it checks the server MAC before it sends the
 proof and drops frames that are forged, replayed or moved to another characteristic.
 
-- Passphrase source, in this order: the `passphrase` parameter, env `WEBASTO_BLE_PASSPHRASE`, the
-  `BLE_PASSPHRASE` define in `../include/credentials.h` (the server parses only that line). It is
-  never logged or returned. The key (PBKDF2, 20000 iterations) is derived once per server process.
+- Passphrase source, in this order: the `passphrase` parameter, env `WEBASTO_BLE_PASSPHRASE`. Use the
+  passphrase the device was set up with. It is never logged or returned. The key (PBKDF2, 20000 iterations) is derived once per server process.
 - A device that gets a wrong proof answers FAIL and drops the link; a link that does not
   authenticate within 5 s is dropped too.
 

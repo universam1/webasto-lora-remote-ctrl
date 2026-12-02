@@ -225,7 +225,7 @@
     if (!r.ok) { dev.disconnect(); return { ok: false, role: c.info.role, text: failText(_t('Löschen'), r) }; }
     var cm = await commit(dev, progress);
     if (!cm.ok) { cm.role = c.info.role; return cm; }
-    return { ok: true, role: c.info.role, text: _t('Alles gelöscht. Das Gerät startet neu und nutzt die eingebauten Werte.') };
+    return { ok: true, role: c.info.role, text: _t('Alles gelöscht. Das Gerät startet neu, ohne Schlüssel, WLAN und MQTT. Zum Verbinden neu einrichten (am Gerät im Menü „Einrichten“).') };
   }
 
   return {

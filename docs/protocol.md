@@ -118,6 +118,6 @@ CRC-16/CCITT-FALSE: polynomial 0x1021, initial value 0xFFFF, no reflection, no f
 
 ### Tests
 
-Host tests: `test/test_protocol` (sizes, round trip, CRC coverage of `txDbm`, magic mismatch), `test/test_psk_hex`. Run them with `tools/run_native_tests.sh -f test_protocol`.
+Host tests: `test/test_protocol` (sizes, round trip, CRC coverage of `txDbm`, magic mismatch). Run them with `tools/run_native_tests.sh -f test_protocol`.
 
 Open items: see [ideas](ideas.md).

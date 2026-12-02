@@ -13,14 +13,13 @@
 #include "fw_update.h"
 #include "prov_control.h"
 #include "history_store.h"
-#include "ble_key.h"
 #include "secrets.h"
 #include "project_config.h"
 #include "status_codec.h"
 #include "task_stacks.h"
 #include "task_utils.h"
 
-// kBleKey is derived from BLE_PASSPHRASE of include/credentials.h at build time (tools/ble_key.py).
+// The BLE key comes from NVS (secrets::bleKey); a device that is not set up uses a random one.
 
 namespace rx {
 namespace {
@@ -130,7 +129,7 @@ void startBleTask() {
   }
   Serial.printf("[setup] BLE name: %s\n", name);
   uint8_t bleKey[wsec::kBleKeyLen];
-  secrets::bleKey(kBleKey, bleKey);
+  secrets::bleKey(bleKey);
   const bool bleBegun = g_ble.begin(ctx().cmdQueue, ble::RoleReceiver, transport, FW_VERSION, name, bleKey);
   memset(bleKey, 0, sizeof bleKey);
   if (!bleBegun) {
