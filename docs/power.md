@@ -1,295 +1,97 @@
-# Power saving concept for the receiver (draft, not implemented)
+# Receiver power: states, WiFi, measurements
 
-Status 2026-12-01: first current measurement on the bench, see "Current measurement 2026-12-01"
-at the end (Sleep 41 mA, Active 140-150 mA at the 5 V USB input). The figures in the older
-sections below are datasheet estimates from 2026-11-30.
+The receiver runs on the vehicle's board battery or on its own cell, so idle current matters. It uses automatic light sleep on an ESP-IDF build (Arduino as an IDF component). There is no deep sleep. WiFi and MQTT stay associated, LoRa stays in continuous receive, and BLE and the OLED are off in Sleep. Logic is in `lib/webasto_core/power_policy.h` (native tests in `test/test_power_policy/`), applied by `src/receiver/power_task.cpp`. Both exist only in the receiver (`[env:receiver]`).
 
-## Where we stand
+## Power states
 
-- **The receiver never sleeps.** `src/receiver/main.cpp` says so explicitly (Phase D removed
-  deep sleep), and `platformio.ini` builds with `-D DISABLE_SLEEP=1`. The constants
-  `RX_IDLE_SLEEP_MS`, `RX_IDLE_LISTEN_WINDOW_MS` and `RX_OFF_EXTENDED_WAKE_MS` in
-  `include/project_config.h` are left over from the old deep-sleep design and are unused.
-- **Always on:** WiFi + MQTT (state every 10–60 s, `lib/common/net_task.cpp`), BLE advertising
-  every 500 ms, OLED, seven tasks (2–100 ms), the TWAI driver, LoRa in continuous receive.
-  Estimated load 60–120 mA at 5 V, roughly 1 Ah per day on the 12 V side.
-- **CAN is already woken rarely.** `CanMonitor::wantWake` sends a wake frame only while the
-  heater is heating or running on, the bus has been silent for 2 s and the roof unit sent
-  within the last 40 min, then at most every `CAN_WAKE_INTERVAL_MS` (60 s). In idle the
-  receiver sends nothing on the bus. A wake without a mode change keeps the bus awake for only
-  about 5 s (measured, see `can/webasto.md`, "Bus behaviour").
-- **LoRa status sending** (`lib/webasto_core/send_policy.h`): only inside the 30 min window
-  after the last sender packet; every 30 s in climate mode, 15 s while heating, 120 s idle.
-
-## Can the LoRa chip wake the ESP32?
-
-Yes. DIO0 is wired to GPIO26 on the TTGO LoRa32 (`LORA_DIO0`), an RTC-capable pin, so it can
-wake the ESP32 from light sleep and deep sleep when a packet has been received (RxDone). The
-SX1276 must stay in continuous receive for that.
-
-- SX1276 continuous RX is about 11 mA at 3.3 V. That becomes the dominant consumer; the ESP32
-  itself is about 0.8 mA in light sleep and 0.01 mA in deep sleep.
-- **Light sleep is preferred over deep sleep:**
-  - RAM stays: the 24 h history, the climate session and the LoRa ACK tracker survive. RTC RAM
-    is only 8 KB.
-  - No reboot (0.5–1 s) and no LoRa re-init: `LoRa.begin()` resets the chip through the RST
-    pin, which would lose a packet that just arrived.
-  - The extra 0.8 mA is irrelevant next to the 11 mA of the radio.
-- **Later option:** duty-cycled receive (channel activity detection) with a long preamble
-  from the sender. It would cut the radio to below 1 mA at the price of about 1 s more latency.
-  Decide after measuring.
-
-## Proposed states
-
-1. **Sleep (default).** Light sleep; WiFi, BLE, OLED and the TWAI driver are off; LoRa in
-   continuous RX. Wake sources: DIO0 (LoRa packet), the button (GPIO0), a timer.
-2. **Passive wake (about 2× per day).**
-   1. Connect WiFi first. If that fails, go back to sleep immediately **without waking the CAN
-      bus** (there is nobody to report to), with a back-off before the next try.
-   2. If WiFi works: wake the bus once, listen for about 6 s, publish over MQTT, go to sleep.
-3. **Active.** A LoRa command, the button or an MQTT command switches everything on as today.
-   After about 10 min without activity (and after run + run-on) fall back to sleep.
-
-**Climate mode (decision 2026-11-30).** An active climate session keeps the receiver in Active
-(no timer-driven measuring in Sleep). The DS18B20 is on the receiver, so the CAN bus is needed
-only to start the heater; the bus may sleep while the receiver stays awake. While the heater
-runs, wake the bus after the start, shortly before the expected end and after the stop, instead
-of every 60 s.
-
-**Free data.** If another unit wakes the bus (door, ignition), the CAN RX pin (GPIO25, RTC
-capable) can wake the ESP32, which then reads voltage, outside temperature, odometer and fuel
-without waking the bus itself. To test: does the RX pin stay quiet while the bus sleeps?
-
-## Power states, triggers and timeouts (overview)
-
-Status 2026-11-30: logic in `lib/webasto_core/power_policy.h` (native tests in
-`test/test_power_policy/`), applied by `src/receiver/power_task.cpp`. It is only active in
-the receiver (`[env:receiver]`, IDF only since 2026-11-30). Bench-tested 2026-11-30 (Active -> Sleep after 60 s, LoRa query answered from Sleep, no current measurement yet); not tested in a
-device yet.
-
-**What runs in each state**
+What runs in each state:
 
 | | Sleep | Passive | Active |
 | --- | --- | --- | --- |
-| CPU | automatic light sleep whenever all tasks wait; 40 MHz between, 240 MHz when busy | as Sleep, but CAN driver on | as today (240 MHz) |
+| CPU | automatic light sleep whenever all tasks wait and no driver holds a PM lock; frequency between 26 MHz (the crystal) and 240 MHz | awake (CAN driver installed, tasks at normal periods; measured 87 mA) | 240 MHz, no light sleep (measured mean CPU 240.0 MHz) |
 | LoRa SX1276 | continuous RX, DIO0 wakes the CPU | continuous RX | continuous RX |
-| BLE | off (`NimBLEDevice::deinit`), no 32 kHz crystal | off | on, advertising every 1.0 s |
-| WiFi / MQTT | stays associated (modem sleep at DTIM) | connected, publishes once | connected |
-| CAN (TWAI) | driver uninstalled, TX recessive, Rs high (standby) | listen-only, one wake frame after WiFi is up | as today |
-| Task periods | at least 100 ms each (`rt::setLoopFloorMs`) | normal (2–100 ms) | normal |
-| OLED | off | off | on (follows the power state, no own timeout since 2026-11-30) |
+| BLE | off (`NimBLEDevice::deinit`) | off | on, advertising every 1.0 s, see [ble-pwa.md](ble-pwa.md) |
+| WiFi and MQTT | associated, modem sleep `WIFI_PS_MAX_MODEM` | associated, publishes once | associated |
+| CAN (TWAI) | driver uninstalled, TX (GPIO32) held recessive, Rs high (standby; firmware only until the wire exists, see "Rs pin wiring") | listen-only, one wake frame after MQTT is up | as in Passive, normal mode only while sending |
+| Task periods | at least 500 ms each (`kSleepFloorMs`, `rt::setLoopFloorMs`), canTask 100 ms while suspended | normal (2 to 100 ms) | normal |
+| OLED | off | off | on until `RX_OLED_IDLE_MS` without input, see "OLED rule" |
 
-**Transitions**
+Transitions:
 
 | From | Trigger | To | Notes |
 | --- | --- | --- | --- |
-| Boot | power on | Active | first passive window 12 h after boot |
-| Active | no activity for 10 min | Sleep | activity: LoRa command, routed command, menu open, BLE connection; Heating, RunOn, Ventilating, an active climate session or a pending heater request hold Active |
-| Sleep | valid LoRa command from the sender | Active | DIO0 high wakes the CPU, loraTask reads the packet |
-| Sleep | menu opened (long press GPIO0) | Active | GPIO0 low wakes the CPU; a short press only wakes the CPU and does not count |
-| Sleep | MQTT command | Active | arrives over the associated WiFi |
+| Boot | power on | Active | boot counts as activity; first passive window one `passiveIntervalMs` after boot |
+| Active | no activity for `activeIdleMs` | Sleep | activity is a LoRa command, any button press or open menu, a routed command (MQTT, BLE, LoRa, menu), a climate wake or a BLE connection; Heating, RunOn, Ventilating or a pending heater request hold Active |
+| Sleep or Passive | LoRa packet from the sender, button, routed command, climate wake | Active | DIO0 high or GPIO0 low wakes the CPU; an MQTT command arrives over the associated link |
 | Sleep | timer: next passive time reached | Passive | `esp_sleep_enable_timer_wakeup` to that time |
-| Sleep | CAN RX (GPIO25) goes dominant, i.e. another unit woke the bus | Passive, without own wake frame | level wake source armed only in Sleep and outside the 30 min hold-off after a window; assumes RX stays quiet while the bus sleeps (`RX_SLEEP_CAN_WAKE`), to confirm in the car |
-| Passive | no MQTT connection within 30 s | Sleep | bus is **not** woken; retry after the back-off below |
-| Passive | MQTT up | (Listen) | one wake frame (skipped after a CAN RX wake), listen 6 s |
-| Passive (Listen) | 6 s passed | (Publish) | forced state publish |
-| Passive (Publish) | publish done | Sleep | next window in 12 h, failure counter cleared |
-| Passive (Publish) | no publish within 10 s | Sleep | counted as failure, back-off |
-| Passive | LoRa, menu, MQTT or BLE | Active | |
+| Sleep | CAN RX (GPIO25) goes dominant | Passive, without own wake frame | another unit woke the bus; ignored for `canWakeHoldoffMs` after a window; enabled by `RX_SLEEP_CAN_WAKE` (default 1) |
+| Passive | no MQTT connection within `wifiWaitMs` | Sleep | bus is not woken, next try after `wifiRetryDelayMs()`, failure counter incremented |
+| Passive | MQTT up | Listen | one wake frame (skipped after a CAN RX wake), listen for `listenMs` |
+| Passive (Listen) | `listenMs` passed | Publish | forced state publish |
+| Passive (Publish) | publish done | Sleep | next window after `passiveIntervalMs`, failure counter cleared |
+| Passive (Publish) | no publish within `publishWaitMs` | Sleep | counted as failure, back-off |
 
-**Timeouts and intervals**
+Timeouts and intervals:
 
-| Name | Value | Where | Meaning |
-| --- | --- | --- | --- |
-| `activeIdleMs` | 10 min | `PowerParams` | Active without activity, then Sleep |
-| `passiveIntervalMs` | 12 h | `PowerParams` | timer between passive windows |
-| `wifiWaitMs` | 30 s | `PowerParams` | Passive: wait for MQTT |
-| `listenMs` | 6 s | `PowerParams` | Passive: listen after the wake frame |
-| `publishWaitMs` | 10 s | `PowerParams` | Passive: wait for the publish |
-| `wifiRetryDelayMs()` | 10, 20, 40, 80 … min, at most 12 h | `power_policy.h` | back-off after failed windows |
-| `canWakeHoldoffMs` | 30 min | `PowerParams` | CAN RX wake ignored after a window |
-| sleep floor | 100 ms | `power_task.cpp` | minimum task period in Sleep |
-| `LORA_SENDER_ACTIVE_MS` | 30 min | `project_config.h` | LoRa status window (unchanged) |
-| `CAN_WAKE_INTERVAL_MS` | 60 s | `project_config.h` | wake frames while heating (unchanged, Active only) |
-| BLE auth timeout | 5 s | `ble_session.h` | unauthenticated link dropped |
+| Name | Default | Bench build | Where | Meaning |
+| --- | --- | --- | --- | --- |
+| `activeIdleMs` | 10 min | `RX_ACTIVE_IDLE_MS` 60 s | `PowerParams` | Active without activity, then Sleep |
+| `passiveIntervalMs` | 12 h | `RX_PASSIVE_INTERVAL_MS` 120 s | `PowerParams` | timer between passive windows |
+| `wifiWaitMs` | 30 s | | `PowerParams` | Passive: wait for MQTT |
+| `listenMs` | 6 s | | `PowerParams` | Passive: listen after the wake frame |
+| `publishWaitMs` | 10 s | | `PowerParams` | Passive: wait for the publish |
+| `wifiRetryDelayMs()` | 10, 20, 40, 80 min and so on, at most 12 h | | `power_policy.h` | delay after consecutive failed windows |
+| `canWakeHoldoffMs` | 30 min | | `PowerParams` | CAN RX wake ignored after a window |
+| `kSleepFloorMs` | 500 ms | | `power_task.cpp` | minimum task period in Sleep |
+| `RX_OLED_IDLE_MS` | 30 min | | `power_task.cpp` | OLED timeout inside Active |
+| `LORA_SENDER_ACTIVE_MS` | 30 min | | `project_config.h` | LoRa status replies only this long after the last sender packet |
+| `CAN_WAKE_INTERVAL_MS` | 60 s | | `project_config.h` | wake frames while heating |
+| `kAuthTimeoutMs` | 5 s | | `ble_session.h` | unauthenticated BLE link dropped |
 
-**Open in this design**
+`platformio.ini` sets the bench values (`RX_ACTIVE_IDLE_MS`, `RX_PASSIVE_INTERVAL_MS`, `RX_POWER_STATS`) in `[env:receiver]`, so a build from the repository uses them. `RX_POWER_STATS` prints sleep statistics every 10 s and keeps the CPU awake, so leave it off when measuring current. `RX_IDLE_SLEEP_MS`, `RX_IDLE_LISTEN_WINDOW_MS` and `RX_OFF_EXTENDED_WAKE_MS` in `include/project_config.h` are unused leftovers of the former deep-sleep design.
 
-- Climate mode: an active climate session holds Active (decided, implemented in `power_task.cpp`).
-  The idea of a measuring timer in Sleep was dropped.
-- CAN RX wake: assumed quiet while the bus sleeps (decision 2026-11-30); confirm in the installed state. If it is not quiet, build with `-D RX_SLEEP_CAN_WAKE=0`.
-- DIO0 wake uses a high-level interrupt (GPIO wake is level only). The LoRa ISR clears the IRQ
-  flags, so the level drops at once; to check on the device, including TxDone.
-- BLE restart after Sleep: `BleServer::start()` reuses the derived key; heap after several
-  stop/start cycles to check.
+### Bus wake frames
 
-## Open questions (to answer before building)
+`CanMonitor::wantWake` sends a wake frame only while the heater is Heating or RunOn, the bus has been silent for more than 2 s (`kWakeBusAsleepMs`), the last wake is older than `CAN_WAKE_INTERVAL_MS`, and the roof unit's panel byte was seen within the last 40 min (`kPanelMaxAgeMs`) with a nonzero mode. In idle the receiver sends nothing on the bus. A wake without a mode change keeps the bus awake for about 5 s, see [webasto.md](can/webasto.md).
 
-1. MQTT / Home Assistant control: with WiFi off in sleep, a command waits for the next wake-up
-   (up to 12 h, and `MQTT_CMD_MAX_AGE_SEC` discards commands after 1 h). Is "refresh passively,
-   control through the sender and the PWA" enough, or must WiFi stay connected during sleep
-   (light sleep with DTIM, about 2–5 mA more, commands within 1–2 s)?
-2. BLE / PWA at the receiver: BLE is off in sleep; the phone would have to wake the receiver
-   first (button, or through the sender). Continuous low-power advertising in sleep probably
-   needs a 32 kHz crystal; not checked whether this TTGO has one. Is "wake first" acceptable?
-3. Power source: starter or board battery, target in Ah per day, and can the current be
-   measured at the 12 V input (now and later in sleep)?
-4. Passive wake times: fixed (about every 12 h) or event driven (for example once after
-   ignition off)?
-5. Hardware: the CAN transceiver Rs pin is not wired. On a GPIO it could put the transceiver
-   into standby. This needs a solder joint. Wanted?
+### LoRa status replies
 
-## Suggested order
+The receiver sends LoRa status packets also in Sleep, but only inside the 30 min window after the last valid sender packet (`LORA_SENDER_ACTIVE_MS`, `lib/webasto_core/send_policy.h`): every 120 s idle, 30 s in climate mode, 15 s while heating, plus events at most every 5 s and an immediate reply to a command or query. Packet format: [protocol.md](protocol.md).
 
-1. **Measure** the current at the 12 V input: as is, with the OLED off, idle.
-2. **Quick wins without a redesign:** OLED off after 60 s, BLE advertising interval 1 s
-   (done 2026-11-30; 80 MHz and a relaxed MQTT cadence were dropped, see below). Low risk.
-3. **Light-sleep prototype:** sleep with the LoRa wake source first, then the passive windows,
-   then the climate logic.
+### Climate mode
 
-Measurements and results go into this file.
+An active climate session does not hold Active (`heaterBusy()` in `power_task.cpp` leaves out `climateActive`). ctrlTask keeps running in Sleep at the 500 ms floor, the DS18B20 is read every 5 s and the controller runs on each pass.
 
-## Decisions and findings 2026-11-30
+The controller starts the heater only with a trusted phase (`phaseTrusted`: a 0x3E5 status younger than 3 s). With the bus asleep that is never true. When the interior is too cold, nothing blocks and the phase is unknown or assumed, the controller sets `ClimateOutput::requestBusWake`. ctrlTask submits one heater `Wake` request (source Climate, result ignored by the router) and increments `Ctx::climateWakeCount`. powerTask treats that like a command: the receiver goes to Active, the next passes see a fresh 0x3E5 and start the heater. The wake is repeated no sooner than `busWakeRetryMs` (15 min, longer than `activeIdleMs` so a failed wake does not pin Active), at once if the heater mailbox was busy. Tests are in `test/test_climate`.
 
-**Decisions (user):**
+Status: this code is in the tree. The receiver firmware that was flashed and measured predates it, and there a climate session holds Active for its whole duration. Not verified, needs the car: that a Heat request on a sleeping bus works after the receiver's own Wake (`HeaterCan::startPending` makes the request wait up to 3 s for the wake), and the real current over a night.
 
-- Power source is an own battery (board battery), so sleep matters. Target in Ah per day: still
-  to be set after the first measurement.
-- WiFi should stay connected in sleep if that is technically possible with WPA2-Enterprise.
-- BLE low-power advertising in sleep should be checked.
-- Passive wake times: both a fixed timer (fallback) and events (for example ignition off).
-- Move to ESP-IDF (Arduino as a component) if feasible; the quick wins are done in any case.
-- The board (TTGO LoRa32 SX1276 OLED, see README "Pinout defaults") has **no 32 kHz crystal**.
-- The CAN transceiver is a WCMCU-230 (SN65HVD230) with Rs hard-wired to GND; wiring Rs to a
-  GPIO needs a manual solder joint. Research below.
+## Wake sources
 
-**WiFi connected in sleep (PEAP).** Modem sleep (radio wakes at DTIM beacons) is a driver
-feature and independent of the authentication method; no PEAP-specific blocker was found, but
-the combination is not confirmed. Typical ESP32 figures: about 80-145 mA without power save,
-15-20 mA in modem sleep, 2-3 mA with automatic light sleep
-([Espressif NimBLE power_save README](https://github.com/espressif/esp-idf/blob/v6.0.1/examples/bluetooth/nimble/power_save/README.md),
-[Mischianti](https://mischianti.org/esp32-practical-power-saving-manage-wifi-and-cpu-1)).
-Manual `esp_light_sleep_start()` drops the association, so staying connected needs automatic
-light sleep (`CONFIG_PM_ENABLE` + tickless idle). The precompiled arduino-esp32 libs do not
-enable it ([PlatformIO forum](https://community.platformio.org/t/esp32-auto-light-sleep-arduino-idf/13676)),
-hence the IDF build. The repo calls `esp_wifi_set_ps` nowhere; the current setting was not
-checked. The LoRa radio in continuous receive (about 11 mA) stays the largest consumer anyway.
+| Source | Pin or mechanism | How |
+| --- | --- | --- |
+| LoRa packet | DIO0, GPIO26 (RTC capable) | high-level GPIO wake; GPIO wake is level only, and the LoRa ISR clears the SX1276 IRQ flags, which drops DIO0, so the level does not repeat |
+| Button | GPIO0 | low-level GPIO wake; the pin ISR counts the press and disables itself, powerTask re-arms it after release; any press wakes to Active |
+| MQTT command | associated WiFi link | the modem-sleep beacon wakes (about every 307 ms) bring the packet in; measured: wake within about 1 s |
+| Passive timer | `esp_sleep_enable_timer_wakeup` | next passive window |
+| CAN RX | GPIO25 (RTC capable) | low-level wake, armed only in Sleep and outside the hold-off; assumes RX stays quiet while the bus sleeps, unconfirmed in the car; `-D RX_SLEEP_CAN_WAKE=0` disables it |
 
-**BLE advertising in sleep.** The advertising interval is 475-500 ms (`kAdvMin`/`kAdvMax` =
-760/800 in `lib/ble_gatt/ble_server.cpp`). On the classic ESP32, light sleep with BLE needs a
-32 kHz crystal; the main XTAL only allows modem sleep (14.1 mA vs 1.9 mA with crystal per
-Espressif's table). Without the crystal, BLE and light sleep exclude each other on this board.
-So in sleep BLE is off and the receiver is woken first (button, sender, LoRa), or BLE stays on
-in modem sleep at about 14 mA.
+The serial console does not work in Sleep: the PM lowers the APB clock, so the baud rate is wrong, output is garbled and input (`txpower ...`) is lost. Commands work only in Active.
 
-**BLE without a bonded connection (side question).** Status as an encrypted advertising
-broadcast is possible only with a shortened status (43 B does not fit 31+31 B) or extended
-advertising, which the classic ESP32 probably lacks (not verified). Commands and history need a
-GATT connection because a web page cannot send advertising packets. Option: a connection
-without BLE bonding, with an application-level challenge-response (nonce from the
-receiver, key from the passphrase via PBKDF2 in WebCrypto, AES-GCM and a counter per command).
-Cost: a recorded handshake allows offline guessing of a weak passphrase; LE Secure Connections
-"Just Works" without bonding underneath still gives ECDH against eavesdroppers (not tested with
-Chrome on Android). `watchAdvertisements()` exists only in Chrome. **Decided and implemented
-2026-11-30:** application-level authentication only, no BLE pairing; see `docs/ble-pwa.md`.
-
-**CAN transceiver Rs pin.** SN65HVD230 supply current is 10 mA typical (17 mA max) in normal
-mode and 370 uA (600 uA max) in standby, with the receiver still active
-([TI datasheet SLOS346O](https://www.ti.com/lit/ds/symlink/sn65hvd230.pdf)). Rs above
-0.75 x VCC selects standby (driver off, listen only); below 1.2 V it transmits. Saving is about
-9.6 mA at 3.3 V, close to the LoRa receive current. Rs should get a 1-10 kOhm pull-down so it
-does not float, and the pin must be low whenever the node transmits. Standby keeps listening, so
-a CAN RX wake (GPIO25) still works.
-
-**Rs pin wiring (decided 2026-11-30, GPIO33).** The firmware already drives Rs: HIGH in
-listen-only mode, LOW before it switches the TWAI driver to normal mode to send, HIGH again
-afterwards (`HeaterCan::install`). `[env:receiver]` now sets `-D CAN_RS_PIN=33`. GPIO33 is no
-strapping pin and RTC capable, so `rtc_gpio_hold_en` could keep the level in deep sleep too;
-light sleep keeps output levels anyway. The pull-down on the module stays: without firmware
-(boot, reset, crash) Rs is low, the driver is on and TXD is held recessive from the first line
-of `HeaterCan::begin()`.
-
-1. **WCMCU-230 schematic (user, 2026-11-30):** Rs (pin 8) goes to GND through R1 = 10 kOhm, so
-   no trace needs cutting; GPIO33 HIGH costs 3.3 V / 10 kOhm = 0.33 mA. A quick check of
-   about 10 kOhm from pin 8 to GND on your module (unpowered) is still worth it. The same
-   schematic shows R2 = 120 Ohm between CANH and CANL; it is removed on our module, the
-   vehicle bus is already terminated (`docs/hw/wcmcu-230-schematic.png`).
-2. Solder a wire from pin 8 (or its pad) to GPIO33 on the TTGO. GPIO33 is on the left header,
-   between GPIO32 and GPIO25 (`docs/hw/ttgo-lora32-sx1276-oled-pinout.png`, labelled XTAL32: the 32 kHz crystal pin,
-   unused because no crystal is fitted). A 1 kOhm series resistor is optional protection.
-3. Flash the receiver. Check in the log and with a scope or multimeter: pin 8 at about 3.3 V
-   while idle, near 0 V during a wake frame or a heater command; the command still works.
-4. Measure the supply current with the bus asleep, with `CAN_RS_PIN=33` and with `-1`. Expected
-   difference about 9.6 mA at 3.3 V minus 0.33 mA for HIGH against the 10 kOhm pull-down
-   (datasheet values, not measured).
-
-Until the wire is soldered GPIO33 drives nothing, so flashing earlier is harmless.
-
-**IDF build (`pio run -e receiver`, 2026-11-30).** The only build of sender and receiver since
-2026-11-30; flashed and bench-tested (see "Bench results"). Receiver as Arduino 2.0.17 on IDF 4.4.7 (`framework = arduino, espidf`, platform pinned
-to espressif32 6.12.0 for all environments). Static RAM 16.5 % (54 028 B; Arduino build 18.5 %),
-flash 65.8 % (1 294 069 B of 1 966 080; Arduino build 67.9 %). A clean build takes 7-9 min.
-
-What it needs compared to `[env:receiver]`:
-
-| Item | Why |
-| --- | --- |
-| `sdkconfig.defaults` | `CONFIG_PM_ENABLE` + tickless idle; BT with NimBLE; `CONFIG_ARDUINO_VARIANT="ttgo-lora32-v1"` (IDF ignores the board variant, `LED_BUILTIN` was missing); WiFi IRAM optimisations off and FreeRTOS in flash (IRAM overflowed by 7 KB); CPU default 240 MHz |
-| `CMakeLists.txt`, `src/CMakeLists.txt` | IDF project files; the sources come from there, `build_src_filter` is ignored by IDF |
-| `min_spiffs.csv` in the repo root | the IDF build looks for the partition table in the project |
-| esp-nimble-cpp 2.6.0 instead of NimBLE-Arduino | NimBLE-Arduino brings its own NimBLE host, which clashes with the IDF one at link time; same C++ API, so `lib/ble_gatt` is unchanged |
-| `tools/nimble_cpp_filter.py` | drops `NimBLEStream.cpp` (needs the NimBLE port of IDF >= 5; unused here) |
-| `-D CONFIG_NIMBLE_CPP_IDF=1` | esp-nimble-cpp as a PIO library does not see its Kconfig default (2.3.4 failed without it) |
-| `-Wno-int-in-bool-context`, `-Wno-error=switch` | warnings that this build treats as errors |
-
-Generated and ignored by git: `sdkconfig.receiver`, `sdkconfig.sender`, `managed_components/`, `dependencies.lock`.
-
-Facts from the generated sdkconfig: `CONFIG_ESP32_RTC_CLK_SRC_INT_RC=y` and
-`CONFIG_BTDM_CTRL_LPCLK_SEL_MAIN_XTAL=y`, so automatic light sleep is only possible while BLE is
-off (`NimBLEDevice::deinit`). The latest platform (Arduino 3.x / IDF 5.5.5) does not build the
-project (`rt::Source::Serial0` conflict).
-
-Next steps on the device: boot log, free heap after PEAP + MQTT (the own sdkconfig changes buffer
-sizes), BLE with esp-nimble-cpp (handshake, two phones), then `esp_pm_configure()` with
-`light_sleep_enable` and BLE off in the sleep state, and a current measurement against
-`[env:receiver]`.
-
-**Quick wins (implemented 2026-11-30, not measured).**
-
-- OLED off with the power state (was: 10 min without input); `OledUi::setPowerSave`
-  existed but was never called. The first button press opens the menu and turns the display
-  on; there is no "wake only" press.
-- CPU at 80 MHz: tried and **dropped** 2026-11-30. The receiver is meant to sleep most of the
-  time, so a lower clock saves little there, while it stretches PBKDF2 at BLE start and the
-  PEAP handshake and adds timing risk. With automatic light sleep (IDF build) the power manager
-  lowers the clock in idle by itself. The CPU stays at 240 MHz.
-- BLE advertising 1.0-1.05 s (was 475-500 ms). The PWA waits up to 8 s for an advertisement.
-- WiFi modem sleep: already on. arduino-esp32 2.0.17 sets `WIFI_PS_MIN_MODEM` by default and
-  BLE coexistence requires it; no change.
-- MQTT cadence: left as is (on change at most every 10 s, else 60 s). WiFi stays connected, so
-  publishing less saves little; revisit with a sleep design.
-- Build (espressif32 6.12.0): receiver RAM 18.4 %, image 1 339 296 bytes (68.1 % of the app
-  slot); native tests pass.
+Each state change is logged with the wake reason (`lora= button= cmd= ble= canRx= timer=`). Tested: LoRa packet, MQTT command, timer, CAN RX. On the bench no transceiver is connected, so GPIO25 floats and every Active to Sleep transition is followed at once by a passive window with `canRx=1` (7 s at 87 mA, then the 30 min hold-off). That does not occur with the transceiver connected. LoRa wake timing: RxDone wakes the CPU, about 0.4 s at 67 to 74 mA, then Active at about 157 mA settling to 143 mA; from packet to Active about 0.5 s. Both steps include about +14 mA of the 10 dBm status reply.
 
 ## WiFi connect and recovery
 
-Status 2026-11-29. Framework: arduino-esp32 2.0.17 (PlatformIO package
-`framework-arduinoespressif32` 3.20017, platform espressif32 6.12.0) on ESP-IDF 4.4.7. Code:
-`lib/common/wifi_manager.cpp`, pure logic and tests in `lib/webasto_core/wifi_select.h` and
-`test/test_wifi_select/`.
+Framework: arduino-esp32 2.0.17 (PlatformIO `framework-arduinoespressif32` 3.20017, platform espressif32 6.12.0) on ESP-IDF 4.4.7. Code: `lib/common/wifi_manager.cpp`; pure logic and tests in `lib/webasto_core/wifi_select.h` and `test/test_wifi_select/`. At most 3 networks are known; index 0 is the WPA2-Enterprise (PEAP) network.
 
-**What went wrong before.** After the first failed PEAP attempt every further attempt ended
-after about 0.2 s with `status 4, reason 0`. These were not real attempts: `WiFi.status()`
-is a latched value that the core sets from the last disconnect event (`WiFiGeneric.cpp`,
-`_eventCallback`: reason 202 or 203 → `WL_CONNECT_FAILED`, 201 → `WL_NO_SSID_AVAIL`). It is
-not reset by `WiFi.begin()`, so the state machine saw the old `WL_CONNECT_FAILED` at once and
-gave up. "reason 0" only meant that no disconnect event had arrived yet for the new attempt.
-A second problem: `esp_wifi_sta_wpa2_ent_enable()` stays on after a PEAP attempt and makes the
-driver skip PSK APs in the connect scan ("AKM mismatch"), so PSK networks then fail with 201
-although the scan sees them ([esp32.com t=27639](https://esp32.com/viewtopic.php?t=27639),
-[esp-idf #14636](https://github.com/espressif/esp-idf/issues/14636)).
+Connection behavior:
 
-**Reason codes** ([ESP-IDF 4.4 Wi-Fi guide, reason codes](https://docs.espressif.com/projects/esp-idf/en/v4.4.8/esp32/api-guides/wifi.html)):
+- `WiFi.status()` is a latched value set from the last disconnect event (`WiFiGeneric.cpp`: reasons 202 and 203 give `WL_CONNECT_FAILED`, 201 gives `WL_NO_SSID_AVAIL`). `WiFi.begin()` does not reset it. An attempt therefore ends only on a disconnect event of that attempt or on the timeout (PEAP 20 s, PSK 12 s). Reason 0 in a log line means no disconnect event has arrived yet.
+- `esp_wifi_sta_wpa2_ent_enable()` stays on after a PEAP attempt and makes the driver skip PSK access points in the connect scan ("AKM mismatch", reason 201 although the scan sees the AP). The manager calls `esp_wifi_sta_wpa2_ent_disable()` before every PSK attempt.
+- After every failed attempt the manager calls `esp_wifi_disconnect()`, `esp_wifi_sta_wpa2_ent_disable()` and `esp_wifi_stop()`, waits 500 ms in a separate state (`kResetSettleMs`, no `delay()`), then `esp_wifi_start()`. STA_STOP and STA_START reset the latched status to `WL_DISCONNECTED`.
+- `WiFi.mode(WIFI_OFF)` and `WiFi.disconnect(true)` are not used: in this core mode(OFF) calls `esp_wifi_deinit()`, which produced "wifi:timeout when WiFi un-init". `WiFi.persistent(false)` keeps the driver config in RAM, so `WiFi.begin()` does not write SSID and password to NVS each time.
+
+Reason codes ([ESP-IDF 4.4 Wi-Fi guide](https://docs.espressif.com/projects/esp-idf/en/v4.4.8/esp32/api-guides/wifi.html)):
 
 | Code | Name | Meaning with PEAP |
 | --- | --- | --- |
@@ -297,284 +99,220 @@ although the scan sees them ([esp32.com t=27639](https://esp32.com/viewtopic.php
 | 2 | AUTH_EXPIRE | no 802.11 auth response (AP busy or out of range) |
 | 15 | 4WAY_HANDSHAKE_TIMEOUT | EAP succeeded, but no key handshake (wrong PMK) |
 | 23 | 802_1X_AUTH_FAILED | RADIUS rejected the credentials |
-| 39 | TIMEOUT | sent by the AP: the EAP exchange timed out (RADIUS slow or unreachable, client not answering, or the AP/RADIUS ignores a client it has blocked) |
+| 39 | TIMEOUT | sent by the AP: the EAP exchange timed out (RADIUS slow or unreachable, client not answering, or the AP or RADIUS ignores a blocked client) |
 | 201 | NO_AP_FOUND | the target AP was not found in the connect scan |
-| 202 / 203 | AUTH_FAIL / ASSOC_FAIL | AP refused authentication / association |
+| 202, 203 | AUTH_FAIL, ASSOC_FAIL | AP refused authentication or association |
 | 204 | HANDSHAKE_TIMEOUT | key handshake timeout |
 | 205 | CONNECTION_FAIL | ESP-specific, connection failed |
 
-Enterprise controllers exclude a client MAC after repeated 802.1X failures: Cisco WLC "client
-exclusion" after 3–4 failures, by default for 60 s (180 s from AireOS 8.5, often configured up
-to 300 s or longer) ([Cisco](https://www.cisco.com/c/en/us/support/docs/lan-switching/8021x/214466-802-1x-client-exclusion-on-an-aireos-wlc.html)).
-RADIUS servers may additionally lock the account after several failed logins. The firmware therefore backs off instead of retrying every few seconds.
+Enterprise controllers exclude a client MAC after repeated 802.1X failures. A Cisco WLC does so after 3 to 4 failures, by default for 60 s (180 s from AireOS 8.5, often configured up to 300 s or longer) ([Cisco](https://www.cisco.com/c/en/us/support/docs/lan-switching/8021x/214466-802-1x-client-exclusion-on-an-aireos-wlc.html)). RADIUS servers may also lock the account after several failed logins. The firmware backs off instead of retrying every few seconds.
 
-**Clean reset between attempts.** After every failed attempt the manager calls
-`esp_wifi_disconnect()`, `esp_wifi_sta_wpa2_ent_disable()` and `esp_wifi_stop()`, waits 500 ms
-in a separate state (no `delay()`), then `esp_wifi_start()`. STA_STOP/STA_START reset the
-latched status to `WL_DISCONNECTED`. An attempt ends only on a disconnect event of that attempt
-or the timeout (PEAP 20 s, PSK 12 s). `WiFi.mode(WIFI_OFF)` and `WiFi.disconnect(true)` are not
-used: in this core mode(OFF) calls `esp_wifi_deinit()` (`espWiFiStop` → `wifiLowLevelDeinit`),
-which produced "wifi:timeout when WiFi un-init" earlier. `WiFi.persistent(false)` keeps the
-driver config in RAM, so `WiFi.begin()` no longer writes SSID and password to NVS each time.
+Back-off per network after consecutive failed attempts, reset on success:
 
-**Back-off** per network after consecutive failed attempts (reset on success): PEAP 10, 30,
-60, 120, then 300 s; PSK 5, 15, 30, 60 s. While one network is in back-off another visible one
-is tried at once (the ESP-IDF guide recommends a reconnect counter with growing delays, see
-"Wi-Fi Reconnect" in the guide above).
+| Network type | Back-off after failure 1, 2, 3, 4, 5 and later |
+| --- | --- |
+| PEAP | 10 s, 30 s, 60 s, 120 s, 300 s |
+| PSK | 5 s, 15 s, 30 s, 60 s (last value repeats) |
 
-**Fast reconnect.** The AP that worked last (network index, BSSID, channel) is kept in RAM, in
-`RTC_NOINIT` memory (survives `esp_restart`, watchdog, panic and deep sleep; not power-on or an
-EN-pin reset) and in NVS (namespace `wifi`, key `ap`, written only when it changes). Each copy
-carries magic, version, CRC-32 and a hash of the SSID; anything else is ignored. On boot the
-cached AP is tried directly without a scan; on failure the cache is dropped and the normal scan
-path follows without a back-off. Note: `WiFi.begin(ssid, WPA2_AUTH_PEAP, ..., channel, bssid)`
-in this core ignores channel and BSSID (it ends in `WiFi.begin(ssid)`), so the manager makes the
-`esp_wifi_sta_wpa2_ent_*` calls itself and then `WiFi.begin(ssid, nullptr, channel, bssid)`.
-Caching BSSID and channel saves the 2–4 s scan
-([example](https://www.wavtron.in/blog/esp32-deep-sleep-battery-life)); measured here: fast
-path 1.2 s from `WiFi.begin` to IP on WRES.
+While one network is in back-off, another visible one is tried at once.
 
-**PEAP session resumption / PMK caching.** IDF 4.4 has no API to switch enterprise PMK caching
-(`esp_supplicant_disable_pmk_caching()` exists only in IDF 5.x,
-[esp_wpa.h](https://sourcevu.sysprogs.com/espressif/esp-idf/files/components/wpa_supplicant/esp_supplicant/include/esp_wpa.h)),
-and a PMKSA would not survive a reboot anyway. Not worth pursuing on this core; the full EAP
-exchange with the fast path already takes about 1 s.
+Fast reconnect: the AP that worked last (network index, BSSID, channel) is kept in `RTC_NOINIT` memory (survives `esp_restart`, watchdog, panic and deep sleep, not power-on or an EN-pin reset) and in NVS (namespace `wifi`, key `ap`, written only when it changes). Each copy carries magic, version, CRC-32 and a hash of the SSID; anything else is ignored. On boot the cached AP is tried directly without a scan. If that fails the cache is dropped and the normal scan path follows without a back-off. `WiFi.begin(ssid, WPA2_AUTH_PEAP, ..., channel, bssid)` in this core ignores channel and BSSID, so the manager makes the `esp_wifi_sta_wpa2_ent_*` calls itself and then calls `WiFi.begin(ssid, nullptr, channel, bssid)`. Caching BSSID and channel saves the 2 to 4 s scan. Measured: fast path 1.2 s from `WiFi.begin` to IP on the WRES network.
 
+WiFi in Sleep: the receiver stays associated because automatic light sleep keeps the WiFi driver's modem sleep running. Manual `esp_light_sleep_start()` drops the association, hence the IDF build with `CONFIG_PM_ENABLE` and tickless idle (the precompiled arduino-esp32 libraries do not enable them). `esp_wifi_set_ps(WIFI_PS_MAX_MODEM)` is set on GOT_IP in `wifi_manager.cpp`. The default `WIFI_PS_MIN_MODEM` wakes for every DTIM beacon (about every 0.1 s). `MAX_MODEM` wakes every third beacon, about every 307 ms (3 x 102.4 ms), for about 6 ms at about 150 mA, which is 0.9 mC per wake and 2 to 3 mA on average. Typical ESP32 figures: about 80 to 145 mA without power save, 15 to 20 mA in modem sleep, 2 to 3 mA with automatic light sleep ([Espressif NimBLE power_save README](https://github.com/espressif/esp-idf/blob/v6.0.1/examples/bluetooth/nimble/power_save/README.md)). MQTT state publishing (on change at most every 10 s, else every 60 s, `lib/common/net_task.cpp`) is unchanged, because with WiFi associated publishing less saves little.
 
-## Bench results (2026-11-30, TTGO receiver, IDF 4.4.7, no current measurement yet)
+## BLE in Sleep
 
-- `esp_pm_configure` needs `min_freq_mhz` equal to the crystal (`rtc_clk_xtal_freq_get()`, 26 MHz on
-  the TTGO); a fixed 40 returned `ESP_ERR_INVALID_ARG`.
-- Proof of sleep: the CPU cycle counter stops in light sleep, `esp_timer` does not. In Sleep the mean
-  CPU clock is 27 to 30 MHz over 10 s windows (awake: 240 MHz), so the CPU sleeps most of the time.
-  `CONFIG_PM_PROFILING=y` and the power task print the PM lock table and mode times.
-- Task load in Sleep (per-task run time, `CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS`, printed every 10 s):
-  with the task floor at 100 ms the CPU slept 67 % of the time, `rtos0` held CPU_MAX 22 %. Floor 500 ms:
-  76 % asleep, CPU_MAX 14 %, APB_MAX 10 % (the WiFi lock). The tasks themselves use little: per 10 s the
-  WiFi task 305 ms, BLE task 237 ms, powerTask 141 ms (mostly the statistics print itself), netTask 34 ms,
-  everything else under 10 ms. The rest is interrupts: WiFi beacons (DTIM 1, AP beacon interval
-  102.4 ms, so a wake every 100 ms) and the UART output of the statistics.
-- WiFi `WIFI_PS_MAX_MODEM` (set on GOT_IP in `wifi_manager.cpp`; the default `MIN_MODEM` wakes for every
-  DTIM beacon, about every 0.1 s): 82 % of the time in light sleep (was 76 %), WiFi lock held 4 %
-  (was 17 %), mean CPU clock 14 MHz over 10 s (was 37 to 44 MHz). An MQTT command still woke the
-  receiver within about a second.
-- The statistics are behind `RX_POWER_STATS` (bench flag in `platformio.ini`): the print itself costs
-  wake time, so leave it off when measuring current. `RX_POWER_STATS` and the three bench timers
-  must come out of `platformio.ini` for normal use.
-- **ULP:** not worth it for `powerTask`. In Sleep it costs about 14 ms per second including the
-  statistics print. The ULP (ESP32, an FSM/RISC-V-less coprocessor, 8 KB RTC memory, no WiFi or SPI
-  access) could only watch GPIO or ADC levels; the real wake sources (LoRa DIO0, button, CAN RX, the
-  WiFi/MQTT link) are already level or interrupt wakes of the light sleep. A ULP only pays off in deep
-  sleep, which the receiver cannot use (WiFi/MQTT must stay associated, decision 2026-11-30).
-- Wake sources tested: LoRa packet (DIO0), MQTT command (over the associated WiFi), timer (passive
-  window, `RX_PASSIVE_INTERVAL_MS` shortened for the bench), CAN RX (a passive window starts at the first
-  dominant bit; seen right after boot, source not confirmed). The wake reason is logged with every
-  state change (`lora= button= cmd= ble= canRx= timer=`).
-- Build-time BLE key: `tools/ble_key.py` derives K from `BLE_PASSPHRASE` (same salt and iterations as
-  `ble_session.h`), the device skips PBKDF2. Sender boot to BLE advertising: 2 s (was 12 s).
+BLE is off in Sleep and Passive. A test build with `bleWanted` kept on in Sleep (CP2102 suspended) drew 135 to 142 mA with no step at the Active to Sleep transition. The BT controller holds the PM lock, so the CPU stays at 240 MHz (`mean CPU 240.0 MHz` in Sleep). The board has no 32 kHz crystal (README, "Pinout defaults"; `CONFIG_ESP32_RTC_CLK_SRC_INT_RC=y`), and BLE and automatic light sleep exclude each other on this build (measured). Espressif's table explains it: it gives 14.1 mA for BLE modem sleep on the main crystal against 1.9 mA with a 32 kHz crystal. The test ran with `CONFIG_BTDM_CTRL_MODEM_SLEEP=n`, which `sdkconfig.defaults` sets because with it on about 1 in 4 quick laptop reconnects failed (ATT 0x0E "Unlikely Error" during the handshake).
 
+In that state the receiver advertised as `Webasto-RX-89CA` at -46 dBm, and a connection with handshake worked (connect 2.8 s, handshake 0.35 s), after which the receiver went Active. In normal firmware the phone has to wake the receiver first: the button, a sender command over LoRa, or an MQTT command. Connection and handshake details: [ble-pwa.md](ble-pwa.md).
 
-## Current measurement 2026-12-01 (bench, 5 V USB)
+## OLED rule
 
-**Setup.** Receiver powered from the PC USB port (CP2102 enumerated, serial open), 1.5 Ohm shunt
-in the 5 V line. Hantek 6022BE, CH1 before and CH2 after the shunt, both against the common ground
-(the receiver shares the PC ground, so the probe ground cannot sit on the shunt). Probes x10, 1 V
-range (+-10 V at the tip), 100 kS/s, gapless captures up to 160 s from the h6022 app
-(`tools/current_profile.py grab/stats`; I = (CH1 - CH2 - 75 mV) / 1.5 Ohm, the 75 mV come from a
-calibration with both tips on the same node). x1 does not work: 5.2 V clips the +-5 V range.
-On the bench the CAN transceiver (WCMCU-230) and the DS18B20 are **not connected**; their share is
-still to be measured.
+The OLED is on only in Active, and only until `RX_OLED_IDLE_MS` (30 min) after the last activity. Activity is a button press, a routed command, a LoRa request, or the transition into Active (so a wake from Sleep lights it, including a climate wake). The display is off in Sleep and Passive. A button press lights it again; a press that only lights the display does not step the page. A running climate session or heater does not by itself keep the display lit. The log prints `[power] display on` and `[power] display off`; checked on the bench with a 20 s timeout build, where a sender query lit the display again.
 
-**Accuracy.** One ADC code is 79 mV at the tip, 53 mA through the shunt. The noise (about 0.3
-codes) dithers, so means over seconds are usable, but CH1 sits 90-97 % of the time on one code at
-low current and the offset itself is about one code. Absolute values below 60 mA: about +-15 mA. Differences inside one capture (same
-supply level): about +-3 mA. Recordings: `~/h6022-recordings/2026-12-01-receiver/*.npz`
-(ch1, ch2, fs), plots in `docs/img/power/`.
+`OledUi::setPowerSave` sends display off (0xAE) and then switches the SSD1306 charge pump off (`0x8D 0x10`); waking switches the pump on (`0x8D 0x14`) before 0xAF. The charge pump saves 1 to 2 mA at most (18.6 mA against 19 to 20 mA in Sleep, at the resolution limit of the setup).
 
-Firmware: first the as-found build (version not read, with `RX_POWER_STATS`), then HEAD aeec07a
-plus the `gpio` log level fix without `RX_POWER_STATS`; bench timers (`RX_ACTIVE_IDLE_MS` 60 s,
-`RX_PASSIVE_INTERVAL_MS` 120 s).
+## Hardware facts that matter for power
 
-| State | Current (5 V) | Power | Notes |
+- The board (TTGO LoRa32 SX1276 OLED) has no 32 kHz crystal, so the RTC clock source is the internal RC. BLE and automatic light sleep exclude each other on this build (see "BLE in Sleep"). Pins and board: [hw/README.md](hw/README.md).
+- The XTAL is 26 MHz and detected automatically (`CONFIG_ESP32_XTAL_FREQ_AUTO=y`); a fixed 40 MHz runs every clock at 65 % and gives UART garbage and no WiFi or BLE.
+- SX1276 in continuous RX draws about 11 mA at 3.3 V (datasheet); the ESP32 draws about 0.8 mA in light sleep and 0.01 mA in deep sleep (datasheet).
+- DIO0 is wired to GPIO26 (`LORA_DIO0`). GPIO26, GPIO25 (CAN RX) and GPIO33 (Rs) are RTC capable. See "Rs pin wiring" for the CAN transceiver.
+
+## Rs pin wiring
+
+The CAN transceiver is a WCMCU-230 module (SN65HVD230). Rs (pin 8) goes to GND through R1 = 10 kOhm on the module (`docs/hw/wcmcu-230-schematic.png`, see [hw/README.md](hw/README.md)), so the transceiver is in normal mode whenever the firmware does not drive Rs.
+
+Datasheet figures ([TI SLOS346O](https://www.ti.com/lit/ds/symlink/sn65hvd230.pdf)):
+
+| Mode | Supply current | Rs level |
+| --- | --- | --- |
+| Normal | 10 mA typical, 17 mA max | below 1.2 V; the driver transmits |
+| Standby | 370 uA typical, 600 uA max, receiver still active | above 0.75 x VCC; driver off, listen only |
+
+The saving is about 9.6 mA at 3.3 V. Driving Rs HIGH into the 10 kOhm pull-down costs 3.3 V / 10 kOhm = 0.33 mA, so the net saving is about 9.3 mA. These are datasheet values, not measured here. Standby keeps listening, so the CAN RX wake on GPIO25 still works. The pin must be low whenever the node transmits.
+
+Firmware: `HeaterCan::begin()` first holds TX recessive and drives Rs HIGH (standby, listen-only). `HeaterCan::install(normal)` sets Rs LOW before the TWAI driver goes to normal mode to send and HIGH again afterwards. `[env:receiver]` sets `-D CAN_RS_PIN=33`. GPIO33 is no strapping pin and is RTC capable, and light sleep keeps output levels. The pin is labelled XTAL32 on the board (the 32 kHz crystal pin, unused because no crystal is fitted). Without firmware (boot, reset, crash) the pull-down keeps Rs low, the driver is on and TXD is held recessive.
+
+Status: hardware and firmware.
+
+The wire from pin 8 (or its pad) to GPIO33 is not soldered yet. GPIO33 drives nothing until it is, so the `CAN_RS_PIN=33` firmware is harmless without it. A 1 kOhm series resistor in the wire is optional protection. R2 = 120 Ohm between CANH and CANL is removed on our module, see [webasto.md](can/webasto.md).
+
+Until the wire exists, the transceiver sits in normal mode in Sleep and draws about 10 mA (datasheet), which is the 30 mA estimate row in "Battery life". The firmware for climate in Sleep is not flashed yet (see "Climate mode").
+
+## Current measurement
+
+Setup: receiver powered from the PC USB port (CP2102 enumerated, serial port open), 1.5 Ohm shunt in the 5 V line. Hantek 6022BE, CH1 before and CH2 after the shunt, both against the common ground (the receiver shares the PC ground, so the probe ground cannot sit on the shunt). Probes x10, 1 V range (+-10 V at the tip), 100 kS/s, gapless captures up to 160 s from the h6022 app (`tools/current_profile.py grab/stats`). I = (CH1 - CH2 - 75 mV) / 1.5 Ohm; the 75 mV come from a calibration with both tips on the same node. Probes x1 do not work because 5.2 V clips the +-5 V range. The CAN transceiver and the DS18B20 were not connected. Recordings are in `~/h6022-recordings/2026-12-01-receiver/*.npz` (ch1, ch2, fs), `2026-12-02-receiver/` and `2026-12-02-ble-sleep/`; plots in `docs/img/power/`.
+
+Accuracy: one ADC code is 79 mV at the tip, which is 53 mA through the shunt. Noise of about 0.3 codes dithers, so means over seconds are usable, but CH1 sits 90 to 97 % of the time on one code at low current and the offset is about one code. Absolute values below 60 mA: about +-15 mA. Differences inside one capture at the same supply level: about +-3 mA. The firmware build had the bench timers (`RX_ACTIVE_IDLE_MS` 60 s, `RX_PASSIVE_INTERVAL_MS` 120 s); a build with `RX_POWER_STATS` and the per-second `gpio: GPIO[35]` log line read 44.6 mA against 43.8 mA for the clean build, within the error.
+
+### Receiver, 5 V input
+
+| State | Current | Power | Notes |
 | --- | --- | --- | --- |
-| Active | 138-150 mA | 0.70-0.75 W | OLED on, BLE advertising, WiFi, LoRa RX; CPU stays at 240 MHz, no light sleep at all (`[power] awake: mean CPU 240.0 MHz`) |
-| Sleep | 41-42 mA | 0.21 W | 1 ms floor 32-38 mA; 3.4 % of the time above 100 mA |
-| Sleep, ESP32 held in reset (EN low via RTS) | 36-40 mA | | four runs; in the run that started from Sleep 37.8 mA against 40.9 mA Sleep in the same capture. The ESP32 incl. WiFi is a small part of Sleep, about 0-8 mA (SX1276 and OLED reset pins float while EN is low, so their state is not certain) |
-| Passive window | 87 mA for 6-7 s | | CAN driver on, CPU awake; about 0.3 C per window, negligible at 2 per day |
-| Boot | about 2 s to Active | | bootloader 80-90 mA for 1.5 s, WiFi/PEAP peaks up to 390 mA (1 ms mean) |
-| LoRa status reply, TX auto (low power, rssi -35) | +7 mA for 1.65 s | | SF12, 27 bytes; about 12 mC |
+| Active, bench | 138 to 150 mA | 0.70 to 0.75 W | OLED lit, BLE advertising, WiFi, LoRa RX, CPU at 240 MHz, no light sleep; the serial port was open, so the CP2102 (about 18 mA) is included |
+| Active, car | about 120 to 130 mA | | derived: bench Active minus the CP2102 share; not measured directly, see "Active current" |
+| Sleep, bench | 41 to 42 mA | 0.21 W | CP2102 active; 1 ms floor 32 to 38 mA; 3.4 % of the time above 100 mA |
+| Sleep, CP2102 suspended | 19 to 20 mA | | same capture as the 37 mA Sleep before the port was closed; the car has no USB host, so this is the car figure |
+| Sleep, ESP32 held in reset (EN low via RTS) | 36 to 40 mA | | four runs; 37.8 mA against 40.9 mA Sleep in the same capture. The ESP32 including WiFi is 0 to 8 mA of Sleep (the SX1276 and OLED reset pins float while EN is low, so their state is not certain) |
+| Passive window | 87 mA for 6 to 7 s | | CAN driver on, CPU awake; about 0.3 C per window, negligible at 2 per day |
+| Boot | about 2 s to Active | | bootloader 80 to 90 mA for 1.5 s, WiFi/PEAP peaks up to 390 mA (1 ms mean) |
+| BLE kept on in Sleep (test build) | 135 to 142 mA | | CP2102 suspended, see "BLE in Sleep" |
+| LoRa status reply, TX auto (low power, RSSI -35) | +7 mA for 1.65 s | | SF12, 27 bytes; about 12 mC |
 | LoRa status reply, TX 2 dBm (`txpower min`) | below +5 mA | | not resolvable against the Active noise |
+| LoRa status reply, TX 10 dBm | +14 mA for 1.65 s | | about 23 mC (0.0064 mAh); 3 s from sender query to reply = 1.16 s + 1.65 s airtime + 80 ms turnaround |
 | LoRa status reply, TX 20 dBm (`txpower power`) | +84 mA for 1.65 s | | 225 mA total in Active, about 140 mC per reply (`docs/img/power/tx20.png`) |
-| LoRa status reply, TX 10 dBm | +14 mA for 1.65 s | | about 23 mC; 3 s from sender query to reply = 1.16 s + 1.65 s airtime + 80 ms turnaround |
 
-As-found build with `RX_POWER_STATS` and the per-second `gpio: GPIO[35]` INFO line (each
-`analogReadMilliVolts`) against the clean build: 44.6 vs 43.8 mA with one passive window in 160 s,
-within the error (two builds, not one flag).
+### Sleep composition
 
-**Sleep in detail** (`docs/img/power/sleep_clean_160s.png`):
+- WiFi `WIFI_PS_MAX_MODEM`: about 2 to 3 mA average, most of the ESP32 share (`docs/img/power/sleep_clean_160s.png`).
+- CP2102: with `power/control = auto` and the port closed the CP2102 suspends (`runtime_status suspended`) and Sleep drops from 37 to 19 to 20 mA in the same capture; opening the port resumes it. The CP2102 therefore draws about 18 mA (datasheet 20 mA typical enumerated, 26 mA max, 80 uA suspended, CP2102/9 datasheet rev 1.8, table 3).
+- The remaining 19 to 20 mA of Sleep are not separated by measurement. Datasheet candidates: SX1276 in continuous RX about 11 mA, the ESP32 share above, the 3.3 V regulator.
+- Transceiver and DS18B20 are not in these figures. With Rs unwired the transceiver adds about 10 mA (datasheet), with Rs wired and HIGH about 0.7 mA (370 uA standby plus 0.33 mA through the pull-down).
+- Unexplained: about 9 mA less for 1.8 s right before a LoRa packet arrived (`docs/img/power/wake_tx10_zoom.png`, t = 7.9 to 9.8 s), and once a 1.5 s dip to about 10 mA in a quiet Sleep.
 
-- WiFi `WIFI_PS_MAX_MODEM` wakes every 307 ms (3 x 102.4 ms beacon interval) for about 6 ms at
-  about 150 mA: 0.9 mC each, about 2-3 mA on average. That is most of the ESP32 share.
-- **CP2102 measured:** with `power/control = auto` and the port closed the CP2102 suspends
-  (`runtime_status suspended`): Sleep drops from 37 to **19-20 mA** in the same capture (resume by
-  opening the port). So about 18 mA are the CP2102 (datasheet 20 mA typ). In the car (no USB host)
-  Sleep is therefore about 19-20 mA.
-- **OLED** (temporary test build cycling the SSD1306 in Sleep, CP2102 suspended, same capture):
-  off as today (`0xAE`, charge pump on) 19-20 mA, off with charge pump off (`0x8D 0x10`) 18.6 mA,
-  on with the last frame 55.6 mA, on all white 58.5 mA. The standby works; the charge pump costs at
-  most about 1-2 mA (at the resolution limit). Since 2026-12-01 `OledUi::setPowerSave` also switches the charge pump off
-  (and on before 0xAF); checked: Active after a LoRa wake is back at 142 mA, so the display lights. A lit OLED costs **about 35 mA**, a quarter of Active.
-- The other about 38 mA (CP2102 active) are drawn with the ESP32 off. Not separated by measurement; datasheet
-  candidates: CP2102 enumerated 20 mA typ, 26 mA max, suspended 80 uA (CP2102/9 datasheet rev 1.8,
-  table 3), SX1276 continuous RX about 11 mA, the 3.3 V regulator. In the car the CP2102 sees no
-  USB host and should be suspended, so Sleep there is expected around 20 mA (estimate, to verify).
-- After every Active -> Sleep the receiver enters a passive window at once with `canRx=1`: on the
-  bench no transceiver is connected, so the CAN RX pin (GPIO25) floats and the level wake fires.
-  30 min hold-off afterwards; 7 s at 87 mA after each Active phase. Not expected in the car.
-- Unexplained: about 9 mA less for 1.8 s right before a LoRa packet arrived
-  (`docs/img/power/wake_tx10_zoom.png`, t = 7.9-9.8 s), and once a 1.5 s dip to about 10 mA in a
-  quiet Sleep. Possibly the SX1276 state around TX/RX; not resolved.
+### Active current
 
-**Wake by LoRa** (sender boot query, `docs/img/power/wake_tx10_zoom.png`): RxDone wakes the CPU,
-about 0.4 s at 67-74 mA, then Active at about 157 mA settling to 143 mA. The status reply (10 dBm)
-is on air from RxDone for 1.65 s, so both steps include about +14 mA TX. From packet to Active
-about 0.5 s.
+Every Active measurement ran with the CP2102 enumerated. The Active figure for the car is the bench value minus about 18 mA, roughly 120 to 130 mA. The figures do not agree cleanly. The test with BLE kept on in Sleep (CP2102 suspended, OLED off, CPU at 240 MHz) read 135 to 142 mA, which is above the derived car Active. Battery rows below therefore use both 120 mA and 140 mA for Active.
 
-**Other findings**
+OLED: the SSD1306 costs between 5 and about 39 mA, depending on the page. The Sleep test (temporary build cycling the display, CP2102 suspended, same capture) read off 19 to 20 mA, on with the last frame (large-font page) 55.6 mA (+36 mA) and on all white 58.5 mA (+39 mA). In Active, a capture with a 20 s OLED timeout (port open) read 139 mA before Sleep (display already off), 121 mA 15 to 30 s after a LoRa wake (display off again) and 147 mA in the first 5 s after the wake, which also contains the LoRa reply, the BLE start and the lit display. The panel share inside Active is 5 to 25 mA at the resolution of this setup.
 
-- The serial console does not work in Sleep: when the PM lowers the APB clock the UART baud rate
-  is wrong, output is garbled and input (`txpower ...`) is lost. Commands only in Active.
+### Light-sleep share
+
+Measured with `RX_POWER_STATS` (10 s windows; the CPU cycle counter stops in light sleep while `esp_timer` does not, and `CONFIG_PM_PROFILING=y` plus run-time statistics print the PM lock table and task times):
+
+| Setting | Asleep | Other |
+| --- | --- | --- |
+| Task floor 100 ms | 67 % | `rtos0` held CPU_MAX 22 % |
+| Task floor 500 ms, `WIFI_PS_MIN_MODEM` | 76 % | CPU_MAX 14 %, APB_MAX 10 % (the WiFi lock), mean CPU clock 37 to 44 MHz |
+| Task floor 500 ms, `WIFI_PS_MAX_MODEM` | 82 % | WiFi lock held 4 % (17 % with `MIN_MODEM`), mean CPU clock 14 MHz |
+
+Per 10 s the WiFi task ran 305 ms, the BLE task 237 ms, powerTask 141 ms (mostly the statistics print), netTask 34 ms and everything else under 10 ms. The remainder is interrupts: WiFi beacons (DTIM 1, beacon interval 102.4 ms) and the UART output of the statistics. With the task floor at 100 ms and `WIFI_PS_MIN_MODEM`, the mean CPU clock in Sleep was 27 to 30 MHz over 10 s windows (awake: 240 MHz). `esp_pm_configure` needs `min_freq_mhz` equal to the crystal (`rtc_clk_xtal_freq_get()`, 26 MHz on the TTGO); a fixed 40 returned `ESP_ERR_INVALID_ARG`.
+
+### Measurement notes
+
 - Opening the receiver port without the debug server (pyserial, `stty`) resets the board (DTR/RTS).
-- The sender goes to deep sleep about 35 s after boot and then ignores serial commands; its boot
-  sends a query, so a sender reset is the simplest LoRa stimulus.
+- LoRa stimulus: the sender sends a query on boot, so a sender reset is the simplest way to wake the receiver. The sender goes to deep sleep about 35 s after boot with the bench timer and then ignores serial commands.
+- Sender boot to BLE advertising takes 2 s.
 
-**Per day** (Sleep 41 mA plus one Active phase of 10 min per use, at 12.6 V with a buck converter
-of 85 %): Sleep 208 mW -> about 19 mA at 12 V, 0.47 Ah per day; each use adds about 17 mAh at 5 V
-(about 8 mAh at 12 V). With the CP2102 suspended (car) Sleep is 19-20 mA, roughly 0.23 Ah per
-day at 12 V. Estimates from bench
-values; the 12 V side was not measured.
+### Sender
 
-**Levers, by size**
-
-1. Active (140 mA) is 7 x Sleep in the car and the CPU never sleeps there; about 35 mA of it is the
-   lit OLED. A display timeout inside Active (for example 30-60 s after the last input) would cut
-   Active to about 105 mA. 10 min Active after every use
-   costs as much as about 34 min of Sleep (bench) or about 70 min (car, 20 mA). Shorter `activeIdleMs` or light sleep in Active (BLE without 32 kHz
-   crystal prevents it) would pay off most for frequent use.
-2. The board, not the ESP32, dominates Sleep: SX1276 continuous RX (about 11 mA) is the largest
-   car-relevant part; duty-cycled RX (CAD, long preamble) is the remaining big step.
-3. (Bench only) the floating CAN RX pin wakes a passive window after each Active phase.
-4. The ESP32 share in Sleep is small (about 0-8 mA); further WiFi tuning probably brings little.
-5. Still to measure: the CAN transceiver (Rs standby vs. normal) and the DS18B20 once connected.
-
-**Next measurements:** a floating supply without USB to the PC (probe ground on the shunt, x1,
-0.5 V range: a few mA per code) to resolve Sleep properly and the CP2102 share; the 12 V input in the car;
-CAN transceiver and DS18B20 once connected.
-
-### Sender (2026-12-01, same setup, shunt in the sender's USB line)
-
-Bench timer `SENDER_DEEP_SLEEP_MS` 30 s (default 3 min). Plot: `docs/img/power/sender_cycle_suspend_90s.png`,
-recordings `~/h6022-recordings/2026-12-01-sender/`.
+Bench timer `SENDER_DEEP_SLEEP_MS` 30 s (default 3 min = 180 s, `src/sender/main.cpp`), shunt in the sender's USB line. Plot: `docs/img/power/sender_cycle_suspend_90s.png`; recordings `~/h6022-recordings/2026-12-01-sender/`.
 
 | State | Current (5 V) | Notes |
 | --- | --- | --- |
-| Boot | about 1.5 s at 70-100 mA | peak about 300 mA (1 ms mean) when the radio/BLE start |
-| Active (after a wake, until deep sleep) | 145-160 mA for about 34 s | OLED on, BLE advertising, LoRa RX, CPU at 240 MHz; about 5.4 C = 1.5 mAh at 5 V per use |
-| Deep sleep, CP2102 active | 15-30 mA | the CP2102 (about 18 mA) dominates |
-| Deep sleep, CP2102 suspended | below the resolution (reads 3-10 mA, +-15 mA) | both channels sit 95-100 % on one code; the steps in the plot follow CH1 code changes (supply drift), not the load |
+| Boot | about 1.5 s at 70 to 100 mA | peak about 300 mA (1 ms mean) when the radio and BLE start |
+| Active (after a wake, until deep sleep) | 145 to 160 mA for about 34 s | OLED lit, BLE advertising, LoRa RX, CPU at 240 MHz; about 5.4 C = 1.5 mAh per use with the 30 s timer; measured over USB, so up to about 18 mA of CP2102 may be included |
+| Deep sleep, CP2102 active | 15 to 30 mA | the CP2102 (about 18 mA) dominates |
+| Deep sleep, CP2102 suspended | below the resolution (reads 3 to 10 mA, +-15 mA) | both channels sit 95 to 100 % on one code; the steps in the plot follow CH1 code changes (supply drift), not the load |
 
-- The real deep sleep current of the sender (ESP32 deep sleep, SX1276 sleep, OLED off, regulator,
-  CP2102 suspended: datasheet sum well below 1 mA) needs a uA/mA meter in series or a larger shunt;
-  the 8-bit scope with 1.5 Ohm cannot see it.
-- Opening the sender's serial port wakes it from deep sleep, even without a reset (DTR/RTS glitch on
-  GPIO0, the wake pin).
-- For a battery-powered sender the active phase dominates: 34 s at about 155 mA per use. Shorter
-  idle-to-sleep and the OLED (about 35 mA lit, see the receiver) are the levers.
+The real deep-sleep current (ESP32 deep sleep, SX1276 sleep, OLED off, regulator, CP2102 suspended; datasheet sum well below 1 mA) is unmeasured; it needs a microamp meter in series or a larger shunt, because the 8-bit scope with 1.5 Ohm cannot see it. Opening the sender's serial port wakes it from deep sleep without a reset (DTR/RTS glitch on GPIO0, the wake pin).
 
-### Battery life: 18650 (2.5 Ah) and vehicle battery, 2026-12-02
+## Battery life
 
-Basis: the measurements above, car values (CP2102 suspended): Sleep 20 mA, Active 140 mA with the OLED
-lit, 105 mA with the OLED off, all at 5 V. "Direct": the cell feeds the 5 V board through the linear
-regulator, so cell current = board current. "Boost": a 5 V step-up converter at 85 %, cell current
-about 1.6 x. 85 % of 2.5 Ah (9.25 Wh nominal) is usable. CAN transceiver and DS18B20 are not connected on
-the bench and not included; expect at most about 1 mA more in Sleep. An active climate session holds
-the receiver in Active the whole time (`heaterBusy`), so the 8 h are Active.
+Inputs:
 
-**Receiver**
+| Input | Value | Source |
+| --- | --- | --- |
+| 18650 capacity | 2.5 Ah, 85 % usable = 2125 mAh | assumption: 3.7 V nominal cell, cut-off before full discharge |
+| Direct supply | cell current = board current | assumption: the board runs from the cell through its linear regulator, no converter |
+| Boost supply | cell current = board current x 5 V / (3.7 V x 0.85) = 1.59 x board current | assumption: 5 V step-up at 85 %, cell at 3.7 V (the factor rises as the cell empties) |
+| Vehicle supply | 12 V current = board current x 5 V / (12.6 V x 0.85) = 0.467 x board current | assumption: 5 V buck at 85 %, 12.6 V battery; converter quiescent current not included |
+| Vehicle battery capacity | not known | results are given as Ah per day and days per 10 Ah usable (example capacity) |
+| Sleep, car | 20 mA | measured, CP2102 suspended, +-15 mA absolute |
+| Sleep, bench | 41 mA | measured, CP2102 active |
+| Sleep, CAN transceiver in normal mode | 30 mA | estimate: 20 mA + 10 mA datasheet, Rs wire not soldered |
+| Active | 120 mA and 140 mA | derived car estimate and bench value, see "Active current" |
+| BLE kept on in Sleep | 135 to 142 mA | measured, test build only |
+| LoRa status reply at 10 dBm | +14 mA x 1.65 s = 23 mC = 0.0064 mAh | measured; at most 15 replies fit in the 30 min window at 120 s, about 0.1 mAh per use |
+| Heater run | adds (A - 20 mA) x run hours | Heating and RunOn hold Active; a 30 min run adds 50 to 60 mAh at 5 V |
+| Day | 24 h | |
 
-| Scenario | Per day (5 V) | 18650 direct | 18650 with boost |
-| --- | --- | --- | --- |
-| Car parked, not used (Sleep) | 480 mAh | 4.4 days (nominal 5.2) | 2.8 days (nominal 3.3) |
-| Climate mode 8 h per night, OLED lit (before 2026-12-02) | 1440 mAh | 1.5 days (1.7) | 0.9 days (1.1) |
-| Climate mode 8 h per night, OLED off after 30 min | 1160 mAh | 1.8 days (2.2) | 1.1 days (1.35) |
-| Climate mode, receiver sleeping between events (estimate, ~35 mA, not built) | about 600 mAh | 3.5 days (4.2) | 2.2 days (2.6) |
+Q per day at 5 V is the sum of current x hours over the state mix. The use, climate and BLE rows take 20 mA for Sleep and do not include the transceiver; add 10 mA x hours in Sleep for today's hardware. Rows are based on the firmware that was flashed, where an active climate session holds Active. The climate-in-Sleep row depends on firmware that is not flashed.
 
-Vehicle battery (12 V, buck converter 85 %): parked 0.235 Ah per day (about 10 mA), one climate night
-0.57 Ah with the OLED timeout (0.71 Ah without). A cheap buck module draws 3-10 mA itself (general figure,
-not measured) and would double the parked figure; a converter with a low quiescent current matters most.
-Heater and its fan draw far more than the receiver at night; not measured here.
+Receiver, per day (18650 days = 2125 mAh / Q; boost days = 2125 mAh / (1.59 x Q); the vehicle column multiplies Q by 0.467 and divides the 10 Ah example capacity by the result):
 
-**Sender** (not a 8 h device: about 34 s Active per use, about 1.5 mAh at 5 V): the life depends only on
-the deep sleep current, which the 8-bit scope cannot resolve. 5 uses per day on a 2.5 Ah cell: about
-250 days at 0.05 mA, 68 days at 1 mA, 17 days at 5 mA (a board with an AMS1117 regulator draws about 5 mA,
-general figure, not checked on this board). To measure: multimeter in series with the cell, no USB.
+| Scenario | Q at 5 V (formula) | 18650 direct | 18650 with boost | Vehicle 12 V |
+| --- | --- | --- | --- | --- |
+| Parked, Sleep only, 20 mA (measured, no transceiver, no DS18B20) | 24 x 20 = 480 mAh | 4.4 days | 763 mAh per day, 2.8 days | 0.224 Ah per day (9.3 mA average), 45 days per 10 Ah |
+| Parked, Sleep only, bench (41 mA, CP2102 active) | 24 x 41 = 984 mAh | 2.2 days | 1564 mAh per day, 1.4 days | 0.459 Ah per day (19.1 mA), 22 days per 10 Ah |
+| Parked, Sleep only, 30 mA (estimate for today's hardware: transceiver in normal mode, Rs unwired) | 24 x 30 = 720 mAh | 3.0 days | 1145 mAh per day, 1.9 days | 0.336 Ah per day (14.0 mA), 30 days per 10 Ah |
+| 2 uses per day, 10 min Active each, Active 120 mA to 140 mA | 20 x (24 - 1/3) + A x 1/3 = 513 to 520 mAh | 4.1 days | 816 to 827 mAh per day, 2.6 days | 0.240 to 0.243 Ah per day (10.0 to 10.1 mA), 41 to 42 days per 10 Ah |
+| Climate session 8 h per night (flashed firmware, Active held), Active 120 mA to 140 mA | 8 x A + 16 x 20 = 1280 to 1440 mAh | 1.7 to 1.5 days | 2035 to 2289 mAh per day, 1.04 to 0.93 days | 0.598 to 0.672 Ah per day (24.9 to 28.0 mA), 16.7 to 14.9 days per 10 Ah |
+| BLE kept on in Sleep (test build, not a product state) | 24 x 135 to 142 = 3240 to 3408 mAh | 15.7 to 15.0 hours | 5151 to 5418 mAh per day, 9.9 to 9.4 hours | 1.51 to 1.59 Ah per day (63 to 66 mA), 6.6 to 6.3 days per 10 Ah |
+| Climate session in Sleep, unverified, firmware not flashed; assumes the heater holds Active 2 h of the 8 h, Active 120 mA to 140 mA | 2 x A + 22 x 20 = 680 to 720 mAh | 3.1 to 3.0 days | 1081 to 1145 mAh per day, 2.0 to 1.9 days | 0.317 to 0.336 Ah per day (13.2 to 14.0 mA), 31.5 to 29.7 days per 10 Ah |
 
-**Receiver levers, biggest first:** (1) Active in climate mode (78 % of the day); (2) the LoRa receiver
-in continuous RX (about 11 mA of the 20 mA Sleep, duty-cycled RX estimated to halve it, not measured);
-(3) OLED in Active.
+Notes on the rows: the 20 mA Sleep value has about +-15 mA absolute uncertainty, so every Sleep-dominated row carries that error (a floating supply measurement would resolve it). A LoRa status reply at 10 dBm costs 0.0064 mAh, which is negligible in these rows. A passive window costs about 0.1 mAh and happens twice per day at most. The heater and its fan draw far more than the receiver at night; not measured here. A cheap buck module draws 3 to 10 mA itself (general figure, not measured) and would raise the parked vehicle figure by that much; a converter with a low quiescent current matters most.
 
-**OLED timeout in Active (2026-12-02).** The OLED goes dark 30 min after the last button press, routed
-command, LoRa request or the start of Active (`RX_OLED_IDLE_MS`, `src/receiver/power_task.cpp`), and
-lights up on the next of these. Active falls from about 140 to about 105 mA after that. Checked on the
-bench with a 20 s timeout: `[power] display off`, then a sender query lights it again. A running climate
-session or heater does not by itself keep the display lit.
+Sender: the Active phase was measured at about 155 mA for 34 s. The life depends mainly on the unmeasured deep-sleep current, so the table is parametric. Five uses per day, direct supply, 2125 mAh usable. Active charge per use is t x I with I = 145 to 160 mA; Q per day = 5 x (t x I) + I_ds x (24 h - 5 x t).
 
-### Climate mode in Sleep (2026-12-02, built and unit-tested, not yet flashed or tried in the car)
+| Active timer | Charge per use | I_ds 0.05 mA | I_ds 1 mA | I_ds 5 mA |
+| --- | --- | --- | --- | --- |
+| 34 s (bench timer 30 s) | 1.37 to 1.51 mAh | 8.0 to 8.8 mAh per day, 243 to 264 days | 30.8 to 31.5 mAh per day, 67 to 69 days | 126.6 to 127.3 mAh per day, 17 days |
+| 184 s (default timer 180 s; extrapolated: 34 s measured with the 30 s timer, plus 150 s) | 7.41 to 8.18 mAh | 38.2 to 42.1 mAh per day, 51 to 56 days | 60.8 to 64.6 mAh per day, 33 to 35 days | 155.8 to 159.6 mAh per day, 13.3 to 13.6 days |
 
-Decision of 2026-11-30 ("an active climate session holds Active") is reversed, because it kept the receiver
-at about 140 mA for the whole session (8 h = 1120 mAh per night) instead of about 20 mA.
+A board with an AMS1117 regulator draws about 5 mA in deep sleep (general figure, not checked on this board).
 
-- `heaterBusy()` in `power_task.cpp` no longer includes `climateActive`. ctrlTask keeps running in Sleep
-  (loop floor 500 ms), the DS18B20 is read every 5 s as before and the controller runs on each pass.
-  Heating, RunOn, Ventilating and any heater request in flight (`h.busy()`) still hold Active.
-- The controller only started with a trusted phase (`phaseTrusted` = a 0x3E5 status younger than 3 s). With the
-  bus asleep that is never true, and nothing woke the bus before a start (`wantWake` only runs while the heater
-  is already Heating or RunOn). New output `ClimateOutput::requestBusWake`: too cold, nothing blocks, phase
-  unknown or assumed -> one heater `Wake` request (source Climate, result ignored by the router), then the
-  next passes see the fresh status and start. Retried no sooner than 15 min (`busWakeRetryMs`), at once if
-  the mailbox was busy.
-- `Ctx::climateWakeCount` wakes powerTask like a command, without counting as user activity (OLED stays
-  dark).
-- Tests: 7 new cases in `test/test_climate` (wake when cold and untrusted, one-shot with retry pause, start
-  follows a trusted phase, no wake when warm/disabled/error/busy/unhealthy/running/in pause, immediate retry
-  when not sent, Unknown phase). All 330 native tests pass.
-- Not verified, needs the car: that a Heat request on a sleeping bus works after our own Wake (the 3 s
-  "request waits for our own wake" path in `HeaterCan::startPending`), and the real current over a night.
+## ESP-IDF build
 
-### Corrections and BLE/OLED follow-up measurements (2026-12-02)
+Sender and receiver are ESP-IDF builds (`framework = arduino, espidf`, Arduino 2.0.17 on IDF 4.4.7, platform pinned to espressif32 6.12.0 for all environments). A clean build takes 2 to 9 min. Items beyond a plain Arduino build:
 
-**1. The Active figures of 2026-12-01 include the CP2102.** Every Active measurement of 2026-12-01 ran
-with the serial port held open by the debug server, so the CP2102 drew about 18 mA. Only the Sleep
-figures were repeated with the CP2102 suspended. The "car" tables above (battery life, per-day
-consumption) combine a car Sleep of 20 mA with a bench Active of 140 mA. Cleaned up, Active in the car is
-about 18 mA lower than the 138-150 mA quoted above, i.e. roughly 120-130 mA. The 8 h climate lines in
-the battery table that assume 140 mA are therefore about 13 % too high; they only apply to the old
-firmware anyway (climate mode held Active until the sleep variant of 2026-12-02).
+| Item | Why |
+| --- | --- |
+| `sdkconfig.defaults` | `CONFIG_PM_ENABLE` and tickless idle (`CONFIG_FREERTOS_USE_TICKLESS_IDLE`, `CONFIG_FREERTOS_IDLE_TIME_BEFORE_SLEEP=3`); BT with NimBLE as peripheral only, `CONFIG_BT_NIMBLE_MAX_CONNECTIONS=2`; `CONFIG_BTDM_CTRL_MODEM_SLEEP=n`; `CONFIG_ARDUINO_VARIANT="ttgo-lora32-v1"` (IDF ignores the board variant, `LED_BUILTIN` was missing); WiFi IRAM optimisations off and FreeRTOS functions in flash (IRAM overflowed by 7 KB); `CONFIG_PM_PROFILING` and run-time statistics for `RX_POWER_STATS`; CPU default 240 MHz; XTAL auto |
+| `CMakeLists.txt`, `src/CMakeLists.txt` | IDF project files; the sources come from there (role from the build directory name), `build_src_filter` is ignored by IDF; `-Wno-error=switch` for `mqtt_client.cpp` |
+| `min_spiffs.csv` in the repo root | the IDF build looks for the partition table in the project |
+| esp-nimble-cpp 2.6.0 instead of NimBLE-Arduino (`lib_ignore`) | NimBLE-Arduino brings its own NimBLE host, which clashes with the IDF one at link time; same C++ API, so `lib/ble_gatt` is unchanged |
+| `tools/nimble_cpp_filter.py` | drops `NimBLEStream.cpp` (needs the NimBLE port of IDF 5 or later; unused here) |
+| `-D CONFIG_NIMBLE_CPP_IDF=1` | esp-nimble-cpp as a PIO library does not see its Kconfig default |
+| `-D CONFIG_BT_NIMBLE_LEGACY_VHCI_ENABLE=1` | IDF 4.4 allocates the NimBLE msys and HCI buffers in `esp_nimble_hci_init()`; esp-nimble-cpp 2.6.0 calls it only under this option, without it `nimble_port_init()` asserts in `os_msys_init_once` (boot loop) |
+| `-Wno-int-in-bool-context`, `-Wno-error=int-in-bool-context` | `BLE_HS_HCI_ERR` trips this warning as an error |
 
-**2. The OLED costs 5-35 mA, depending on the page, not a constant 35 mA.** The Sleep test of 2026-12-01
-lit the panel with the last frame (a large-font page) and with an all-white frame: +36 and +39 mA. In
-Active, the capture of 2026-12-02 (20 s timeout build, port open) shows 139 mA before Sleep (display
-already off), 121 mA 15-30 s after a LoRa wake (display off again) and 147 mA in the first 5 s after the
-wake, which also contains the LoRa reply, the BLE start and the lit display. The panel share in Active is
-not separated cleanly (about 5-25 mA at the resolution of this setup). The claim "Active falls from 140 to
-105 mA after the timeout" is **not supported**; the timeout still helps, by an amount that depends on the
-page on screen.
+Generated and ignored by git: `sdkconfig.receiver`, `sdkconfig.sender`, `managed_components/`, `dependencies.lock`. In the generated sdkconfig `CONFIG_ESP32_RTC_CLK_SRC_INT_RC=y`.
 
-**3. BLE in Sleep costs the whole Sleep advantage** (test build with `bleWanted` kept on in Sleep, CP2102
-suspended): 135-142 mA, no step at the Active -> Sleep transition. The BT controller runs from the 26 MHz
-main crystal (no 32 kHz source on this board) and holds the PM lock, so the CPU stays at 240 MHz
-(`mean CPU 240.0 MHz` in Sleep). BLE advertises (`Webasto-RX-89CA`, -46 dBm) and a connection with
-handshake works from this state (connect 2.8 s, handshake 0.35 s), after which the receiver goes Active as
-designed. Conclusion: BLE stays off in Sleep. The estimate of 30-35 mA in an earlier note was wrong.
+## Decisions
 
-Recordings: `~/h6022-recordings/2026-12-02-ble-sleep/`, `~/h6022-recordings/2026-12-02-receiver/`.
+| Decision | Value | Reason |
+| --- | --- | --- |
+| Power source | own board battery | sleep current matters; target in Ah per day not set |
+| Light sleep or deep sleep | automatic light sleep | RAM stays (24 h history, climate session, LoRa ACK tracker; RTC RAM is 8 KB); no reboot (0.5 to 1 s) and no LoRa re-init (`LoRa.begin()` resets the chip through RST and would lose a packet that just arrived); the extra 0.8 mA of light sleep is small next to 11 mA of radio |
+| WiFi in Sleep | stays associated (modem sleep) | MQTT commands arrive within about 1 s |
+| BLE in Sleep | off | 135 to 142 mA otherwise |
+| Radio in Sleep | continuous RX | DIO0 wakes the CPU on a packet |
+| Passive wake times | fixed timer (12 h) and CAN RX event | the timer is the fallback; the CAN RX event catches another unit waking the bus |
+| WiFi down at a passive window | back to Sleep without waking the CAN bus, back-off before the next try | there is nobody to report to |
+| CPU clock | 240 MHz, power manager lowers it in idle | see "Disproved, do not retry" |
+| Climate session | does not hold Active; the controller wakes the bus before a start | see "Climate mode"; firmware not flashed |
+| Framework | ESP-IDF with Arduino as a component | needed for automatic light sleep with WiFi associated |
+
+## Disproved, do not retry
+
+| Claim | Test | Result |
+| --- | --- | --- |
+| An 80 MHz CPU clock saves power | tried as a build option | stretches PBKDF2 at BLE start and the PEAP handshake and adds timing risk; with automatic light sleep the power manager lowers the clock in idle itself, so the CPU stays at 240 MHz |
+| BLE can stay on in Sleep at 30 to 35 mA | test build with `bleWanted` kept on in Sleep, CP2102 suspended | 135 to 142 mA, CPU stays at 240 MHz, no step at the Active to Sleep transition |
+| A ULP program can watch the wake pins for powerTask | cost estimate | powerTask costs about 14 ms per second in Sleep including the statistics print; the ULP (8 KB RTC memory, no WiFi or SPI access) could only watch GPIO or ADC levels, and the real wake sources are already level or interrupt wakes; it pays only in deep sleep, which the receiver cannot use while WiFi and MQTT stay associated |
+| PEAP session resumption or PMK caching shortens reconnects | IDF 4.4 API check | IDF 4.4 has no API to switch enterprise PMK caching (`esp_supplicant_disable_pmk_caching()` exists only in IDF 5), and a PMKSA would not survive a reboot; the fast path with cached BSSID and channel already connects in about 1.2 s |
+| The latest platform (Arduino 3.x, IDF 5.5.5) builds the project | build | does not build (`rt::Source::Serial0` conflict) |
+
+Open items: see [ideas](ideas.md).
