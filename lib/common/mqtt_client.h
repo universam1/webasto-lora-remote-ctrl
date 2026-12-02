@@ -45,6 +45,10 @@ public:
 
   void setCommandCallback(MQTTCommandCallback callback);
   void setRtCommandCallback(MQTTRtCommandCallback callback);
+  // Firmware update requested with payload PRESS on <base>/update. Returns a wh::CmdResult value, 1 = started.
+  using UpdateCallback = uint8_t (*)();
+  void setUpdateCallback(UpdateCallback cb) { updateCb_ = cb; }
+  bool publishUpdateState(const char* text);  // <base>/update/state, retained
 
   // Current target/duration/active state of the climate controller. Used as defaults when a
   // command arrives that does not carry them.
@@ -112,6 +116,7 @@ private:
 
   MQTTCommandCallback cmdCallback_;
   MQTTRtCommandCallback rtCallback_;
+  UpdateCallback updateCb_ = nullptr;
   mqttc::CommandMapper mapper_;
   mqttc::CommandMapper::Defaults defaults_;
 

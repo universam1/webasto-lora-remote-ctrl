@@ -95,6 +95,7 @@ Payloads are text, at most 63 characters. Text compares are case insensitive. A 
 | `mode/set` | `heat` | Heat for 30 min; over CAN the roof unit chooses the run time |
 | `minutes/set` | number 10 to 480, rounded | Heat for that many minutes (W-BUS only; ignored over CAN) |
 | `query` | any | Query: answered with result `ok` and a state publish. The heater bus is not polled, see `docs/wbus.md` |
+| `update` | `PRESS` | Starts the firmware update from GitHub ([ble-pwa.md](ble-pwa.md), section Firmware update). Any other payload, including an empty or retained one, does nothing. A refusal is written to `update/state` (`refused: busy`, `refused: device not provisioned`) |
 | `climate/target/set` | number 10 to 24, rounded | Starts or updates a climate session with this target and the last duration |
 | `climate/duration/set` | number 10 to 480, rounded | With a session active: updates it. Otherwise stored and shown as `duration` until the next start |
 | `climate/enable/set` | `on` or `true` | Starts a climate session with the stored target and duration |
@@ -135,7 +136,7 @@ Sensors, all reading the `state` JSON unless a topic is given:
 
 Binary sensors: `ignition`, `engine_running`, `clutch`, `brake`, `door_driver`, `low_beam`, `reverse`, `blower`, `aux_heater` (from the state fields `ign`, `engine_running`, `clutch`, `brake`, `door_driver`, `low_beam`, `reverse`, `blower`, `aux_heater`) and `bus_awake` (diagnostic).
 
-Controls: number `climate_duration` (10 to 480 min, step 10, command topic `climate/duration/set`), switch `climate_enable` (payloads `ON` and `OFF`, topic `climate/enable/set`, state from `climate_active`) and button `query` (payload `PRESS`, topic `query`).
+Controls: number `climate_duration` (10 to 480 min, step 10, command topic `climate/duration/set`), switch `climate_enable` (payloads `ON` and `OFF`, topic `climate/enable/set`, state from `climate_active`) button `query` (payload `PRESS`, topic `query`) and button `update` (payload `PRESS`, topic `update`, category config). The sensor `update_status` (diagnostic) shows the last text of `update/state`: the stage while a run is going, then its result.
 
 The Home Assistant entity IDs, for example `climate.webasto_thermotop_c_webasto_heater`, are listed in `homeassistant/README.md` together with the dashboard.
 
