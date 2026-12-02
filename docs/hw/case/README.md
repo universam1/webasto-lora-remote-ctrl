@@ -13,8 +13,8 @@ This file is written for a human or an AI agent who wants to change the case lat
 | --- | --- |
 | `receiver_dash_case.py` | Parametric FreeCAD Part script. Builds `Housing`, `Blende`, `RefBoard` in document `ReceiverDashCase`. |
 | `receiver_dash_case.FCStd` | Saved FreeCAD document of the last build (plain shapes, no history). |
-| `receiver_housing.stl` | Print file, housing. |
-| `receiver_blende.stl` | Print file, back cover (Blende). |
+| `receiver_housing.3mf`, `.stl` | Print file, housing. Front face down on the bed, centred. |
+| `receiver_blende.3mf`, `.stl` | Print file, back cover (Blende). Turned over, flat face down, standoffs up, centred. |
 
 ## Rebuild and export
 
@@ -31,6 +31,11 @@ for n in ("Housing", "Blende"):
     MeshPart.meshFromShape(Shape=doc.getObject(n).Shape, LinearDeflection=0.02,
                            AngularDeflection=0.1).write(f"{out}/receiver_{n.lower()}.stl")
 ```
+
+Print files are placed on the bed (housing as modelled, Blende rotated 180° about x, both centred in x/y with
+z min = 0) and written as `.3mf` and `.stl` from the same mesh. 3MF is the better choice for slicers: it stores units
+(mm) explicitly, shares vertices (about 5x smaller than the binary STL here) and checks the mesh as one closed
+solid. STL stays as a fallback for tools that do not read 3MF. Both come from one mesh, so the geometry is identical.
 
 Use `MeshPart` with a fine deflection. The default mesh export makes the round flex tabs visibly polygonal.
 
