@@ -17,6 +17,11 @@ bool storeLoraKey(const uint8_t key[wsec::kLoraKeyLen]);
 bool storeBleKey(const uint8_t key[wsec::kBleKeyLen]);
 bool storeNet(const wsec::NetRecord& r);
 bool eraseAll();  // all records of the namespace: the device falls back to the compiled values
+// true when a valid record of that key is stored in NVS (no compiled fallback).
+bool loraKeyStored();
+bool bleKeyStored();
+// The stored record only (no compiled fallback); false when none is valid. Both roles.
+bool netStored(wsec::NetRecord& out);
 // Starting point for a WiFi or MQTT change: the compiled values when compiledOnly (after an erase) or no
 // record is stored, else what net() returns. The sender has no WiFi or MQTT values and starts empty.
 void netBase(bool compiledOnly, wsec::NetRecord& out);

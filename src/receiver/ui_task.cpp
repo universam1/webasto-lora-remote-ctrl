@@ -6,6 +6,7 @@
 #include <strings.h>
 #include <stdlib.h>
 
+#include "fw_update.h"
 #include "menu_handler.h"
 #if defined(ENABLE_BLE) && ENABLE_BLE
 #include "prov_control.h"
@@ -86,6 +87,17 @@ void handleMenu(MenuItem item) {
       prov::request();  // the menu is only reachable in Active, where BLE runs
       break;
 #endif
+    case MenuItem::Update: {
+      const uint8_t r = fwu::requestMenu();
+      if (r == (uint8_t)wh::CmdResult::Ok) {
+        ctx().cmdCount.fetch_add(1);  // activity: the receiver stays Active while it runs
+      } else {
+        g_overlay.show(wh::OverlayKind::Fail,
+                       r == (uint8_t)wh::CmdResult::Unsupported ? UI_TXT("Kein WLAN", "No WLAN") : UI_TXT("Beschaeftigt", "Busy"),
+                       "", millis());
+      }
+      break;
+    }
     default: break;
   }
 }
@@ -259,7 +271,13 @@ void uiTaskFn(void*) {
         g_home.drawSetupCode(provCode, provLeft);
       } else
 #endif
-      if (g_overlay.active(now)) {
+      if (fwu::active()) {
+        char sub[20];
+        snprintf(sub, sizeof sub, "%u kB", (unsigned)fwu::progressKb());
+        wh::OledOverlay o;
+        o.show(wh::OverlayKind::Busy, UI_TXT("Update", "Update"), fwu::progressKb() ? sub : fwu::stageText(fwu::stage()), now);
+        g_home.drawOverlay(o);
+      } else if (g_overlay.active(now)) {
         g_home.drawOverlay(g_overlay);
       } else if (menuOpen) {
         drawMenu();
@@ -285,9 +303,9 @@ void startUiTask() {
   g_home.begin(g_ui.display());
   g_menu.begin(MENU_BUTTON_PIN);
   #if defined(ENABLE_BLE) && ENABLE_BLE
-  g_menu.setVisibleMask(kMenuCommonMask | kMenuTxPowerMask | kMenuSetupMask);  // no range test on the receiver
+  g_menu.setVisibleMask(kMenuCommonMask | kMenuTxPowerMask | kMenuSetupMask | kMenuUpdateMask);  // no range test on the receiver
 #else
-  g_menu.setVisibleMask(kMenuCommonMask | kMenuTxPowerMask);
+  g_menu.setVisibleMask(kMenuCommonMask | kMenuTxPowerMask | kMenuUpdateMask);
 #endif
   rt::TaskSpec spec = {"uiTask", uiTaskFn, rt::kStackUi, 1, 1, nullptr};
   rt::startTask(spec);

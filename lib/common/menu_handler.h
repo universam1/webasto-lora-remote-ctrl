@@ -21,6 +21,7 @@ enum class MenuItem
   RangeTest,    // Ping-Pong LoRa range test (sender only)
   TxPower,      // LoRa TX power Min / Standard / Power, cycles on activation (both devices)
   Setup,        // Einrichten: opens the BLE provisioning window and shows the code (both devices, with BLE)
+  Update,       // Aktualisieren: firmware update from GitHub (both devices)
   Count         // Number of menu items (sentinel)
 };
 
@@ -32,6 +33,7 @@ constexpr uint16_t kMenuCommonMask = (1u << static_cast<uint8_t>(MenuItem::Start
 constexpr uint16_t kMenuRangeMask = 1u << static_cast<uint8_t>(MenuItem::RangeTest);
 constexpr uint16_t kMenuTxPowerMask = 1u << static_cast<uint8_t>(MenuItem::TxPower);
 constexpr uint16_t kMenuSetupMask = 1u << static_cast<uint8_t>(MenuItem::Setup);
+constexpr uint16_t kMenuUpdateMask = 1u << static_cast<uint8_t>(MenuItem::Update);
 
 class MenuHandler
 {
@@ -153,6 +155,8 @@ inline const char *menuItemToStr(MenuItem item)
     return UI_TXT("TX-Leistung", "TX power");
   case MenuItem::Setup:
     return UI_TXT("Einrichten", "Setup");
+  case MenuItem::Update:
+    return UI_TXT("Aktualisieren", "Update");
   default:
     return "-";
   }

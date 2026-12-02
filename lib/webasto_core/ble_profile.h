@@ -96,6 +96,10 @@ enum Op : uint8_t {
   OP_PROV_SET = 0x30,     // [type u8][payload], see lib/webasto_core/prov.h
   OP_PROV_CLEAR = 0x31,   // no args: erase the stored secrets
   OP_PROV_COMMIT = 0x32,  // no args: write the pending values, close the window, restart
+  // Firmware update from GitHub releases (lib/common/fw_update.cpp). Normal connection, no args. QUEUED = running,
+  // then DONE + Ok (installed, restarts), or FAILED + NotAdopted (up to date), Unsupported (no WLAN stored), Busy,
+  // Timeout (WLAN or download) or LowMemory (download or install failed).
+  OP_UPDATE = 0x33,
 };
 
 // Result (notify): [cmdId u8][stage u8][result u8][detail u8]

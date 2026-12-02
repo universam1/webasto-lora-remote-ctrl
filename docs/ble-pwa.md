@@ -86,7 +86,7 @@ Status notification timing: a change of flags, error, climate state, target, las
 | 6 | TxPower | `[dbm u8 2..20, 0 = Auto]`, sets the radio of the device the PWA is connected to, nothing goes over the air |
 | 7 | HistoryGet | `[maxAgeMin u16 LE, 0 = everything]`, receiver only |
 
-`cmdId` is non-zero. Ops 0x30 to 0x32 are the provisioning ops (section Provisioning), the others from 0x20 up are reserved. Result stages: 0 QUEUED, 1 SENT, 2 ACKED, 3 DONE, 4 FAILED. Result codes (`CmdResult`): 0 Pending, 1 Ok, 2 OkUnconfirmed, 3 NotAdopted, 4 Unsupported, 5 Busy, 6 NoBus, 7 BusOff, 8 Timeout, 9 LowMemory. The detail byte is 0. A command with an unknown op, bad length or out-of-range argument is answered FAILED with Unsupported when the cmdId is known. A full command queue answers Busy. Ventilation is not available over CAN.
+`cmdId` is non-zero. Ops 0x30 to 0x32 are the provisioning ops (section Provisioning), 0x33 starts a firmware update (section Firmware update), the others from 0x20 up are reserved. Result stages: 0 QUEUED, 1 SENT, 2 ACKED, 3 DONE, 4 FAILED. Result codes (`CmdResult`): 0 Pending, 1 Ok, 2 OkUnconfirmed, 3 NotAdopted, 4 Unsupported, 5 Busy, 6 NoBus, 7 BusOff, 8 Timeout, 9 LowMemory. The detail byte is 0. A command with an unknown op, bad length or out-of-range argument is answered FAILED with Unsupported when the cmdId is known. A full command queue answers Busy. Ventilation is not available over CAN.
 
 ### History download (receiver)
 
@@ -143,6 +143,20 @@ A device takes new secrets (LoRa key, BLE key K, WiFi slots, MQTT) only inside a
 - A wrong LoRa key stops the radio link. The way back is ProvClear (new window) or USB.
 - PWA: the section "Gerät einrichten" under the settings takes the code, the passphrase, a LoRa key (32 hex characters, with a button for a random one) and, for the receiver, three WiFi slots and the MQTT block. It connects with `Ble.connectProv(code)`, which never touches the stored key or starts the reconnect loop, sends the filled parts as ProvSet, then ProvCommit. After a COMMIT result of Ok the link drop counts as success and the derived K becomes the normal key of the phone. Fields left empty are not sent. Passphrase and LoRa key stay in the page (not in `localStorage`), so a second device gets the same values. "Alles auf dem Gerät löschen" sends ProvClear and ProvCommit after a confirmation.
 - Unverified: the whole PWA flow in a real browser and against a device (the tests use a fake device). A largest WiFi command of 220 bytes sealed assumes ATT MTU 247. Whether the firmware discards uncommitted values when the link drops: the pending state is dropped when the window closes.
+
+## Firmware update
+
+Status: in the tree, builds, not flashed, not tested on a device or against GitHub.
+
+`lib/common/fw_update.cpp` installs the newest GitHub release of `FW_UPDATE_REPO` (`include/project_config.h`) into the free OTA slot. It runs on request only: BLE op `0x33` (Update, no args, normal connection) or the menu item Aktualisieren on either device.
+
+- Refused with FAILED + Unsupported unless the device is provisioned: the LoRa key, the BLE key and a WLAN must be stored in NVS ([Provisioning](#provisioning)). A release image carries random one-off keys and dummy WLAN values, so an update of a device whose secrets are only compiled in would lock it out. Also refused with FAILED: Busy while the heater runs or a request is in flight (receiver), a command or range test runs (sender), a setup window is open, or another update runs; Unsupported when the device is not provisioned.
+- Sequence: QUEUED (accepted, running, up to 5 minutes), the task joins a WLAN, `HEAD /releases/latest` answers 302 (the client reports `ESP_ERR_HTTP_MAX_REDIRECT` because auto redirect is off) with a `Location` that holds the tag (checked from a computer: `.../releases/tag/v1.2.3`, and `.../releases` while a repository has no release), the tag is compared with `FW_VERSION` (`lib/webasto_core/update_logic.h`, SemVer, never a downgrade), then `releases/download/<tag>/<role>.bin` is installed with `esp_https_ota`. Certificates come from the IDF bundle (`esp_crt_bundle_attach`). The HTTP buffers are 4096 bytes for the redirect to `objects.githubusercontent.com` (long signed URL, size not confirmed on a device).
+- Results: DONE + Ok installed, the device restarts after 2 s; FAILED + NotAdopted already up to date; Unsupported not provisioned; Busy; Timeout (WLAN did not join or the download stalled); LowMemory (download or install failed, the old image keeps running).
+- WLAN: the receiver uses the connection of its net task (three slots). The sender has no WiFi manager: it scans, joins the strongest of its PSK slots 1 and 2 (slot 0 is Enterprise and not used) and switches WiFi off afterwards. BLE and WiFi run together on the sender for the first time, RAM and stability are untested. With the update client the sender image grew from about 0.7 MB to 1.3 MB.
+- Rollback: `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE` (`sdkconfig.defaults`) makes the bootloader fall back to the old image when a new one resets before `fwu::markValid()`, which both devices call after 20 s of running, before a deep sleep and before the restart after a setup commit. After the download the restart waits while the heater runs. The bootloader is not part of an update, so each board needs one USB flash that includes the new bootloader (`pio run -t upload`) before updates are safe.
+- Trust: HTTPS to github.com only. Images are not signed, so whoever can publish a release in the repository can flash the devices.
+- The images of a release carry random one-off secrets ([firmware.md](firmware.md), section Release images). A device updated from a release keeps its own keys only when they are stored in NVS ([ideas.md](ideas.md), section Secrets in NVS, step 5 is not done).
 
 ## Threading
 

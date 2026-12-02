@@ -18,6 +18,7 @@
 #include "tx_auto.h"
 #include "tx_power.h"
 #if defined(ENABLE_BLE) && ENABLE_BLE
+#include "fw_update.h"
 #include "prov_control.h"
 #include "sender_ble.h"
 #include "ui_text.h"
@@ -375,6 +376,7 @@ static const char *menuLabel(MenuItem item)
   case MenuItem::RangeTest: return "Ping-Pong";
   case MenuItem::TxPower: return UI_TXT("TX-Leistung", "TX power");
   case MenuItem::Setup: return UI_TXT("Einrichten", "Setup");
+  case MenuItem::Update: return UI_TXT("Aktualisieren", "Update");
   default: return "-";
   }
 }
@@ -386,6 +388,17 @@ static const char *menuLabel(MenuItem item)
 static wh::RangeTest gRange;
 static uint16_t gRangeLastPongSeq = 0;
 static uint32_t gRangeShowUntilMs = 0;  // keep the result on the OLED for a while after the test ended
+
+// Runs in the BLE task and reads the job and range test state of the main loop without a lock: a stale value only
+// starts or refuses one update too early or too late.
+static bool updateBlocked()
+{
+  bool b = jobBusy() || gRange.active();
+#if defined(ENABLE_BLE) && ENABLE_BLE
+  b = b || prov::active();
+#endif
+  return b;
+}
 
 static void rangeStart(uint32_t maxPings)
 {
@@ -588,6 +601,15 @@ static void renderOled(uint32_t now)
     gOverlay.show(gResultOk ? wh::OverlayKind::Ok : wh::OverlayKind::Fail,
                   gResultOk ? UI_TXT("Gesendet", "Sent") : UI_TXT("Keine Antwort", "No reply"), gResultText.c_str(), now,
                   (uint32_t)(gResultUntilMs - now));
+  }
+  if (fwu::active())
+  {
+    char sub[20];
+    snprintf(sub, sizeof sub, "%u kB", (unsigned)fwu::progressKb());
+    wh::OledOverlay o;
+    o.show(wh::OverlayKind::Busy, "Update", fwu::progressKb() ? sub : fwu::stageText(fwu::stage()), now);
+    home.drawOverlay(o);
+    return;
   }
 #if defined(ENABLE_BLE) && ENABLE_BLE
   {
@@ -792,6 +814,13 @@ static void handleMenuSelection(MenuItem item)
 #if defined(ENABLE_BLE) && ENABLE_BLE
   case MenuItem::Setup: prov::request(); break;
 #endif
+  case MenuItem::Update:
+  {
+    const uint8_t r = fwu::requestMenu();
+    if (r != (uint8_t)wh::CmdResult::Ok)
+      gOverlay.show(wh::OverlayKind::Fail, r == (uint8_t)wh::CmdResult::Unsupported ? UI_TXT("Kein WLAN", "No WLAN") : UI_TXT("Beschaeftigt", "Busy"), "", millis());
+    break;
+  }
   case MenuItem::RangeTest:
     // Toggle: a second activation ends the test and keeps the result on the display for 20 s.
     if (gRange.active())
@@ -952,11 +981,12 @@ void setup()
 #if defined(ENABLE_BLE) && ENABLE_BLE
   gJobDone = bleJobDone;
   sbl::start(3 * kSenderStatusIntervalMs);
+  fwu::begin(updateBlocked, &sbl::shared().events);
 #endif
 #if defined(ENABLE_BLE) && ENABLE_BLE
-  menu.setVisibleMask(kMenuCommonMask | kMenuRangeMask | kMenuTxPowerMask | kMenuSetupMask);
+  menu.setVisibleMask(kMenuCommonMask | kMenuRangeMask | kMenuTxPowerMask | kMenuSetupMask | kMenuUpdateMask);
 #else
-  menu.setVisibleMask(kMenuCommonMask | kMenuRangeMask | kMenuTxPowerMask);
+  menu.setVisibleMask(kMenuCommonMask | kMenuRangeMask | kMenuTxPowerMask | kMenuUpdateMask);
 #endif
   Serial.println("[SETUP] Menu button initialized on GPIO0");
 
@@ -1009,6 +1039,7 @@ static void pumpLoRaRx(uint32_t now)
 // (GPIO0, low) is pressed. A wake is a normal boot (about 2 s). Activity: senderNoteUserActivity().
 static void enterDeepSleep()
 {
+  fwu::markValid();  // a planned reset must not roll back a fresh image
   Serial.println("[sleep] idle: deep sleep, button wakes");
   Serial.flush();
   ui.setPowerSave(true);
@@ -1035,7 +1066,7 @@ static void serviceDeepSleep(uint32_t now)
               digitalRead(MENU_BUTTON_PIN) == LOW || gOverlay.active(now) ||
               (gResultUntilMs != 0 && (int32_t)(gResultUntilMs - now) > 0);
 #if defined(ENABLE_BLE) && ENABLE_BLE
-  busy = busy || sbl::shared().connected.load() || prov::active();
+  busy = busy || sbl::shared().connected.load() || prov::active() || fwu::active();
 #endif
   if (busy)
   {
@@ -1118,6 +1149,7 @@ static void senderLoopOnce()
 #if defined(ENABLE_BLE) && ENABLE_BLE
   publishBleSnapshot(now);
 #endif
+  if (now > 20000) fwu::markValid();
   serviceDeepSleep(now);
   gBatt.update(now);
 

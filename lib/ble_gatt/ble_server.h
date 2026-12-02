@@ -64,6 +64,10 @@ class BleServer {
   void setProvHandler(ProvHandler h) { provHandler_ = h; }
   // Owner task. While open, every new handshake uses kp (the key from the code) instead of K, and only those
   // connections may use the provisioning ops. closeProvisioning() drops them.
+  // OP_UPDATE: runs in the owner task and returns a wh::CmdResult value, Ok = started (QUEUED goes out here, the
+  // end result is pushed by the updater into the result queue).
+  using UpdateHandler = uint8_t (*)(uint8_t tag);
+  void setUpdateHandler(UpdateHandler h) { updateHandler_ = h; }
   void openProvisioning(const uint8_t kp[ble::auth::kKeyLen]);
   void closeProvisioning();
   bool provisioning() const { return provOpen_; }
@@ -136,6 +140,7 @@ class BleServer {
   uint8_t provKey_[ble::auth::kKeyLen] = {0};
   bool provOpen_ = false;
   ProvHandler provHandler_ = nullptr;
+  UpdateHandler updateHandler_ = nullptr;
   uint8_t info_[3 + 16] = {0};
   const char* name_ = nullptr;  // caller's buffer, must outlive the server
   size_t infoLen_ = 0;

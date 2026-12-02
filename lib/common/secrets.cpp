@@ -112,6 +112,27 @@ bool storeBleKey(const uint8_t key[wsec::kBleKeyLen]) {
 
 bool storeNet(const wsec::NetRecord& r) { return store("net", r); }
 
+bool loraKeyStored() {
+  uint8_t k[wsec::kLoraKeyLen];
+  const bool ok = loadKey("lora", wsec::kLoraKeyLen, k);
+  memset(k, 0, sizeof k);
+  return ok;
+}
+
+bool bleKeyStored() {
+  uint8_t k[wsec::kBleKeyLen];
+  const bool ok = loadKey("ble", wsec::kBleKeyLen, k);
+  memset(k, 0, sizeof k);
+  return ok;
+}
+
+bool netStored(wsec::NetRecord& out) {
+  wsec::NetRecord r;
+  if (!load("net", r) || !wsec::netRecordValid(r)) return false;
+  out = r;
+  return true;
+}
+
 bool eraseAll() {
   Preferences p;
   if (!p.begin(kNamespace, false)) return false;

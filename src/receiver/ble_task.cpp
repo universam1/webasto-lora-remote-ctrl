@@ -10,6 +10,7 @@
 #include "ble_name.h"
 #include "ble_server.h"
 #include "can_monitor.h"
+#include "fw_update.h"
 #include "prov_control.h"
 #include "history_store.h"
 #include "ble_key.h"
@@ -139,6 +140,7 @@ void startBleTask() {
   rt::logHeap("BLE init + advertising");
   g_ble.setStatusProvider(provideStatus);
   g_ble.setProvHandler(prov::handle);
+  g_ble.setUpdateHandler(fwu::requestBle);
   g_ble.setHistorySource(historySource());
   ctx().bleOk.store(true);
   rt::TaskSpec spec = {"bleTask", bleTaskFn, rt::kStackBle, 2, 0, nullptr};
