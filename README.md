@@ -8,7 +8,7 @@ Start and stop the Webasto parking heater of a VW T5.2 from a phone or from a ha
 
 The overview tab while the heater runs, in the day theme (left) and the Nachtlicht theme (right). Both screenshots come from demo mode, so the values are sample data.
 
-Open the app: **https://universam1.github.io/webasto-lora-remote-ctrl/** (Chrome on Android, then "Add to Home screen"). Setup is in [docs/ble-pwa.md](docs/ble-pwa.md).
+Open the app: https://universam1.github.io/webasto-lora-remote-ctrl/ (Chrome on Android, then "Add to Home screen"). Setup is in [docs/ble-pwa.md](docs/ble-pwa.md).
 
 ## What it does
 
@@ -73,4 +73,4 @@ For Claude Code, two MCP servers read the serial port and capture the CAN bus: [
 
 ## Safety
 
-You are controlling a fuel-burning heater. Validate wiring, fusing and interlocks, and test safely.
+You are controlling a fuel-burning heater. Check the wiring, fusing and interlocks yourself, and test somewhere safe.
