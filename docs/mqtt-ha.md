@@ -1,0 +1,142 @@
+# MQTT and Home Assistant
+
+The receiver build publishes its state to an MQTT broker and accepts commands from it. Home Assistant finds the entities through MQTT discovery. The sender has no MQTT. The code is `lib/common/mqtt_client.*`, `mqtt_codec.h`, `mqtt_discovery.h` and `net_task.*`; the host tests are in `test/test_mqtt_codec/`. The Lovelace dashboard is described in `homeassistant/README.md`.
+
+## Current facts
+
+### Build and setup
+
+- MQTT is compiled in with `-D ENABLE_MQTT_CONTROL=1` (set in `[env:receiver]`). `-D MQTT_ENABLE_DIAGNOSTIC_SENSORS=1` adds the diagnostic topics and entities and is set there too. `MQTT_ENABLE_OTA` is commented out.
+- Broker, WiFi and OTA values come from `include/credentials.h`. The exact defines are in `include/credentials.h copy.template`; the README owns the setup walkthrough.
+- The topic base is `MQTT_TOPIC_BASE` (default `webasto/receiver`) and the discovery prefix is `MQTT_DISCOVERY_PREFIX` (default `homeassistant`). All topics below are relative to the base.
+- The connection is plain TCP, no TLS. The template uses port 1883.
+- WiFi can join one WPA2-Enterprise (PEAP) network and two WPA2-PSK networks, strongest visible known network first. Connect timeouts, back-off and fast reconnect are in `docs/power.md`, section "WiFi connect and recovery".
+- In light sleep the receiver may be unreachable for a while. Wake behavior and the passive publish window are in `docs/power.md`.
+
+### Connection
+
+- One task, `netTask` (core 0, priority 2, 50 ms loop), owns WiFi and the MQTT client. Other tasks reach it only through queues and a snapshot buffer.
+- Client ID is `MQTT_CLIENT_ID`. User name and password are sent only when `MQTT_USERNAME` is not empty.
+- Last will: `availability` = `offline`, retained, QoS 1. After the connect and the discovery messages the receiver publishes `online` (retained).
+- Keep-alive 60 s. Socket timeout 2 s, so one connect attempt can block the net task for up to about 2 s. Client buffer 1280 bytes.
+- Reconnect back-off: 1 s, 2 s, 4 s, up to 30 s, reset after a successful connect.
+- On every (re)connect the receiver subscribes to the command topics, republishes all discovery messages (retry every 5 s while one fails) and forces a state publish.
+- A command that arrives while the 8-entry command queue is full is dropped and logged.
+- There is no age check on commands. `MQTT_CMD_MAX_AGE_SEC`, `MQTT_STATUS_INTERVAL_MS` and `MQTT_WIFI_TIMEOUT_MS` in `include/project_config.h` are not used.
+- OTA: with `MQTT_ENABLE_OTA` the receiver would subscribe to `ota/update` and publish `ota/status`, but no OTA updater is registered, so the topic only answers an `error` status. OTA is not available.
+
+### Topics published by the receiver
+
+| Topic | Payload | Retained | When |
+| --- | --- | --- | --- |
+| `availability` | `online` or `offline` | yes | connect, last will |
+| `state` | JSON state document, below | no | see "State publishing" |
+| `last_cmd/state` | `{"src":"mqtt","result":"ok","tag":3}` | no | result of an MQTT command |
+| `mode/state` | `heat` when the phase is heating, else `off` | yes | with `state` |
+| `temperature/state` | interior temperature, else heater coolant, `21.0` (degC, one decimal) | yes | with `state`, when known |
+| `voltage/state` | supply voltage in V, two decimals | yes | with `state`, when known |
+| `power/state` | heating power in W, integer | yes | with `state`, when known |
+| `lora_rssi/state` | dBm, integer | yes | every 60 s, diagnostic build |
+| `lora_snr/state` | dB, two decimals | yes | every 60 s, diagnostic build |
+| `last_cmd_source/state` | `menu`, `lora`, `mqtt`, `ble`, `climate` or `none` | yes | every 60 s, diagnostic build |
+| `wbus_health/state` and `bus_health/state` | `{"status":"healthy"}` or `{"status":"unhealthy","details":"transport"}` | yes | every 60 s, diagnostic build |
+
+`bus_health/state` carries the same payload as `wbus_health/state`; only the second has a discovery entity. Both report the health of the active heater transport (CAN or W-BUS).
+
+`last_cmd/state` is published only for commands that came from MQTT, once the command reached a final result. `tag` counts received commands (8 bit, wraps). `result` is one of `ok`, `ok_unconfirmed`, `not_adopted`, `unsupported`, `busy`, `no_bus`, `bus_off`, `timeout`, `pending`.
+
+### State publishing
+
+- `state` is published on change at most every 10 s, and at least every 60 s. It is also published at once after a reconnect, after a command result, after a duration was stored while the climate was off, and when the power task asks for it.
+- Values that are unknown or stale are omitted from the JSON. Home Assistant shows them as unknown through the `is defined` check in each value template.
+- Freshness: outside temperature, voltage, ignition, engine running and engine coolant are omitted when older than 10 min. Engine speed, vehicle speed, clutch, brake and the door, low beam and reverse signals are omitted when older than 5 s. The cabin blower needs the ignition seen within the last 120 s and on. Odometer and fuel level stay after the last value, also while parked.
+- `state` is not retained, so after a Home Assistant restart the sensors stay unknown until the next publish, at most 60 s.
+
+### State JSON fields
+
+| Field | Type and unit | Notes |
+| --- | --- | --- |
+| `phase` | `off`, `heating`, `run_on`, `ventilating`, `error` | omitted when unknown |
+| `power_w` | integer, W | with the first heater status |
+| `fuel_ml` | integer, mL | fuel used in the current or last run |
+| `fuel_lph` | number, L/h, two decimals | |
+| `coolant` | number, degC | heater coolant; in the W-BUS build the temperature from the status poll |
+| `aux_heater` | boolean | Zuheizer run, the phase stays `heating`, see `docs/can/komfort.md` |
+| `outside`, `interior` | number, degC | interior is the DS18B20 |
+| `voltage` | number, V | supply voltage of the heater |
+| `battery` | number, V | the receiver's own LiPo, see `docs/hw/README.md` |
+| `odometer` | integer, km | |
+| `error` | `none`, `code_1` to `code_6` | heater error, codes in `docs/can/webasto.md` |
+| `bus_awake` | boolean | |
+| `ign`, `engine_running` | boolean | vehicle, CAN build |
+| `engine_coolant` | number, degC | vehicle, CAN build |
+| `rpm` | integer, rpm | vehicle, CAN build |
+| `speed` | number, km/h, one decimal | vehicle, CAN build |
+| `clutch`, `brake` | boolean | vehicle, CAN build |
+| `fuel_l` | integer, L | fuel level, scale unconfirmed |
+| `door_driver`, `low_beam`, `reverse`, `blower` | boolean | vehicle, CAN build |
+| `gear` | `none`, `1`, `2`, `3`, `higher` | derived from rpm and speed |
+| `climate` | `off`, `idle`, `starting`, `heater_running`, `pause`, `sensor_fault`, `low_voltage`, `failed` | climate controller status |
+| `climate_active` | boolean | |
+| `target` | integer, degC | climate target, 10 to 24 |
+| `duration` | integer, min | configured session duration, 10 to 480 |
+| `remaining` | integer, min | remaining session time |
+| `assumed` | boolean | phase extrapolated while the bus sleeps |
+
+Vehicle values and `gear` exist only in the CAN build. The JSON is built into a 512 byte buffer.
+
+### Commands accepted
+
+Payloads are text, at most 63 characters. Text compares are case insensitive. A payload that does not match is ignored and logged.
+
+| Topic | Payload | Effect |
+| --- | --- | --- |
+| `mode/set` | `off` | Stop |
+| `mode/set` | `heat` | Heat for 30 min; over CAN the roof unit chooses the run time |
+| `minutes/set` | number 10 to 480, rounded | Heat for that many minutes (W-BUS only; ignored over CAN) |
+| `query` | any | Query: answered with result `ok` and a state publish. The heater bus is not polled, see `docs/wbus.md` |
+| `climate/target/set` | number 10 to 24, rounded | Starts or updates a climate session with this target and the last duration |
+| `climate/duration/set` | number 10 to 480, rounded | With a session active: updates it. Otherwise stored and shown as `duration` until the next start |
+| `climate/enable/set` | `on` or `true` | Starts a climate session with the stored target and duration |
+| `climate/enable/set` | `off` or `false` | Ends the climate session |
+
+Target and duration default to the values of the system snapshot until one has been received over MQTT. Climate rules (pause, back-off, voltage lockout) are in the README.
+
+### Discovery entities
+
+Each entity is published retained to `<prefix>/<component>/<id>/config`. The device is "Webasto ThermoTop C" with identifiers `MQTT_CLIENT_ID`. Every entity uses the `availability` topic. Sensor unique IDs are `<MQTT_CLIENT_ID>_<key>`.
+
+Climate entity "Webasto Heater" (unique ID `webasto_ttgo_receiver`): modes `off` and `heat` on `mode/set` and `mode/state`, target 10 to 24 degC in steps of 1 on `climate/target/set`, target state from `state.target`, current temperature from `temperature/state`.
+
+Sensors, all reading the `state` JSON unless a topic is given:
+
+| Key | Name | Field | Unit and class |
+| --- | --- | --- | --- |
+| `heater_state` | Heater state | `phase` | enum |
+| `heating_power` | Heating power | `power_w` | W |
+| `fuel_rate` | Fuel rate | `fuel_lph` | L/h |
+| `fuel_used` | Fuel used | `fuel_ml` | mL, total increasing |
+| `coolant` | Coolant temperature | `coolant` | degC |
+| `interior` | Interior temperature | `interior` | degC |
+| `outside` | Outside temperature | `outside` | degC |
+| `voltage` | Board voltage | `voltage` | V |
+| `battery` | Receiver battery | `battery` | V, diagnostic |
+| `odometer` | Odometer | `odometer` | km, total increasing |
+| `engine_coolant` | Engine coolant temperature | `engine_coolant` | degC |
+| `engine_rpm` | Engine speed | `rpm` | rpm |
+| `vehicle_speed` | Vehicle speed | `speed` | km/h |
+| `fuel_level` | Fuel level | `fuel_l` | L |
+| `gear` | Gear (derived) | `gear` | enum |
+| `error` | Heater error | `error` | diagnostic |
+| `lora_rssi` | LoRa RSSI | `lora_rssi/state` | dBm, diagnostic build |
+| `lora_snr` | LoRa SNR | `lora_snr/state` | dB, diagnostic build |
+| `last_cmd_source` | Last Command Source | `last_cmd_source/state` | diagnostic build |
+| `wbus_health` | Heater bus health | `wbus_health/state`, `status` | diagnostic build, attributes from the JSON |
+
+Binary sensors: `ignition`, `engine_running`, `clutch`, `brake`, `door_driver`, `low_beam`, `reverse`, `blower`, `aux_heater` (from the state fields `ign`, `engine_running`, `clutch`, `brake`, `door_driver`, `low_beam`, `reverse`, `blower`, `aux_heater`) and `bus_awake` (diagnostic).
+
+Controls: number `climate_duration` (10 to 480 min, step 10, command topic `climate/duration/set`), switch `climate_enable` (payloads `ON` and `OFF`, topic `climate/enable/set`, state from `climate_active`) and button `query` (payload `PRESS`, topic `query`).
+
+The Home Assistant entity IDs, for example `climate.webasto_thermotop_c_webasto_heater`, are listed in `homeassistant/README.md` together with the dashboard.
+
+Open items: see [ideas](ideas.md).
