@@ -50,7 +50,7 @@ Values derived from the profile at run time:
 - Command retry interval = command airtime + status airtime + 250 ms receiver turnaround + 300 ms guard, at least 1300 ms, plus 0 to 25 % random jitter. The reply must fit between two retries, because the sender is deaf while it transmits. Job timeout and ACK mechanism are in [protocol.md](protocol.md).
 - With `RX_LORA_CAD=1` (default) the tables above change for the sender's Command and Ping at SF12 CR4/5: command airtime 1843 ms instead of 1155 ms, command retry interval 4040 ms instead of 3352 ms, range test timeout 4085 ms and interval 18473 ms. The airtime of the receiver's Status and Pong is unchanged.
 - Range test timeout = ping airtime + pong airtime + 250 ms + 1000 ms. The interval is the larger of 11 times the longest airtime (10 % duty cycle) and timeout + 500 ms.
-- Duty cycle with the active profile: a status takes 1.65 s. A status every 15 s (heater running, interval in [power.md](power.md)) is about 11 %, which exceeds the 10 % limit while the heater runs. Climate mode (every 30 s) is about 5.5 % and idle (every 120 s) about 1.4 %.
+- Duty cycle with the active profile: a status takes 1.65 s. A status every 15 s (heater running, interval in [power.md](power.md)) is about 11 %, which exceeds the 10 % limit while the heater runs. The firmware does not limit it. Climate mode (every 30 s) is about 5.5 % and idle (every 120 s) about 1.4 %.
 - Transmission is asynchronous: `endPacket(true)` returns at once and TxDone arrives on DIO0. If TxDone does not arrive within 4000 ms the link re-arms receive. The longest packet of any profile (2.2 s) fits.
 
 ### TX power
@@ -105,7 +105,7 @@ Log lines: `[LORA] auto: TX 5->10 dBm (retry 2)`, `[LORA] auto: job ok at 10 dBm
 
 ### Encryption
 
-- AES-128-CTR (mbedTLS `mbedtls_aes_crypt_ctr`, `lib/common/encryption.cpp`) over the payload. The 6 byte header is plaintext.
+- AES-128-CTR (mbedTLS `mbedtls_aes_crypt_ctr`, `lib/common/encryption.cpp`) over the payload. The 6 byte header is plaintext. mbedTLS uses the ESP32 hardware AES engine (`CONFIG_MBEDTLS_HARDWARE_AES=y`, the IDF default, in both `sdkconfig.*`).
 - Key: 16 byte pre-shared key from `LORA_PSK_HEX`.
 - Nonce: 16 bytes, implicit and not transmitted: seq as 32 bit little endian (bytes 0 to 3, the upper two are 0), src (byte 4), dst (byte 5), 10 zero bytes. Counter blocks follow the mbedTLS CTR increment. The cipher always processes the full 32 byte payload span; only the real payload bytes go on air, so the packet size is the same as without encryption.
 - Order on send: encrypt, then CRC over the ciphertext. On receive: length, magic, CRC, then decrypt.

@@ -48,7 +48,7 @@ Timeouts and intervals:
 | `CAN_WAKE_INTERVAL_MS` | 60 s | | `project_config.h` | wake frames while heating |
 | `kAuthTimeoutMs` | 5 s | | `ble_session.h` | unauthenticated BLE link dropped |
 
-`platformio.ini` sets no bench values. To skip the waiting on the bench, type `sleep` on the receiver console (Active to Sleep at once), or build with `-D RX_ACTIVE_IDLE_MS=60000 -D RX_PASSIVE_INTERVAL_MS=120000`. `-D RX_POWER_STATS=1` prints sleep statistics every 10 s and keeps the CPU awake, so leave it off when measuring current. `RX_IDLE_SLEEP_MS`, `RX_IDLE_LISTEN_WINDOW_MS` and `RX_OFF_EXTENDED_WAKE_MS` in `include/project_config.h` are unused leftovers of the former deep-sleep design.
+`platformio.ini` sets no bench values. To skip the waiting on the bench, type `sleep` on the receiver console (Active to Sleep at once), or build with `-D RX_ACTIVE_IDLE_MS=60000 -D RX_PASSIVE_INTERVAL_MS=120000`. `-D RX_POWER_STATS=1` prints sleep statistics every 10 s and keeps the CPU awake, so leave it off when measuring current.
 
 ### Bus wake frames
 

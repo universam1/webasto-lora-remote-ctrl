@@ -84,7 +84,7 @@ inline void addDevice(JsonDocument& doc) {
   device["identifiers"].add(MQTT_CLIENT_ID);
   device["name"] = "Webasto ThermoTop C";
   device["manufacturer"] = "Custom";
-  device["model"] = "TTGO LoRa32 + W-BUS";
+  device["model"] = "TTGO LoRa32 + CAN";
   device["sw_version"] = "1.0.0";
 }
 
@@ -149,7 +149,7 @@ inline bool publishClimateDiscovery(EmitFn emit, void* ctx) {
   JsonObject origin = doc["origin"].to<JsonObject>();
   origin["name"] = "Webasto LoRa Controller";
   origin["sw"] = "1.0.0";
-  origin["url"] = "https://github.com/yourusername/webastolora";
+  origin["url"] = "https://github.com/universam1/webasto-lora-remote-ctrl";
   doc["name"] = "Webasto Heater";
   doc["modes"].add("off");
   doc["modes"].add("heat");

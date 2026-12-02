@@ -70,7 +70,7 @@ jobs:
         run: |
           sed -e 's/^#define BLE_PASSPHRASE ""$/#define BLE_PASSPHRASE "ci-dummy-passphrase"/' \
               -e 's/^#define LORA_PSK_HEX ""$/#define LORA_PSK_HEX "00112233445566778899aabbccddeeff"/' \
-            "include/credentials.h copy.template" > include/credentials.h
+            include/credentials.h.template > include/credentials.h
           grep -q 'BLE_PASSPHRASE "ci-dummy-passphrase"' include/credentials.h
           grep -q 'LORA_PSK_HEX "00112233445566778899aabbccddeeff"' include/credentials.h
       - run: pio run -e sender -e receiver

@@ -12,6 +12,7 @@
 // bleTask     0    2    4096   NimBLE server API (BleServer::service/notifyResult)
 // netTask     0    2    7168   WiFi, PubSubClient (lib/common/net_task)
 // uiTask      1    1    4096   OLED (I2C), button, LED
+// powerTask   0    2    3072   Power state, light sleep, wake sources (power_task.cpp)
 // Stack sizes: lib/rt/task_stacks.h.
 //
 // Flow: sources (menu, LoRa, MQTT, BLE) -> cmdQueue -> ctrlTask -> heater::submit().
