@@ -21,6 +21,22 @@ Planned work, untested hypotheses and known gaps. The reference docs hold verifi
 - While the heater runs, wake the bus after the start, shortly before the expected end and after the stop, instead of every `CAN_WAKE_INTERVAL_MS` (60 s).
 - Event-driven passive windows, for example once after ignition off, in addition to the 12 h timer.
 
+## Secrets in NVS and firmware update from GitHub releases
+
+Goal: one public firmware image per role, built in CI, that fits every device. The secrets live in NVS, set from the PWA. The device pulls releases from GitHub on request (PWA or menu). Today `LORA_PSK_HEX`, the BLE key (derived from `BLE_PASSPHRASE` by `tools/ble_key.py`) and the WiFi and MQTT values are compiled in, so a public release would carry dummy values or leak real ones. Rejected for now: BLE image upload (needs a chunked, sealed transfer and is slow) and a device web server (needs the image built by hand with the secrets in it).
+
+Steps, in this order. Each one leaves the build working.
+
+1. Config store in NVS with fallback. At boot the device reads each secret from NVS and falls back to the compiled value, so existing builds keep running. Covers the LoRa key (16 bytes), the BLE key K (32 bytes, the derived key, so the device stores no passphrase), three WiFi slots and the MQTT broker, port, user and password. The MQTT client id stays compiled in, it is no secret and the discovery unique ids use it.
+2. Provisioning over BLE from the PWA, as a setup page. A device without a BLE key in NVS, or after a long press on the button (factory reset of the secrets), opens a provisioning window of about 2 minutes after a button press. Only inside it does the device accept the keys and the WiFi and MQTT values. The OLED shows a 6 digit code that the PWA must send with the first frame, so a phone nearby during the window cannot take over the device. Sender and receiver get the same LoRa key and BLE key, so the PWA provisions both in turn. A wrong LoRa key stops the radio link, the factory reset is the way back, USB the last resort.
+3. Release workflow in CI. A tag builds the sender and receiver images without `credentials.h` and attaches `sender.bin` and `receiver.bin` to the GitHub release.
+4. Update client on both roles. Only on request, refused while the heater is busy or a job runs, with a version compare against `FW_VERSION`. It reads `releases/latest` from the GitHub API, follows the redirect to `objects.githubusercontent.com` (long URL: the HTTP header buffer must be large enough, unconfirmed on the device) and installs with `esp_https_ota` into the free slot. Needs `CONFIG_APP_ROLLBACK_ENABLE` and a confirmation after a good boot. Progress and errors go over the Result characteristic. Trust is HTTPS to github.com; signed images (`CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT`) would be a later step.
+5. Remove the compiled secrets: `credentials.h`, `tools/ble_key.py`, `ble_key.h`, the dummy values in the CI workflow, the static asserts in `project_config.h`.
+
+The sender has no WiFi code today. `lib/common/wifi_manager.cpp` is compiled into it (the CMake glob takes all of `lib`), but no task starts it and the sender has no WLAN credentials. Step 4 adds a short WiFi session on the sender: join, download, reboot, with BLE stopped meanwhile. The sender needs a network with internet (a phone hotspot is enough), stored in step 2. BLE and WiFi have never run together on the sender, so test RAM and stability. The receiver already runs both.
+
+Open: a WLAN with internet is rarely in range of a parked car, a hotspot fixes that. Flash encryption stays off, so NVS is readable from a flash dump, which is no worse than the compiled values today.
+
 ## CAN heater ([can/webasto.md](can/webasto.md))
 
 - Off was not adopted once: `bit7_tests`, marker `tx_off_bit7_10x`, 10x `5D3 80 00` during full load. The roof unit stayed at `82`. The same command worked 72 s later (`off_retry`). Cause unknown. Repeat during full load and log the 0x3E5 LED bit.
@@ -100,7 +116,6 @@ Planned work, untested hypotheses and known gaps. The reference docs hold verifi
 ## MQTT and Home Assistant ([mqtt-ha.md](mqtt-ha.md))
 
 - Add discovery entities for the climate status (`state.climate`: off, idle, starting, heater_running, pause, sensor_fault, low_voltage, failed) and the remaining session time (`state.remaining`, min). The JSON already carries both, so the dashboard cannot show "Klima pausiert" or "Klima bis ..." only for lack of entities.
-- Firmware update without USB for the receiver in the dash. Two ways, both open: (1) over BLE from the PWA, no WiFi and no GitHub, but a new BLE service with a signed, chunked image transfer and rollback; (2) from GitHub releases over HTTPS, which needs the secrets out of the image first (`LORA_PSK_HEX`, the BLE key and the WiFi and MQTT credentials are compiled in today, so a public release would carry dummy values or leak real ones). The receiver build has `ota_0` and `ota_1` (1.9 MB each, the image is 1.3 MB) and the certificate bundle. `CONFIG_APP_ROLLBACK_ENABLE` is off and there is no signature check. Either way: only on request, refused while the heater is busy, version compared against `FW_VERSION`. The sender has no WiFi and needs BLE or USB.
 - The template documents only WPA2-Enterprise credentials (`MQTT_WIFI_*`). `MQTT_WIFI_IDENTITY` is defined there but not read by the code.
 - `MQTT_USERNAME` and `MQTT_PASSWORD` go over plain TCP. Add TLS (port 8883) if the broker is not on a trusted network.
 
