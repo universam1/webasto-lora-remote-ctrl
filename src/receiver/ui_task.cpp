@@ -187,6 +187,11 @@ wh::HomeInput makeHomeInput(const wh::SystemSnapshot& s, bool haveSnap) {
   in.assumed = h.phaseAssumed;
   in.auxHeater = h.auxHeater;
   in.loraOk = ctx().loraOk.load();
+  {
+    const uint32_t lastRx = ctx().lastSenderRequestMs.load();
+    in.rssiValid = lastRx != 0 && (uint32_t)(millis() - lastRx) < (uint32_t)LORA_SENDER_ACTIVE_MS;
+    in.rssi_dBm = (int16_t)ctx().loraRssi.load();
+  }
   in.busFault = !h.healthy;
   in.faultDetail = h.healthDetail;
 #ifdef ENABLE_MQTT_CONTROL

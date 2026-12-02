@@ -30,7 +30,7 @@ struct HomeInput {
   char bleName[20] = {0};
   bool battValid = false;    // sender: own battery
   uint16_t batt_mV = 0;
-  bool rssiValid = false;    // sender: RSSI of the last status
+  bool rssiValid = false;    // RSSI of the last packet from the other device (sender: status, receiver: command)
   int16_t rssi_dBm = 0;
 };
 
@@ -45,6 +45,7 @@ struct HomeText {
   char side2[12];    // second small line ("22C")
   char sub[40];      // one explaining sentence
   uint8_t icons;
+  uint8_t radioBars;  // 0..4 filled bars of the radio icon, from rssi_dBm (0 = no RSSI known)
   bool alert;        // full screen inverted
   char errTitle[16]; // alert: error name
   char errHint[40];  // alert: what to do
@@ -87,6 +88,16 @@ inline void fmtLeft(char* dst, size_t n, unsigned minutes) {
 
 }  // namespace home_detail
 
+// Filled bars of the radio icon. SF12 BW125 receives down to about -137 dBm (SX1276 datasheet), so the steps
+// are spread over the usable range: 4 at -100 dBm and above, 3 down to -115, 2 down to -125, 1 below.
+inline uint8_t radioBars(bool valid, int rssi_dBm) {
+  if (!valid) return 0;
+  if (rssi_dBm >= -100) return 4;
+  if (rssi_dBm >= -115) return 3;
+  if (rssi_dBm >= -125) return 2;
+  return 1;
+}
+
 // Home screen text: state, big value, side text, one sentence, icons.
 inline HomeText formatHome(const HomeInput& in) {
   using namespace home_detail;
@@ -97,6 +108,7 @@ inline HomeText formatHome(const HomeInput& in) {
 
   // Icons.
   if (in.loraOk && !in.stale && in.haveData) t.icons |= kIconRadio;
+  t.radioBars = radioBars(in.rssiValid, in.rssi_dBm);
   if (in.net == HomeNet::Up) t.icons |= kIconWifi;
   if (in.bleConnected) t.icons |= kIconBle;
   const bool err = oledErrorActive(p);

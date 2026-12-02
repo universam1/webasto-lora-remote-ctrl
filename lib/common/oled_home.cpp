@@ -17,8 +17,12 @@ bool isNumber(const char* s) {
 }
 
 // ---- 8x8 icons, drawn with primitives (x, y = top left) ----
-void iconRadio(U8G2& d, int x, int y) {  // signal bars
-  for (int i = 0; i < 4; i++) d.drawBox(x + i * 2, y + 7 - (i * 2 + 1), 1, i * 2 + 2);
+void iconRadio(U8G2& d, int x, int y, uint8_t bars) {  // signal bars: `bars` filled, the rest as a base dot
+  for (int i = 0; i < 4; i++) {
+    const int h = i * 2 + 2;
+    if (i < bars) d.drawBox(x + i * 2, y + 8 - h, 1, h);
+    else d.drawPixel(x + i * 2, y + 7);
+  }
 }
 void iconWifi(U8G2& d, int x, int y) {
   const int cx = x + 4, cy = y + 7;
@@ -42,12 +46,12 @@ void iconWarn(U8G2& d, int x, int y) {
 }
 
 // Draws the icons right aligned in the top row; returns the x of the left-most icon.
-int drawIcons(U8G2& d, uint8_t icons) {
+int drawIcons(U8G2& d, uint8_t icons, uint8_t radioBars) {
   int x = kW - 9;
   if (icons & wh::kIconWarn) { iconWarn(d, x, 2); x -= 12; }
   if (icons & wh::kIconBle) { iconBle(d, x, 2); x -= 12; }
   if (icons & wh::kIconWifi) { iconWifi(d, x, 2); x -= 12; }
-  if (icons & wh::kIconRadio) { iconRadio(d, x, 2); x -= 12; }
+  if (icons & wh::kIconRadio) { iconRadio(d, x, 2, radioBars); x -= 12; }
   return x + 12;
 }
 
@@ -85,7 +89,7 @@ void OledHome::drawHome(const wh::HomeInput& in) {
   }
 
   d.setDrawColor(1);
-  const int iconsX = drawIcons(d, t.icons);
+  const int iconsX = drawIcons(d, t.icons, t.radioBars);
   d.setFont(u8g2_font_7x13B_tr);
   if (d.getStrWidth(t.status) > iconsX - 2) d.setFont(u8g2_font_6x12_tr);
   d.drawStr(0, 0, t.status);
