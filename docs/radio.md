@@ -9,7 +9,7 @@ LoRa link between sender and receiver: frequency, radio profile, TX power, airti
 - `LORA_FREQUENCY_HZ` is set in `platformio.ini` and has no default: the build stops without it. The value is 433175000 (433.175 MHz). Sender and receiver must use the same value, profile and sync word.
 - 433.175 MHz is LoRaWAN EU433 channel 1. With BW125 the signal occupies 433.1125 to 433.2375 MHz, fully inside the short range device band 433.05 to 434.79 MHz. 433.000 MHz would be half outside it.
 - The band assignment for Germany allows 10 mW ERP and a 10 % duty cycle (Bundesnetzagentur Vfg. 91/2025).
-- Sync word 0x12 (`LORA_SYNC_WORD`), explicit header, radio CRC on, preamble 8 symbols (library default). The sender's Command and Ping use 29 symbols at SF12 with `RX_LORA_CAD`, so a receiver that only scans in Sleep catches them ([power.md](power.md), section LoRa scan in Sleep).
+- Sync word 0x12 (`LORA_SYNC_WORD`), explicit header, radio CRC on, preamble 8 symbols (library default) for the receiver's Status and Pong. With `RX_LORA_CAD` the sender's Command and Ping use 29 symbols at SF12, so a receiver that only scans in Sleep catches them, and the receiver's preamble register holds 29 as well because a shorter register does not lock on a longer preamble ([power.md](power.md), section LoRa scan in Sleep).
 - The boards are 433 MHz variants. Use 433 MHz only, see the table at the end.
 
 ### Radio profile

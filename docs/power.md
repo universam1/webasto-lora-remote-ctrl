@@ -68,16 +68,18 @@ Status: this code is in the tree. The receiver firmware that was flashed and mea
 
 ### LoRa scan in Sleep
 
-Status: in the tree, builds, not flashed, not measured, not tested on hardware.
+Status: flashed on the bench (2026-12-02), a sender query in Sleep gets one answer with one transmission. Not yet measured: sensitivity at range and a false hit rate over hours.
 
 - In Sleep, `loraTask` runs `LoRaLink::cadService()` once per pass. The pass period is the sleep floor (`RX_SLEEP_FLOOR_MS`, 500 ms). A scan puts the SX1276 into standby, unmaps DIO0, clears the IRQ flags, starts CAD and polls the flags until CadDone. No hit: radio sleep mode. Hit (CadDetected): `LoRa.receive()` and a hold until the packet arrives or the longest command, with the long preamble, plus 500 ms has passed. During the hold `send()` and `setTxPowerDbm()` return false. A hold without a packet counts as a false hit.
 - DIO0 stays unmapped during the scan. Mapped to CadDone it would trigger the LoRa library's ISR, which clears all IRQ flags and drops CadDetected.
 - The sender's Command and Ping carry a longer preamble, `lora::wakePreambleSyms` (`lib/webasto_core/lora_airtime.h`): the scan period in symbols, plus 3 for the scan, 6 for the lock and 4 of margin. At SF12 and BW125 that is 16 + 13 = 29 symbols, 0.95 s. The receiver's Status and Pong keep 8 symbols, because the sender listens continuously while it is awake.
 - Cost on air: a command takes 1.84 s instead of 1.16 s, the retry interval is 4.04 s instead of 3.35 s, see [radio.md](radio.md).
 - Sender and receiver need the same `RX_LORA_CAD` and must be flashed together. A sender with the 8-symbol preamble is mostly missed in Sleep.
+- The receiver's preamble register holds the same long value (`LoRaLink::begin()`). The register serves TX and RX, and a receiver whose register is shorter than the sender's preamble does not lock: with the register at 8, the receiver took 12 symbols but not 16 or 29, and logged nothing. The receiver sets 8 only while it sends its own packets (`send()`) and restores the long value in `restoreRx()`.
 - The log prints `[lora] CAD scans=.. hits=.. false=.. timeouts=..` at most once per minute while scans run.
 - Expected saving, an estimate from datasheet values: the radio drops from about 11 mA in continuous RX to about 1 mA, so Sleep goes from 20 mA to about 10 mA at about 0.5 s more latency on average. To measure it, build with and without `-D RX_LORA_CAD=0`, see [ideas.md](ideas.md).
-- Not confirmed: the CAD op mode (0x87) and the DIO0 mapping "11, no signal" (0xC0) come from the datasheet table and memory, not from a run. CAD sensitivity compared with continuous RX at range is unknown.
+- Measured on the bench (sender next to the receiver, RSSI -50 dBm): a query sent to the sleeping receiver was answered after 4.3 s from job start to status, one transmission, against 3.65 s in Active. The log after the first wake read `[lora] CAD scans=13 hits=1 false=0 timeouts=0`, so CAD op mode 0x07 and the DIO0 mapping 0xC0 work. A range test of 5 pings at the same distance returned 5 pongs, with the receiver in Active. CAD sensitivity compared with continuous RX at range is unknown.
+- Sleep current, mean over 40 s, CP2102 not enumerated, WiFi connected at about -90 dBm: 35.6 and 32.9 mA with CAD (medians 15.7 and 11.6 mA), 67.8 and 66.6 mA with `-D RX_LORA_CAD=0` (medians 63.3 and 60.5 mA). The difference of about 32 mA is larger than the 10 mA estimate and the continuous RX value is higher than the 41 mA Sleep in the table above, so treat the difference as unconfirmed until it is repeated under the same WLAN conditions. Recordings: `~/h6022-recordings/2026-12-02-cad/`.
 
 ## Wake sources
 
