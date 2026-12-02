@@ -1,0 +1,31 @@
+#pragma once
+// Firmware update from GitHub releases (docs/ble-pwa.md, section Firmware update). One run at a time, on request
+// from the BLE op 0x33 or the menu. A task joins a WLAN, reads the newest release tag, compares it with FW_VERSION
+// and installs <role>.bin into the free OTA slot. The device restarts after a successful install.
+#include <stdint.h>
+
+#include "command_queue.h"
+#include "commands.h"
+
+namespace fwu {
+
+enum class Stage : uint8_t { Idle, Joining, Checking, Downloading, Installed, UpToDate, NoWifi, Busy, Timeout, Failed };
+
+using BusyCheck = bool (*)();  // true: the device must not update now (heater, command, setup in progress)
+
+// Once at start. sink: queue drained by the BLE task (result events of BLE requests), may be null.
+void begin(BusyCheck blocked, rt::CommandQueue<rt::CmdEvent, 8>* sink);
+// wh::CmdResult value: Ok = started, otherwise the reason (Busy, Unsupported = no WLAN stored).
+uint8_t requestBle(uint8_t tag);
+uint8_t requestMenu();
+
+bool active();
+Stage stage();
+uint32_t progressKb();
+uint32_t finishedSeq();  // counts finished runs, for the display
+const char* stageText(Stage s);
+
+// Cancels the rollback of a freshly installed image. Call once the device runs fine (docs/ble-pwa.md).
+void markValid();
+
+}  // namespace fwu

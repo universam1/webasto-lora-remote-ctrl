@@ -14,6 +14,7 @@
 #include <soc/rtc.h>
 #include <xtensa/hal.h>
 
+#include "fw_update.h"
 #include "heater_iface.h"
 #include "net_task.h"
 #include "power_policy.h"
@@ -164,6 +165,7 @@ void powerTaskFn(void*) {
     lastButton = presses;
     if (digitalRead(MENU_BUTTON_PIN) == HIGH) armButton();  // released: listen again
     in.heaterBusy = heaterBusy(snap, h);
+    if (now > 20000) fwu::markValid();  // 20 s of normal running: keep this image after an update
     in.forceSleep = c.forceSleep.exchange(false);
     in.bleConnected = c.bleConnected.load();
     in.wifiConnected = netTaskLinkState() == 2;  // MQTT up, not only WiFi

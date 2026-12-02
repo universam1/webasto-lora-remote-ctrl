@@ -325,6 +325,22 @@ void BleServer::handleCommand(ConnSlot& s, const uint8_t* d, size_t n) {
     notifyResult(ev);
     return;
   }
+  if (len >= 2 && pt[1] != 0 && pt[0] == ble::OP_UPDATE) {
+    ev.tag = pt[1];
+    if (len != 2 || s.prov || !updateHandler_) {
+      ev.result = (uint8_t)wh::CmdResult::Unsupported;
+    } else {
+      const uint8_t r = updateHandler_(pt[1]);
+      if (r == (uint8_t)wh::CmdResult::Ok) {
+        ev.stage = ble::STAGE_QUEUED;
+        ev.result = (uint8_t)wh::CmdResult::Pending;
+      } else {
+        ev.result = r;
+      }
+    }
+    notifyResult(ev);
+    return;
+  }
   if (len >= 2 && pt[0] == ble::OP_HISTORY_GET && pt[1] != 0) {
     ev.tag = pt[1];
     uint8_t id;

@@ -9,6 +9,7 @@
 
 #include "ble_server.h"
 #include "ble_key.h"
+#include "fw_update.h"
 #include "prov_control.h"
 #include "secrets.h"
 #include "project_config.h"
@@ -83,6 +84,7 @@ bool start(uint32_t staleAfterMs) {
   }
   g_ble.setStatusProvider(provideStatus);
   g_ble.setProvHandler(prov::handle);
+  g_ble.setUpdateHandler(fwu::requestBle);
   rt::TaskSpec spec = {"bleTask", bleTaskFn, rt::kStackBleSender, 2, 0, nullptr};
   if (!rt::startTask(spec)) return false;
   c.ok.store(true);

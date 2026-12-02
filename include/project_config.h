@@ -98,7 +98,12 @@ static_assert(sizeof(BLE_PASSPHRASE) - 1 >= 12, "include/credentials.h: BLE_PASS
 // Firmware version (SemVer), reported to Home Assistant as sw_version. Bump it with every change to
 // the firmware (CLAUDE.md, Rules).
 #ifndef FW_VERSION
-#define FW_VERSION "1.3.0"
+#define FW_VERSION "1.4.1"
+#endif
+
+// GitHub repository the devices take firmware releases from (lib/common/fw_update.cpp).
+#ifndef FW_UPDATE_REPO
+#define FW_UPDATE_REPO "universam1/webasto-lora-remote-ctrl"
 #endif
 
 // -------------------------

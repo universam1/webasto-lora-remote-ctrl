@@ -9,6 +9,7 @@
 
 #include "../webasto_core/heater_types.h"
 #include "ble_crypto.h"
+#include "fw_update.h"
 #include "secrets.h"
 
 namespace prov {
@@ -108,6 +109,7 @@ bool displayText(char code[wprov::kCodeLen + 1], uint32_t& remainingMs) {
 
 void service(BleServer& ble, uint32_t now) {
   if (g_restart && (int32_t)(now - g_restartAt) >= 0) {
+    fwu::markValid();  // a planned restart must not roll back a fresh image
     Serial.println("[prov] restart");
     Serial.flush();
     esp_restart();

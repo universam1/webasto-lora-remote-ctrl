@@ -22,11 +22,15 @@
 #include <esp_log.h>
 
 #include "boot_id.h"
+#include "fw_update.h"
 #include "heater_iface.h"
 #include "history_store.h"
 #include "project_config.h"
 #include "receiver_ctx.h"
 #include "task_utils.h"
+#if defined(ENABLE_BLE) && ENABLE_BLE
+#include "prov_control.h"
+#endif
 #ifndef CONFIG_PM_ENABLE
 #error "the receiver needs the IDF build with CONFIG_PM_ENABLE (sdkconfig.defaults)"
 #endif
@@ -39,6 +43,22 @@ namespace rx {
 Ctx& ctx() {
   static Ctx c;
   return c;
+}
+
+// An update must not start while the heater runs or a request is in flight, or while a setup window is open.
+bool updateBlocked() {
+  wh::SystemSnapshot s;
+  if (ctx().snapshot.read(s)) {
+    const wh::HeaterPhase p = s.heater.phase;
+    if (heater::instance().busy() || p == wh::HeaterPhase::Heating || p == wh::HeaterPhase::RunOn ||
+        p == wh::HeaterPhase::Ventilating || s.climateActive)
+      return true;
+  }
+#if defined(ENABLE_BLE) && ENABLE_BLE
+  return prov::active();
+#else
+  return false;
+#endif
 }
 }  // namespace rx
 
@@ -65,6 +85,7 @@ void setup() {
   rt::logHeap("queues");
   rx::startUiTask();       // OLED, LED, button
   rt::logHeap("uiTask");
+  fwu::begin(rx::updateBlocked, &rx::ctx().bleEvents);
   rx::startLoraTask();     // radio + task (continues without the task if the radio is missing)
   rt::logHeap("LoRa + loraTask");
   rx::startControlTask();  // snapshot producer: start before the readers matter
