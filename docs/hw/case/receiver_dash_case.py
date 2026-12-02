@@ -5,9 +5,11 @@ Front face at z = 0, z grows into the dash. x right, y down (seen from the cabin
 The layout is built with y up and mirrored about the XZ plane at the end of build().
 
 Parts
-- Housing:  front contour 64 x 27.2 (as the original blank) extruded back to z = WALL_END, rounded front edge,
-            1 mm front skin. Snap clips stand free inside the short walls, rooted on the skin, reach to z = END
-            and catch behind the dash frame at z = HOOK_Z.
+- Housing:  front contour 66.5 x 28.7 (the 64 x 27.2 blank was too small) extruded back to z = WALL_END = 12,
+            rounded front edge, 1 mm front skin. Long walls are as thick as the board clearance allows, short
+            walls as thick as the clips allow. Snap clips stand free inside the short walls, rooted on the skin,
+            reach to z = END and catch behind the dash frame at z = HOOK_Z (set by the dash, not by the depth).
+            No ribs: the board rests with the OLED glass against the front skin.
 - Blende:   lid inside the walls, flush with the wall ends, small cable opening, two screws.
 - RefBoard: dummy of the TTGO board, only for fit checks.
 
@@ -15,26 +17,27 @@ Sources
 - Flange 32 x 27.2 x 4, plug 30 x 25.2 per slot, hook level: measured from the Printables STL "T5.1 dashboard 19mm".
 - Board 52 x 25.4 and feature positions: measured from docs/hw/TTGO-LoRa32V10.webp (52 mm = 663 px),
   rotated by 180 degrees so that USB sits on the left. The OLED then needs U8G2_R2 in lib/common/oled_ui.cpp.
+- OLED module position (MOD_CX) corrected by +2 mm after a fit check on the real board.
 """
 import FreeCAD as App
 import Part
 from FreeCAD import Vector as V
 
-# --- flange (2 slots, as the original blank) and dash opening ---
-FL_W, FL_H, FLANGE_T = 64.0, 27.2, 4.0
-OPEN_W, OPEN_H = 62.0, 25.2
-PW, WALL, SKIN = 0.8, 0.8, 1.0
-FRONT_R, CORNER_R, INNER_R = 2.0, 3.0, 0.6
-WALL_END = 10.0
+# --- outer contour (grown from the 64 x 27.2 blank) and dash facts ---
+FL_W, FL_H, FLANGE_T = 66.5, 28.7, 4.0
+OPEN_W = 62.0
+SKIN = 1.0
+FRONT_R, CORNER_R, INNER_R, SKIN_R = 2.0, 3.0, 1.0, 0.5
+WALL_END = 12.0
 END = 13.5
 HOOK_Z = 12.3
 
 # --- board, rotated 180 deg: USB left, origin lower left corner ---
 BW, BH, PCB_T = 52.0, 25.4, 1.6
-CLR = 0.15
-GAP, OLED_H = 0.3, 4.0
+CLR = 0.6
+GAP, OLED_H = 0.1, 4.0
 OLED_WIN_W, OLED_WIN_H = 27.0, 12.5
-MOD_CX, MOD_CY, MOD_W, MOD_H = 29.8, 13.5, 30.4, 17.4
+MOD_CX, MOD_CY, MOD_W, MOD_H = 31.8, 13.5, 30.4, 17.4
 OLED_CX = MOD_CX
 OLED_CY = MOD_CY + MOD_H / 2 - OLED_WIN_H / 2
 BTN_X, BTN_EDGE = 4.5, 4.2
@@ -43,7 +46,7 @@ BTN_H = 2.5
 USB_Y, USB_SLOT_W = 12.3, 10.5
 
 # --- round button tabs ---
-TAB_R, SLOT_W, BRIDGE_DEG, PLUNGER_R = 2.2, 0.5, 40.0, 0.9
+TAB_R, SLOT_W, BRIDGE_DEG, PLUNGER_R, PLUNGER_GAP = 2.2, 0.5, 40.0, 0.9, 0.4
 
 # --- snap clips: free tongues rooted on the front skin, inside the short walls ---
 CLIP_X, CLIP_T, CLIP_W = OPEN_W / 2 - 0.2, 0.8, 5.0
@@ -51,13 +54,18 @@ HOOK_OUT, CLIP_FLEX = 1.0, 1.0
 CLIP_YS = (-8.8, 8.8)
 CABLE_W, CABLE_H = 10.0, 5.0
 
+# --- walls: as thick as the board and the clips allow ---
+WALL_L = FL_H / 2 - BH / 2 - CLR
+WALL_S = FL_W / 2 - CLIP_X - 0.4
+
 ZP = SKIN + GAP + OLED_H
 PCB_BACK = ZP + PCB_T
 LID_T = 1.2
 LID_Z0 = WALL_END - LID_T
-XB0 = -CLIP_X + CLIP_T + CLR
+XB0 = -CLIP_X + CLIP_T + CLIP_FLEX
 YB0 = -BH / 2
-BOSS_X, BOSS_Y, BOSS_R, SCREW_R = 25.5, 8.0, 2.0, 0.85
+BOSS_R, SCREW_R = 2.0, 0.85
+BOSS_X, BOSS_Y = XB0 + BW + CLR + BOSS_R, 8.0
 
 
 def box(x0, x1, y0, y1, z0, z1):
@@ -91,22 +99,20 @@ def round_tab(body, bx, by):
     ring = outer.cut(inner)
     ring.rotate(V(bx, by, 0), V(0, 0, 1), BRIDGE_DEG / 2)
     body = body.cut(ring)
-    return body.fuse(Part.makeCylinder(PLUNGER_R, ZP - BTN_H - 0.2 - SKIN + 0.02, V(bx, by, SKIN - 0.02)))
+    return body.fuse(Part.makeCylinder(PLUNGER_R, ZP - BTN_H - PLUNGER_GAP - SKIN + 0.02, V(bx, by, SKIN - 0.02)))
 
 
 def build():
     cx, cy = XB0 + OLED_CX, YB0 + OLED_CY
     uy = YB0 + USB_Y
-    iw, ih = FL_W / 2 - WALL, FL_H / 2 - WALL
+    iw, ih = FL_W / 2 - WALL_S, FL_H / 2 - WALL_L
 
     shell = box(-FL_W / 2, FL_W / 2, -FL_H / 2, FL_H / 2, 0, WALL_END)
     shell = shell.makeFillet(CORNER_R, [e for e in shell.Edges if abs(e.Vertexes[0].Z - e.Vertexes[-1].Z) > 1e-6])
     shell = shell.makeFillet(FRONT_R, [e for e in shell.Edges if all(abs(v.Z) < 1e-6 for v in e.Vertexes)])
-    body = shell.cut(rounded_box(iw, ih, INNER_R, SKIN, END + 1))
-
-    for sx in (XB0 + 12, XB0 + 36):
-        for sy0, sy1 in ((ih - 1.4, ih), (-ih, -ih + 1.4)):
-            body = body.fuse(box(sx, sx + 4, sy0, sy1, SKIN - 0.02, ZP))
+    cavity = rounded_box(iw, ih, INNER_R, SKIN, END + 1)
+    cavity = cavity.makeFillet(SKIN_R, [e for e in cavity.Edges if all(abs(v.Z - SKIN) < 1e-6 for v in e.Vertexes)])
+    body = shell.cut(cavity)
 
     for sy in (BOSS_Y, -BOSS_Y):
         body = body.fuse(Part.makeCylinder(BOSS_R, LID_Z0 - SKIN + 0.02, V(BOSS_X, sy, SKIN - 0.02)))

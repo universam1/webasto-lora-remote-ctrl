@@ -41,7 +41,15 @@ h, b, r = (doc.getObject(n).Shape for n in ("Housing", "Blende", "RefBoard"))
 for s in (h, b, r):
     print(s.isValid(), len(s.Solids))                     # expect True, 1
 print(h.common(r).Volume, h.common(b).Volume, b.common(r).Volume)   # expect 0.0 each
+
+import Part
+from FreeCAD import Vector as V
+c = 0.5   # air around the board; this proves the board can be inserted
+probe = Part.makeBox(BW + 2*c, BH + 2*c, END - ZP, V(XB0 - c, YB0 - c, ZP)).mirror(V(0, 0, 0), V(0, 1, 0))
+print(h.common(probe).Volume)                                       # expect 0.0
 ```
+
+`BW, BH, XB0, YB0, ZP, END` come from the script namespace (use `ns = {}; exec(..., ns)` and read them from `ns`).
 
 `isValid()` alone is not enough. A part that falls apart into several solids is still "valid", so always check
 `len(Solids) == 1`. Overlap volumes > 0 have caught real errors (lid blocking the clips, board touching a corner fillet).
@@ -60,18 +68,18 @@ FreeCAD's "Front" view only shows a thin side.
 
 | Area | Parameters | Source / reason |
 | --- | --- | --- |
-| Outer contour | `FL_W, FL_H = 64 × 27.2`, `CORNER_R = 3` | Two Printables blanks "VW Transporter T5.2 GP dashboard button" (Simon Jolmers, GPL v2): 32 × 27.2 each. |
-| Dash opening | `OPEN_W, OPEN_H = 62 × 25.2` | Plug size of the blank (30 × 25.2 per slot). The web between the two dash slots has to be removed. |
+| Outer contour | `FL_W, FL_H = 66.5 × 28.7`, `CORNER_R = 3` | Two Printables blanks "VW Transporter T5.2 GP dashboard button" (Simon Jolmers, GPL v2) are 64 × 27.2 together. The print came out too small, so +2.5 mm length and +1.5 mm width. |
+| Dash opening | `OPEN_W = 62` | Plug size of the blank (30 per slot). The web between the two dash slots has to be removed. Only the clip position depends on it. |
 | Front rounding | `FRONT_R = 2` | Rounded (not chamfered) front edge like the original VW / Busschmiede blind cover. |
 | Front skin | `SKIN = 1.0` | User requirement: only 1 mm in front of OLED and buttons. |
-| Side walls | `WALL = 0.8`, `WALL_END = 10` | Outer contour extruded straight back. The walls end at `WALL_END`, flush with the Blende. |
+| Side walls | `WALL_L = (FL_H − BH)/2 − CLR = 1.05`, `WALL_S = FL_W/2 − CLIP_X − 0.4 = 2.05`, `WALL_END = 12` | Outer contour extruded straight back. Long walls are as thick as the board clearance `CLR = 0.6` allows, short walls as thick as the clips allow (0.4 mm gap to the clip). The walls end at `WALL_END`, flush with the Blende. The inner skin edge has a 0.5 mm fillet (`SKIN_R`). |
 | Snap clips | `CLIP_X, CLIP_T, CLIP_W`, `CLIP_YS = ±8.8`, `HOOK_Z = 12.3`, `END = 13.5`, `HOOK_OUT = 1.0` | Free tongues rooted on the inside of the front skin, **independent of the side walls** and longer than them. They latch behind the dash frame. Hook level taken from the blank STL (latch at about z 12.2–12.7). |
-| Board | `BW, BH = 52 × 25.4`, `PCB_T = 1.6`, `GAP = 0.3`, `OLED_H = 4` | Measured from `../TTGO-LoRa32V10.webp` (52 mm ≈ 663 px). |
+| Board | `BW, BH = 52 × 25.4`, `PCB_T = 1.6`, `GAP = 0.1`, `OLED_H = 4`, `CLR = 0.6` | Measured from `../TTGO-LoRa32V10.webp` (52 mm ≈ 663 px). There are no ribs any more (solder joints): the OLED glass sits against the front skin and carries the board. `CLR` is the air around the board in y; in x the board is 1.0 mm from the clips. |
 | Board orientation | — | Rotated 180° against the photo so USB is on the left. **Display rotation in firmware (`U8G2_R0`) is already correct, do not change it.** |
-| OLED window | `OLED_WIN_W, OLED_WIN_H = 27 × 12.5`, `MOD_*` | Top edge flush with the top of the OLED glass. The lower part of the glass is not active area and stays hidden. `OLED_CY` is derived from the module, so the window follows when `MOD_*` changes. |
-| Buttons (RST/PRG) | `BTN_X = 4.5`, `BTN_EDGE = 4.2`, `TAB_R = 2.2`, `SLOT_W = 0.5`, `BRIDGE_DEG = 40`, `PLUNGER_R = 0.9` | Round C-shaped flex tabs in the front skin with a plunger. Placed symmetric about the board centre line. |
+| OLED window | `OLED_WIN_W, OLED_WIN_H = 27 × 12.5`, `MOD_*` | Top edge flush with the top of the OLED glass. The lower part of the glass is not active area and stays hidden. `OLED_CY` is derived from the module, so the window follows when `MOD_*` changes. `MOD_CX = 31.8` (was 29.8): window moved 2 mm away from the buttons after the first print. |
+| Buttons (RST/PRG) | `BTN_X = 4.5`, `BTN_EDGE = 4.2`, `TAB_R = 2.2`, `SLOT_W = 0.5`, `BRIDGE_DEG = 40`, `PLUNGER_R = 0.9`, `PLUNGER_GAP = 0.4` | Round C-shaped flex tabs in the front skin with a plunger. Placed symmetric about the board centre line. The plunger ends 0.4 mm above the button cap, so the tab does not hold the button down. |
 | USB | `USB_Y`, `USB_SLOT_W` | Slot through the left wall at the corner. |
-| Blende | `LID_T = 1.2`, `CABLE_W, CABLE_H = 10 × 5`, `CLIP_FLEX = 1.0` | Inside the walls, flush with `WALL_END`. Small cable opening. Notches at the clips give them room to flex. Two M2-ish screws into `BOSS_*`, two standoffs press the board onto the front ribs. |
+| Blende | `LID_T = 1.2`, `CABLE_W, CABLE_H = 10 × 5`, `CLIP_FLEX = 1.0` | Inside the walls, flush with `WALL_END`. Small cable opening. Notches at the clips give them room to flex. Two M2-ish screws into `BOSS_*` (`BOSS_X` follows the board end), two standoffs hold the board against the front skin. |
 
 ## Design decisions (from the user, keep them)
 
@@ -86,8 +94,12 @@ FreeCAD's "Front" view only shows a thin side.
 
 - **Dash frame thickness is not measured.** `HOOK_Z`, `END` and `WALL_END` are estimates. If the real thickness
   `t` is known: `HOOK_Z ≈ FLANGE_T + t`, `END ≈ HOOK_Z + 1.2`.
-- The walls are 64 mm wide over the full depth, the dash opening is about 62 mm. Check that the walls sit in front
+- The walls are 66.5 mm wide over the full depth, the dash opening is about 62 mm. Check that the walls sit in front
   of / around the opening as intended before a full print.
+- The housing is now 12 mm deep, but `HOOK_Z = 12.3` and `END = 13.5` stayed where they were, because the hook level
+  is set by the dash frame and not by the housing. The clips reach only 1.5 mm past the wall ends. If the clips latch
+  too late or too early on the real dash, move `HOOK_Z` and `END`.
+- Fit check in the script: the board outline grown by 0.5 mm, swept from `ZP` to `END`, has 0 overlap with the Housing.
 - Button and USB positions come from a product photo. Check them against the real board.
 - Test print suggestion: print only up to z ≈ 14 mm first to check clips and fit.
 
