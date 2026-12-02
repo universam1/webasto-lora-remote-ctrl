@@ -32,11 +32,26 @@ static void test_retry_leaves_room_for_reply() {
   TEST_ASSERT_UINT32_WITHIN(20, 2246, retry);
 }
 
+static void test_wake_preamble_symbols() {
+  // SF12/BW125: symbol 32.8 ms, 500 ms period = 16 symbols, plus 3 scan, 6 lock, 4 margin
+  TEST_ASSERT_EQUAL_UINT32(29, lora::wakePreambleSyms(500, 12, 125000));
+  // SF7: symbol 1.02 ms, 489 symbols per period
+  TEST_ASSERT_EQUAL_UINT32(502, lora::wakePreambleSyms(500, 7, 125000));
+}
+
+static void test_longer_preamble_adds_whole_symbols() {
+  const uint32_t base = lora::airtimeUs(13, 12, 125000, 5);
+  const uint32_t longer = lora::airtimeUs(13, 12, 125000, 5, 29);
+  TEST_ASSERT_UINT32_WITHIN(10, 21u * 32768u, longer - base);  // 21 more symbols of 32.768 ms
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_airtime_sf11_bw125_cr47);
   RUN_TEST(test_airtime_sf7_bw125_cr45);
   RUN_TEST(test_airtime_invalid);
   RUN_TEST(test_retry_leaves_room_for_reply);
+  RUN_TEST(test_wake_preamble_symbols);
+  RUN_TEST(test_longer_preamble_adds_whole_symbols);
   return UNITY_END();
 }

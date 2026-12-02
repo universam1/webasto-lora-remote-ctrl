@@ -282,7 +282,7 @@ static void serviceJob(uint32_t now)
       // lost while we transmit again (lora_airtime.h). Jitter 0..+25 % only lengthens it.
       static const uint32_t kRetryMs = []() {
         const uint32_t cmdAir = lora::airtimeUs(sizeof(proto::PacketHeader) + sizeof(proto::CommandPayload) + 2,
-                                                LORA_SF, (uint32_t)LORA_BW, LORA_CR);
+                                                LORA_SF, (uint32_t)LORA_BW, LORA_CR, lora::kCommandPreambleSyms);
         const uint32_t replyAir = lora::airtimeUs(sizeof(proto::PacketHeader) + sizeof(proto::StatusPayload) + 2,
                                                   LORA_SF, (uint32_t)LORA_BW, LORA_CR);
         const uint32_t derived = lora::commandRetryMs(cmdAir, replyAir);
@@ -393,7 +393,8 @@ static void rangeStart(uint32_t maxPings)
   wh::RangeParams p = wh::rangeParamsFor(
       LORA_SF, (uint32_t)LORA_BW, LORA_CR,
       sizeof(proto::PacketHeader) + 2,                               // ping: header + crc
-      sizeof(proto::PacketHeader) + sizeof(proto::PongPayload) + 2);  // pong
+      sizeof(proto::PacketHeader) + sizeof(proto::PongPayload) + 2,  // pong
+      lora::kCommandPreambleSyms);
   p.maxPings = maxPings;
   gRange.start(millis(), p);
   gRangeShowUntilMs = 0;

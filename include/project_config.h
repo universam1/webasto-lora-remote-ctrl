@@ -84,6 +84,17 @@ static_assert(sizeof(BLE_PASSPHRASE) - 1 >= 12, "include/credentials.h: BLE_PASS
 #define RX_SLEEP_CAN_WAKE 1
 #endif
 
+// Receiver in Sleep: the SX1276 scans with CAD (channel activity detection) once per sleep floor
+// instead of listening continuously. The sender then prefixes every packet with a long preamble
+// (lora::wakePreambleSyms). Both sides must be built with the same value. 0 = continuous RX.
+#ifndef RX_LORA_CAD
+#define RX_LORA_CAD 1
+#endif
+// Period of the receiver's tasks in Sleep, also the CAD scan period (power_task.cpp, lora_task.cpp).
+#ifndef RX_SLEEP_FLOOR_MS
+#define RX_SLEEP_FLOOR_MS 500
+#endif
+
 // -------------------------
 // LoRa radio configuration
 // -------------------------

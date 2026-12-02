@@ -131,6 +131,7 @@ void loraTaskFn(void*) {
   wh::ClimateStatus sentClimate = wh::ClimateStatus::Off;
   uint32_t lastDiagMs = 0;
   uint32_t lastStackLogMs = 0;
+  uint32_t lastCadLogMs = 0, lastCadScans = 0;
   uint32_t lastLoggedDrops = 0, lastLoggedStale = 0, lastLoggedTimeouts = 0;
 
   wh::SendPolicyParams params;
@@ -143,6 +144,10 @@ void loraTaskFn(void*) {
   for (;;) {
     const uint32_t now = millis();
     g_lora.service();
+    // Sleep: scan (CAD) instead of continuous RX. cadService() first, so a packet that ended a hold is
+    // consumed and answered in this pass.
+    g_lora.setCad(c.loraCad.load());
+    g_lora.cadService();
 
     if (c.snapshot.read(snap)) haveSnap = true;
 
@@ -336,6 +341,13 @@ void loraTaskFn(void*) {
                       (unsigned)c.eventsDropped.load(), (unsigned)c.stopEventsDropped.load(),
                       (unsigned)c.eventsUnrouted.load(), (unsigned)lastLoggedStale,
                       (unsigned)lastLoggedTimeouts);
+      }
+      const LoRaLink::CadStats& cs = g_lora.cadStats();
+      if (cs.scans != lastCadScans && (uint32_t)(now - lastCadLogMs) >= kStackLogPeriodMs) {
+        lastCadLogMs = now;
+        lastCadScans = cs.scans;
+        Serial.printf("[lora] CAD scans=%u hits=%u false=%u timeouts=%u\n", (unsigned)cs.scans,
+                      (unsigned)cs.hits, (unsigned)cs.falseHits, (unsigned)cs.timeouts);
       }
       if ((uint32_t)(now - lastStackLogMs) >= kStackLogPeriodMs) {
         lastStackLogMs = now;
