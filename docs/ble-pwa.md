@@ -12,7 +12,7 @@ Setup:
 
 - The firmware holds no passphrase and no compiled-in key. At boot `secrets::bleKey()` reads K from NVS (namespace `sec`, key `ble`), written by the setup ([Provisioning](#provisioning)). The log says `[secrets] BLE key from NVS`.
 - Without a valid record the device draws a random K with `esp_fill_random` at every boot and logs `[secrets] BLE key not set up (random until the setup)`. A normal handshake then fails; the setup window is the only way in. The device never runs PBKDF2.
-- The PWA derives two keys with WebCrypto from the passphrase entered once under Einstellungen, Zugang (a plain text field, the only place for the passphrase; a button generates a random one of 24 characters from the code alphabet, 120 bits): the BLE key K and the 16 byte LoRa key. It stores only the keys (hex, `localStorage` keys `bleKeyV2` and `loraKeyV1`), not the passphrase. A passphrase saved before the LoRa key existed has to be saved once more.
+- The PWA derives two keys with WebCrypto from the passphrase entered once under Einstellungen, Zugang (a plain text field, the only place for the passphrase; a button generates a random one of 24 characters from the code alphabet, 120 bits): the BLE key K and the 16 byte LoRa key. It stores the passphrase and the two keys (`localStorage` keys `passphraseV1`, `bleKeyV2` and `loraKeyV1`, the keys as hex) and shows the passphrase in the field again after a reload. The stored K already gives full control of the devices, so the stored passphrase adds no new risk. A passphrase saved before the LoRa key or `passphraseV1` existed has to be saved once more; until then the card says that only the keys are stored.
 
 `K = PBKDF2-HMAC-SHA256(passphrase, salt "webasto-ble-v2", 20000 iterations, 32 bytes)`. Salt and iteration count come from `ble_session.h`.
 
@@ -88,7 +88,7 @@ Status notification timing: a change of flags, error, climate state, target, las
 | 6 | TxPower | `[dbm u8 2..20, 0 = Auto]`, sets the radio of the device the PWA is connected to, nothing goes over the air |
 | 7 | HistoryGet | `[maxAgeMin u16 LE, 0 = everything]`, receiver only |
 
-`cmdId` is non-zero. Ops 0x30 to 0x32 are the provisioning ops (section Provisioning), 0x33 starts a firmware update (section Firmware update), the others from 0x20 up are reserved. Result stages: 0 QUEUED, 1 SENT, 2 ACKED, 3 DONE, 4 FAILED. Result codes (`CmdResult`): 0 Pending, 1 Ok, 2 OkUnconfirmed, 3 NotAdopted, 4 Unsupported, 5 Busy, 6 NoBus, 7 BusOff, 8 Timeout, 9 LowMemory. The detail byte is 0. A command with an unknown op, bad length or out-of-range argument is answered FAILED with Unsupported when the cmdId is known. A full command queue answers Busy. Ventilation is not available over CAN.
+`cmdId` is non-zero. Ops 0x30 to 0x32 are the provisioning ops (section Provisioning), 0x33 starts a firmware update (section Firmware update), 0x34 and 0x35 change WiFi and MQTT on the normal connection (section Provisioning), the others from 0x20 up are reserved. Result stages: 0 QUEUED, 1 SENT, 2 ACKED, 3 DONE, 4 FAILED. Result codes (`CmdResult`): 0 Pending, 1 Ok, 2 OkUnconfirmed, 3 NotAdopted, 4 Unsupported, 5 Busy, 6 NoBus, 7 BusOff, 8 Timeout, 9 LowMemory. The detail byte is 0. A command with an unknown op, bad length or out-of-range argument is answered FAILED with Unsupported when the cmdId is known. A full command queue answers Busy. Ventilation is not available over CAN.
 
 ### History download (receiver)
 
@@ -128,7 +128,7 @@ The client checks the server MAC before it sends its proof, so a fake receiver g
 
 Status: works on both boards. After the setup both log the keys from NVS, and a sender query works with one transmission.
 
-A device takes new secrets (LoRa key, BLE key K, WiFi slots, MQTT) only inside a provisioning window. The setup is the only source of secrets; the firmware has none compiled in.
+A device takes new keys (LoRa key, BLE key K) only inside a provisioning window. WiFi slots and MQTT can be set there too, or later over a normal connection with NetSet and NetCommit. The setup is the only source of secrets; the firmware has none compiled in.
 
 - A device that is not set up (fresh flash, or after ProvClear) uses a random LoRa key and a random K, drawn at every boot. It matches no other device: its LoRa packets decrypt to random bytes and are ignored, and a normal BLE handshake fails. It has no WiFi and no MQTT. Boot log: `[secrets] LoRa key not set up (random until the setup)`, `[secrets] BLE key not set up (random until the setup)`, `[secrets] WiFi and MQTT not set up`. After a setup: `[secrets] LoRa key from NVS`, `[secrets] BLE key from NVS`, `[secrets] WiFi and MQTT from NVS`.
 
@@ -142,11 +142,18 @@ A device takes new secrets (LoRa key, BLE key K, WiFi slots, MQTT) only inside a
 | 0x31 | ProvClear | none: forget all stored secrets, the device is then not set up (random keys, no WiFi, no MQTT) |
 | 0x32 | ProvCommit | none: write the values, close the window, restart after 1.5 s |
 
+- Two ops change WiFi and MQTT on a normal connection (authenticated with K), without a window. Keys never change through them.
+
+| Op | Name | Args |
+| --- | --- | --- |
+| 0x34 | NetSet | `[type u8][payload]`, type 3 WiFi slot or 4 MQTT, payload as for ProvSet, staged in RAM. FAILED with Unsupported for a bad payload, Busy while a setup window is open |
+| 0x35 | NetCommit | none: write the staged values to NVS, restart after 1.5 s. FAILED with NotAdopted when nothing is staged, Busy while the heater runs, a job runs or a setup window is open |
+
 - ProvSet types: 1 LoRa key (16 bytes), 2 BLE key K (32 bytes, derived by the PWA from the passphrase, the device never sees it), 3 WiFi slot `[slot u8 0..2][ssid][user][password][anonymousId]`, 4 MQTT `[port u16 LE][broker][user][password]`. Strings are `[len u8][bytes]` (ssid 32, user 64, password 64, anonymousId 32, broker 64). A slot with an empty ssid is unused. Slot 0 is the WPA2-Enterprise (PEAP) network. Layout and checks: `lib/webasto_core/prov.h`, native tests in `test/test_prov/`.
 - Nothing is written before COMMIT. A rejected value leaves the pending state unchanged. A key of all zeros is refused. A COMMIT without a value answers FAILED. The sender stores WiFi and MQTT values but does not use them yet.
 - A wrong LoRa key stops the radio link. The way back is ProvClear (new window) or USB.
-- PWA: the section "Gerät einrichten" under the settings sends the BLE key and the LoRa key stored under Zugang (the card says whether they are stored; without them the keys on the device stay unchanged) and, when filled in, three WiFi slots and, for the receiver, the MQTT block. Every device gets the same two keys, so setting up sender and receiver one after the other needs no copying. Everything is filled in first and the setup code comes last, directly above the button, so the 2 minute window is spent on typing 10 characters only. The code ignores case, blanks and dashes; a wrong entry names the problem (missing, how many of 10 characters, which characters are not allowed). It connects with `Ble.connectProv(code)`, which never touches the stored key or starts the reconnect loop, sends the filled parts as ProvSet, then ProvCommit. Fields left empty are not sent. Blanks at the edges of SSID, user, anonymous identity, broker, port and passphrase are removed (keyboard autocomplete adds them and the MQTT login then fails with rc=5); passwords stay as typed. A setup that sends no keys says so in its result. All text fields are plain text, none is masked. "Alles auf dem Gerät löschen" sends ProvClear and ProvCommit after a confirmation.
-- Tested from the PWA on a phone against both boards (2026-12-02): both log `LoRa key from NVS` and `BLE key from NVS` after the setup and a sender query works. Unverified: the MQTT login after a setup, two phones, and a largest WiFi command of 220 bytes sealed assumes ATT MTU 247. Whether the firmware discards uncommitted values when the link drops: the pending state is dropped when the window closes.
+- PWA: the section "Gerät einrichten" under the settings sends the BLE key and the LoRa key stored under Zugang (the card says whether they are stored; without them the keys on the device stay unchanged) and, when filled in, three WiFi slots and, for the receiver, the MQTT block. Every device gets the same two keys, so setting up sender and receiver one after the other needs no copying. Everything is filled in first and the setup code comes last, directly above the button, so the 2 minute window is spent on typing 10 characters only. The code ignores case, blanks and dashes; a wrong entry names the problem (missing, how many of 10 characters, which characters are not allowed). It connects with `Ble.connectProv(code)`, which never touches the stored key or starts the reconnect loop, sends the filled parts as ProvSet, then ProvCommit. Fields left empty are not sent. Blanks at the edges of SSID, user, anonymous identity, broker, port and passphrase are removed (keyboard autocomplete adds them and the MQTT login then fails with rc=5); passwords stay as typed. A setup that sends no keys says so in its result. All text fields are plain text, none is masked. "Alles auf dem Gerät löschen" sends ProvClear and ProvCommit after a confirmation. "WLAN und MQTT übernehmen" uses the same WiFi and MQTT fields on the normal connection, without the code and without keys: after a confirmation it sends each filled part as NetSet (MQTT only to the receiver), then NetCommit. The device restarts and the PWA reconnects by itself. The device refuses with Busy while the heater runs or a setup window is open.
+- Tested from the PWA on a phone against both boards (2026-12-02): both log `LoRa key from NVS` and `BLE key from NVS` after the setup and a sender query works. Unverified: the MQTT login after a setup, NetSet and NetCommit on a device and the PWA reconnect after their restart, two phones, and a largest WiFi command of 220 bytes sealed assumes ATT MTU 247. Whether the firmware discards uncommitted values when the link drops: the pending state is dropped when the window closes.
 
 ## Firmware update
 
@@ -213,7 +220,7 @@ The workflow `.github/workflows/pages.yml` publishes `pwa/` (tests left out) to 
 - On the phone: open the address in Chrome on Android, then menu, "Add to Home screen" or "Install app". After the first load the app shell works offline.
 - First connection: enter the passphrase once under Einstellungen, Zugang, set up the unit with it ([Provisioning](#provisioning)), then tap "Verbinden" and pick the unit. There is no Android pairing dialog. The guide under the connect card opens when connecting fails. A phone that was once paired with a code can remove the old pairing in the Android Bluetooth settings.
 - The page is public like the repository and contains no secret. The phone stores only K and the LoRa key, in its own browser storage.
-- A new version reaches the phone after the next visit. The cache name `CACHE` in `pwa/sw.js` must be bumped when a shell file changes.
+- A new version reaches the phone after the next visit. Every PWA change bumps `VERSION` in `pwa/util.js` and the cache name `CACHE` in `pwa/sw.js` (`standheizung-v<VERSION>`) together; `pwa/test/util.test.js` fails when they differ. Einstellungen shows "Version <VERSION>".
 
 ## Compatibility
 

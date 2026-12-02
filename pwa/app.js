@@ -237,7 +237,7 @@
     else if (busy) reason = _t('Befehl läuft …');
     ['btnClimOn', 'btnClimOff', 'btnHeat', 'btnStop', 'btnQuery'].forEach(function (id) { $(id).disabled = !!reason; });
     $('reason').textContent = reason;
-    updateTx(); updateFw();
+    updateTx(); updateFw(); updateNet();
   }
 
   // ---------- TX power of the connected device (2..20 dBm, nothing goes over the air) ----------
@@ -598,7 +598,10 @@
 
   function renderAuth() {
     var have = window.Ble && window.Ble.hasKey && window.Ble.hasKey();
-    $('authState').textContent = have ? _t('Passphrase gespeichert.') : _t('Keine Passphrase gespeichert. Ohne sie lässt das Gerät keine Verbindung zu.');
+    var pass = window.Ble && window.Ble.getPassphrase ? window.Ble.getPassphrase() : null;
+    $('authState').textContent = have && pass ? _t('Passphrase gespeichert.')
+      : have ? _t('Schlüssel gespeichert, Passphrase nicht. Zum Anzeigen hier noch einmal eingeben und speichern.')
+      : _t('Keine Passphrase gespeichert. Ohne sie lässt das Gerät keine Verbindung zu.');
     var lora = window.Ble && window.Ble.getLoraKey && window.Ble.getLoraKey();
     if ($('setupKeyState')) $('setupKeyState').textContent = have && lora ? _t('BLE- und LoRa-Schlüssel der gespeicherten Passphrase werden mitgesendet. Jedes Gerät bekommt dieselben Schlüssel.')
       : have ? _t('Nur der BLE-Schlüssel ist gespeichert. Unter Zugang die Passphrase noch einmal speichern, damit auch der LoRa-Schlüssel mitgesendet wird.')
@@ -606,25 +609,28 @@
   }
 
   function bindAuth() {
+    var stored = window.Ble.getPassphrase();
+    if (stored) $('passphrase').value = stored;  // plain text field: the user can read it back
     renderAuth();
     $('authSave').addEventListener('click', async function () {
       var v = $('passphrase').value;
       try {
         $('authSave').disabled = true;
         await window.Ble.setPassphrase(v);
-        renderAuth(); toast(_t('Passphrase gespeichert. Notiere sie, sie wird nicht angezeigt, wenn du die Seite verlässt.'), 'ok');
+        $('passphrase').value = window.Ble.getPassphrase() || v;
+        renderAuth(); toast(_t('Passphrase gespeichert.'), 'ok');
         if (!ble.isConnected()) autoConnect(true);
       } catch (e) { toast(e.message, 'err'); }
       finally { $('authSave').disabled = false; }
     });
     $('authGen').addEventListener('click', function () { $('passphrase').value = window.BleCrypto.randomPassphrase(); $('passphrase').focus(); toast(_t('Passphrase erzeugt: notieren und speichern'), 'ok'); });
-    $('authForget').addEventListener('click', function () { window.Ble.forgetKey(); ble.disconnect(); renderAuth(); });
+    $('authForget').addEventListener('click', function () { window.Ble.forgetKey(); $('passphrase').value = ''; ble.disconnect(); renderAuth(); });
   }
 
   // ---------- device setup (provisioning over BLE) ----------
   // Passphrase and LoRa key stay in the input fields (memory only) so a second device gets the same values.
   // The passwords of WLAN and MQTT are cleared after a success.
-  var S = window.Setup, setupRunning = false;
+  var S = window.Setup, setupRunning = false, netRunning = false;
   function setupVal(id) { return $(id).value; }
   function setupForm() {
     return {
@@ -643,7 +649,12 @@
     if (field && SETUP_FIELD[field]) $(SETUP_FIELD[field]).focus();
   }
   function setupBusy(b) {
-    setupRunning = b; $('setupRun').disabled = b; $('setupClear').disabled = b;
+    setupRunning = b; $('setupRun').disabled = b || netRunning; $('setupClear').disabled = b || netRunning; updateNet();
+  }
+  // "WLAN und MQTT übernehmen": stays clickable while disconnected so the click can say why nothing happens.
+  function updateNet() {
+    if (!$('netApply')) return;
+    $('netApply').disabled = setupRunning || netRunning || busy || !!(ble && ble.isBusy && ble.isBusy());
   }
   // WLAN for both roles (the sender uses it for firmware updates), MQTT only for the receiver. null: device unknown, show all.
   function setupRole(role) {
@@ -685,6 +696,29 @@
     }
     $('setupRun').addEventListener('click', function () { go(false); });
     $('setupClear').addEventListener('click', function () { go(true); });
+    $('netApply').addEventListener('click', netApply);
+  }
+
+  // WLAN and MQTT over the normal connection (ops 0x34, 0x35): no code, keys unchanged. The device restarts
+  // after the COMMIT and the app reconnects by itself (no user disconnect here).
+  async function netApply() {
+    if (setupRunning || netRunning || busy || (ble && ble.isBusy && ble.isBusy())) return;
+    if (!ble || !ble.isConnected()) { setupMarkField(null); setupStatus(_t('Erst verbinden, dann übernehmen.'), 'err'); return; }
+    var f = setupForm();
+    var errs = S.validateNet(f);
+    if (errs.length) { setupMarkField(errs[0].field); setupStatus(errs[0].text, 'err'); return; }
+    if (!(await confirmSheet({ title: _t('WLAN und MQTT übernehmen?'), text: _t('Das Gerät speichert die Werte und startet neu. Die Schlüssel bleiben unverändert.'), ok: _t('Übernehmen') }))) return;
+    if (!ble.isConnected()) { setupStatus(_t('Erst verbinden, dann übernehmen.'), 'err'); return; }
+    var role = lastInfo ? lastInfo.role : roleOfDevice;
+    setupMarkField(null); netRunning = true; setupBusy(false);
+    var res;
+    try { res = await S.runNetChange(ble, f, role, function (t) { setupStatus(t, ''); }); }
+    catch (e) { res = { ok: false, text: _t('Übernehmen fehlgeschlagen: {0}', e && e.message ? e.message : e) }; }
+    netRunning = false; setupBusy(false);
+    if (res.role === 0 || res.role === 1) setupRole(res.role);
+    if (res.invalid) { setupMarkField(res.field); setupStatus(res.text, 'err'); return; }
+    if (res.ok) { setupClearSecrets(); setupStatus(res.text, 'ok'); toast(res.text, 'ok'); haptic(25); return; }
+    setupStatus(res.text, 'err'); toast(res.text, 'err'); haptic([40, 60, 40]);
   }
 
   function bind() {

@@ -325,6 +325,18 @@ void BleServer::handleCommand(ConnSlot& s, const uint8_t* d, size_t n) {
     notifyResult(ev);
     return;
   }
+  if (len >= 2 && pt[1] != 0 && (pt[0] == ble::OP_NET_SET || pt[0] == ble::OP_NET_COMMIT)) {
+    ev.tag = pt[1];
+    if (s.prov || !netHandler_) {
+      ev.result = (uint8_t)wh::CmdResult::Unsupported;  // the setup window uses the PROV ops
+    } else {
+      const uint8_t r = netHandler_(pt[0], pt + 2, (size_t)len - 2);
+      ev.result = r;
+      ev.stage = r == (uint8_t)wh::CmdResult::Ok ? ble::STAGE_DONE : ble::STAGE_FAILED;
+    }
+    notifyResult(ev);
+    return;
+  }
   if (len >= 2 && pt[1] != 0 && pt[0] == ble::OP_UPDATE) {
     ev.tag = pt[1];
     if (len != 2 || s.prov || !updateHandler_) {

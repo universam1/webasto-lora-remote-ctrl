@@ -146,3 +146,11 @@ test('stateSummary and shareText: Zuheizer run is not remote heating', () => {
   assert.match(U.shareText(aux, { phaseText: ['Unbekannt', 'Aus', 'Heizt'] }), /^Standheizung: Zuheizer läuft/);
   assert.match(U.shareText(st({ phase: 2 }), { phaseText: ['Unbekannt', 'Aus', 'Heizt'] }), /^Standheizung: Heizt/);
 });
+
+test('the shown app version and the service worker cache name are bumped together', () => {
+  const sw = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'sw.js'), 'utf8');
+  const m = /var CACHE = 'standheizung-v(\d+)';/.exec(sw);
+  assert.ok(m, 'CACHE not found in sw.js');
+  assert.match(U.VERSION, /^\d+$/);
+  assert.strictEqual(U.VERSION, m[1], 'bump VERSION in util.js and CACHE in sw.js together');
+});

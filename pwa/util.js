@@ -7,7 +7,9 @@
   var I = typeof module === 'object' && module.exports ? require('./i18n.js') : (typeof self !== 'undefined' ? self : this).I18n;
   var _t = I.t;
 
-  var VERSION = '2.7.0';
+  // App build shown under Einstellungen. Bump it with every PWA change, together with CACHE in sw.js
+  // ('standheizung-v' + VERSION); test/util.test.js fails when the two disagree.
+  var VERSION = '29';
   var STALE_MS = 30000;
 
   var PRESETS = [

@@ -75,7 +75,7 @@ for (const q of ['', '?demo=1', '?demo=1&lang=en']) {
 
 test('main buttons and tx controls have click handlers', () => {
   const { els } = load('');
-  ['btnConnect', 'btnDisconnect', 'btnHeat', 'btnStop', 'btnQuery', 'btnClimOn', 'btnClimOff', 'txSet', 'btnCsv', 'setupRun', 'setupClear', 'authSave', 'authGen', 'authForget'].forEach((id) => {
+  ['btnConnect', 'btnDisconnect', 'btnHeat', 'btnStop', 'btnQuery', 'btnClimOn', 'btnClimOff', 'txSet', 'btnCsv', 'setupRun', 'setupClear', 'netApply', 'authSave', 'authGen', 'authForget'].forEach((id) => {
     assert.ok((els[id]._listeners.click || []).length > 0, id + ' has no click handler');
   });
   assert.ok(els.txSlider._listeners.input || els.txSlider._listeners.change, 'txSlider has no handler');
@@ -260,8 +260,55 @@ test('Zugang: generate fills the field, save stores both keys, forget removes bo
   await until(() => win.Ble.hasKey(), 'keys stored');
   assert.strictEqual(win.Ble.getKey().length, 32);
   assert.strictEqual(win.Ble.getLoraKey().length, 16);
+  assert.strictEqual(win.Ble.getPassphrase(), els.passphrase.value, 'the passphrase is stored too');
+  assert.match(els.passphrase.value, /^[A-HJ-NP-Z2-9]{24}$/, 'the field keeps the value after Speichern');
   assert.match(els.setupKeyState.textContent, /BLE- und LoRa-Schlüssel/);
   els.authForget._listeners.click[0]();
   assert.strictEqual(win.Ble.hasKey(), false);
   assert.strictEqual(win.Ble.getLoraKey(), null);
+  assert.strictEqual(win.Ble.getPassphrase(), null);
+  assert.strictEqual(els.passphrase.value, '');
+});
+
+test('Zugang: a stored passphrase fills the field on start; keys without a passphrase say so', () => {
+  const pre = (vals) => (w) => { Object.entries(vals).forEach(([k, v]) => w.localStorage.setItem(k, v)); };
+  const K = 'ab'.repeat(32), L = 'cd'.repeat(16);
+  const a = load('', pre({ bleKeyV2: K, loraKeyV1: L, passphraseV1: 'correct horse battery' }));
+  assert.strictEqual(a.els.passphrase.value, 'correct horse battery');
+  assert.strictEqual(a.els.authState.textContent, 'Passphrase gespeichert.');
+  const b = load('', pre({ bleKeyV2: K, loraKeyV1: L }));
+  assert.strictEqual(b.els.passphrase.value, '');
+  assert.match(b.els.authState.textContent, /Schlüssel gespeichert, Passphrase nicht/);
+});
+
+test('WLAN und MQTT übernehmen while not connected: a hint, no chooser, no confirm sheet', async () => {
+  let chooser = 0;
+  const { els } = load('', (w) => { w.navigator.bluetooth = { requestDevice: () => { chooser++; return Promise.reject(new Error('no')); } }; });
+  assert.ok((els.netApply._listeners.click || []).length > 0, 'netApply has a click handler');
+  els.setupSsid1.value = 'Home'; els.setupWpass1.value = 'secret12';
+  await els.netApply._listeners.click[0]();
+  assert.strictEqual(chooser, 0);
+  assert.strictEqual(els.setupStatus.textContent, 'Erst verbinden, dann übernehmen.');
+  assert.strictEqual(els.setupStatus.dataset.kind, 'err');
+  assert.strictEqual((els.sheetOk._listeners.click || []).length, 0, 'no confirm sheet');
+});
+
+test('WLAN und MQTT übernehmen when connected: confirm, NET_SET and NET_COMMIT, passwords cleared', async () => {
+  const sent = []; let disconnects = 0;
+  const { els, cb } = withFakeBle({
+    isConnected: () => true, isBusy: () => false, disconnect: () => { disconnects++; },
+    provSend: (op, args) => { sent.push([op, args[0]]); return Promise.resolve({ ok: true, text: 'ok', result: { result: 1 } }); }
+  });
+  cb.onInfo(INFO, 'Webasto-RX-TEST'); cb.onState('Verbunden', 'ok');
+  els.setupSsid1.value = 'Home'; els.setupWpass1.value = 'secret12';
+  els.netApply._listeners.click[0]();
+  await until(() => els.sheetOk._listeners.click, 'confirm sheet');
+  assert.strictEqual(els.sheetTitle.textContent, 'WLAN und MQTT übernehmen?');
+  const ok = els.sheetOk._listeners.click; ok[ok.length - 1]();
+  await until(() => els.setupStatus.dataset.kind === 'ok', 'result');
+  assert.deepStrictEqual(sent, [[0x34, 3], [0x35, undefined]]);
+  assert.strictEqual(els.setupStatus.textContent, 'Übernommen. Das Gerät startet neu.');
+  assert.strictEqual(els.setupWpass1.value, '');
+  assert.strictEqual(els.netApply.disabled, false);
+  assert.strictEqual(disconnects, 0, 'no user disconnect: the app reconnects after the restart');
 });

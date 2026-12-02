@@ -268,6 +268,7 @@ void begin(BusyCheck blocked, rt::CommandQueue<rt::CmdEvent, 8>* sink) {
 
 uint8_t requestBle(uint8_t tag) { return start(true, tag); }
 uint8_t requestMenu() { return start(false, 0); }
+bool blocked() { return g_blocked && g_blocked(); }
 bool active() { return g_active.load(); }
 Stage stage() { return (Stage)g_stage.load(); }
 uint32_t progressKb() { return g_kb.load(); }

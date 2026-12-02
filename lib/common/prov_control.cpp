@@ -188,6 +188,53 @@ uint8_t handle(uint8_t op, const uint8_t* args, size_t n) {
   }
 }
 
+namespace {
+constexpr uint32_t kNetStageMs = 60000;
+bool g_netPending = false;
+uint32_t g_netStartMs = 0;
+wsec::NetRecord g_netRec;
+}  // namespace
+
+uint8_t handleNet(uint8_t op, const uint8_t* args, size_t n) {
+  const uint32_t now = millis();
+  if (g_netPending && (uint32_t)(now - g_netStartMs) > kNetStageMs) {
+    g_netPending = false;  // an abandoned change must not land with a later one
+    memset(&g_netRec, 0, sizeof g_netRec);
+  }
+  if (g_open.load() || g_restart) return (uint8_t)wh::CmdResult::Busy;  // setup window or restart pending
+  switch (op) {
+    case ble::OP_NET_SET: {
+      if (n < 1) return kBad;
+      const uint8_t type = args[0];
+      if (type != wprov::TypeWifi && type != wprov::TypeMqtt) return kBad;  // keys only in the setup window
+      if (!g_netPending) {
+        secrets::netBase(false, g_netRec);  // start from what the device uses now
+        g_netStartMs = now;
+      }
+      const bool ok = type == wprov::TypeWifi ? wprov::applyWifi(g_netRec, args + 1, n - 1)
+                                              : wprov::applyMqtt(g_netRec, args + 1, n - 1);
+      if (!ok) return kBad;
+      g_netPending = true;
+      return kOk;
+    }
+    case ble::OP_NET_COMMIT: {
+      if (n != 0) return kBad;
+      if (!g_netPending) return kFailed;
+      if (fwu::blocked()) return (uint8_t)wh::CmdResult::Busy;  // the restart would cut a running heater job
+      const bool ok = secrets::storeNet(g_netRec);
+      Serial.printf("[prov] net change %s\n", ok ? "stored" : "FAILED");
+      g_netPending = false;
+      memset(&g_netRec, 0, sizeof g_netRec);
+      if (!ok) return kFailed;
+      g_restart = true;
+      g_restartAt = millis() + kRestartDelayMs;
+      return kOk;
+    }
+    default:
+      return kBad;
+  }
+}
+
 }  // namespace prov
 
 #endif  // ENABLE_BLE

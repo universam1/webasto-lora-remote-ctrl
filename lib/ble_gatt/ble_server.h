@@ -67,6 +67,8 @@ class BleServer {
   // end result is pushed by the updater into the result queue).
   using UpdateHandler = uint8_t (*)(uint8_t tag);
   void setUpdateHandler(UpdateHandler h) { updateHandler_ = h; }
+  // OP_NET_SET / OP_NET_COMMIT from a normal (K) connection: same signature as ProvHandler.
+  void setNetHandler(ProvHandler h) { netHandler_ = h; }
   void openProvisioning(const uint8_t kp[ble::auth::kKeyLen]);
   void closeProvisioning();
   bool provisioning() const { return provOpen_; }
@@ -140,6 +142,7 @@ class BleServer {
   bool provOpen_ = false;
   ProvHandler provHandler_ = nullptr;
   UpdateHandler updateHandler_ = nullptr;
+  ProvHandler netHandler_ = nullptr;
   uint8_t info_[3 + 16] = {0};
   const char* name_ = nullptr;  // caller's buffer, must outlive the server
   size_t infoLen_ = 0;

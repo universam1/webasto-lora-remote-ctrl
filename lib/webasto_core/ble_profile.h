@@ -100,6 +100,11 @@ enum Op : uint8_t {
   // then DONE + Ok (installed, restarts), or FAILED + NotAdopted (up to date), Unsupported (no WLAN stored), Busy,
   // Timeout (WLAN or download) or LowMemory (download or install failed).
   OP_UPDATE = 0x33,
+  // WiFi and MQTT of a device that is set up, over a normal connection (no setup window, keys stay).
+  // NET_SET [type u8][payload] with type 3 (WiFi slot) or 4 (MQTT) as in OP_PROV_SET, staged in RAM;
+  // NET_COMMIT (no args) writes them and restarts after 1.5 s. Busy while the heater runs or a job is open.
+  OP_NET_SET = 0x34,
+  OP_NET_COMMIT = 0x35,
 };
 
 // Result (notify): [cmdId u8][stage u8][result u8][detail u8]
