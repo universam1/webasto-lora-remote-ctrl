@@ -1,0 +1,394 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const nodeCrypto = require('node:crypto');
+const B = require('../blecrypto.js');
+const S = require('../setup.js');
+
+const hex = (u) => Buffer.from(u).toString('hex');
+const bytes = (...a) => Uint8Array.from(a);
+const str = (s) => [s.length, ...Buffer.from(s, 'utf8')];
+const CODE = 'ABCDEFGHJK';
+// Python: hashlib.pbkdf2_hmac('sha256', b'ABCDEFGHJK', b'webasto-prov-v1', 4000, 32).hex()
+const KP_REF = 'cfcbb69767685ba4426fa11678116b994e4202fb7deda1828ceb8288977a546b';
+
+test('provisioning key matches the hashlib reference and differs from K', async () => {
+  assert.strictEqual(hex(await B.deriveProvKey(CODE)), KP_REF);
+  assert.strictEqual(B.C.PROV_ITER, 4000);
+  assert.strictEqual(B.C.PROV_SALT, 'webasto-prov-v1');
+  assert.notStrictEqual(hex(await B.deriveProvKey('ABCDEFGHJL')), KP_REF);
+});
+
+test('code normalisation and validation', () => {
+  assert.strictEqual(S.normalizeCode(' abcd efgh\tjk\n'), CODE);
+  assert.ok(S.validCode('abcdefghjk'));
+  assert.ok(S.validCode('A B C D E 2 3 4 5 6'));
+  assert.ok(!S.validCode('ABCDEFGHJ'), '9 characters');
+  assert.ok(!S.validCode('ABCDEFGHJKL'), '11 characters');
+  for (const bad of ['0', '1', 'I', 'O']) assert.ok(!S.validCode('ABCDEFGHJ' + bad), bad);
+  assert.ok(!S.validCode(''));
+  assert.ok(!S.validCode(null));
+  assert.strictEqual(S.CODE_LEN, 10);
+});
+
+test('LoRa key hex parsing', () => {
+  const k = S.parseLoraKey('00112233445566778899AABBCCDDEEFF');
+  assert.strictEqual(hex(k), '00112233445566778899aabbccddeeff');
+  assert.strictEqual(hex(S.parseLoraKey(' 0011 2233 4455 6677 8899 aabb ccdd eeff ')), '00112233445566778899aabbccddeeff');
+  for (const bad of ['', '00', '00112233445566778899AABBCCDDEEF', '00112233445566778899AABBCCDDEEFF0', '0011223344556677889gAABBCCDDEEFF', null, undefined]) {
+    assert.strictEqual(S.parseLoraKey(bad), null, String(bad));
+  }
+  const r = S.randomLoraKeyHex();
+  assert.match(r, /^[0-9a-f]{32}$/);
+  assert.notStrictEqual(r, S.randomLoraKeyHex());
+});
+
+test('command builders for SET, CLEAR and COMMIT', () => {
+  assert.deepStrictEqual(Array.from(S.buildClear(7)), [0x31, 7]);
+  assert.deepStrictEqual(Array.from(S.buildCommit(8)), [0x32, 8]);
+  const lora = Uint8Array.from({ length: 16 }, (_, i) => i);
+  assert.deepStrictEqual(Array.from(S.buildSet(3, S.TYPE.LORA, lora)), [0x30, 3, 1, ...lora]);
+  const ble = Uint8Array.from({ length: 32 }, (_, i) => 0xff - i);
+  assert.deepStrictEqual(Array.from(S.buildSet(4, S.TYPE.BLE, ble)), [0x30, 4, 2, ...ble]);
+  assert.strictEqual(S.OP.SET, 0x30); assert.strictEqual(S.OP.CLEAR, 0x31); assert.strictEqual(S.OP.COMMIT, 0x32);
+  assert.deepStrictEqual([S.TYPE.LORA, S.TYPE.BLE, S.TYPE.WIFI, S.TYPE.MQTT], [1, 2, 3, 4]);
+});
+
+test('SET length rules and command id', () => {
+  assert.throws(() => S.buildSet(1, S.TYPE.LORA, new Uint8Array(15)));
+  assert.throws(() => S.buildSet(1, S.TYPE.LORA, new Uint8Array(17)));
+  assert.throws(() => S.buildSet(1, S.TYPE.BLE, new Uint8Array(16)));
+  assert.throws(() => S.buildSet(1, S.TYPE.BLE, new Uint8Array(33)));
+  assert.throws(() => S.buildSet(1, 5, new Uint8Array(1)));
+  assert.throws(() => S.buildSet(1, 0, new Uint8Array(1)));
+  assert.throws(() => S.buildClear(0));
+  assert.throws(() => S.buildCommit(256));
+});
+
+test('payload limit of one command is 224 bytes', () => {
+  assert.strictEqual(S.encodeCommand(S.OP.SET, 1, new Uint8Array(222)).length, 224);
+  assert.throws(() => S.encodeCommand(S.OP.SET, 1, new Uint8Array(223)));
+  // The largest WiFi slot: 1 + 5 length bytes... = slot + (1+32) + (1+64) + (1+64) + (1+32) = 197 payload
+  const w = { ssid: 'a'.repeat(32), user: 'b'.repeat(64), password: 'c'.repeat(64), anonymousId: 'd'.repeat(32) };
+  const p = S.encodeWifiSlot(0, w);
+  assert.strictEqual(p.length, 1 + 33 + 65 + 65 + 33);
+  assert.strictEqual(S.buildSet(1, S.TYPE.WIFI, p).length, 2 + 1 + p.length);
+  assert.ok(S.buildSet(1, S.TYPE.WIFI, p).length <= S.MAX_CMD);
+  const m = S.encodeMqtt({ port: 8883, broker: 'x'.repeat(64), user: 'u'.repeat(64), password: 'p'.repeat(64) });
+  assert.ok(S.buildSet(1, S.TYPE.MQTT, m).length <= S.MAX_CMD);
+});
+
+test('WiFi slot encoding, exact bytes', () => {
+  assert.deepStrictEqual(Array.from(S.encodeWifiSlot(0, { ssid: 'Corp', user: 'bob', password: 'pw', anonymousId: 'anon' })),
+    [0, ...str('Corp'), ...str('bob'), ...str('pw'), ...str('anon')]);
+  // slots 1 and 2 are PSK: user and anonymousId are forced empty
+  assert.deepStrictEqual(Array.from(S.encodeWifiSlot(1, { ssid: 'Home', user: 'ignored', password: 'secret12', anonymousId: 'ignored' })),
+    [1, ...str('Home'), 0, ...str('secret12'), 0]);
+  assert.deepStrictEqual(Array.from(S.encodeWifiSlot(2, { ssid: 'Van', password: '' })), [2, ...str('Van'), 0, 0, 0]);
+  // empty ssid disables a slot
+  assert.deepStrictEqual(Array.from(S.encodeWifiSlot(1, { ssid: '' })), [1, 0, 0, 0, 0]);
+  assert.throws(() => S.encodeWifiSlot(3, { ssid: 'x' }));
+  assert.throws(() => S.encodeWifiSlot(-1, { ssid: 'x' }));
+});
+
+test('strings count UTF-8 bytes, not characters', () => {
+  assert.strictEqual(S.utf8Len('ä'), 2);
+  assert.strictEqual(S.utf8Len('€'), 3);
+  assert.deepStrictEqual(Array.from(S.encodeString('Bär', 32)), [4, 0x42, 0xc3, 0xa4, 0x72]);
+  assert.ok(S.encodeString('ä'.repeat(16), 32));
+  assert.throws(() => S.encodeString('ä'.repeat(17), 32), 'ssid of 34 bytes');
+  assert.throws(() => S.encodeWifiSlot(1, { ssid: 'ä'.repeat(17) }));
+  assert.throws(() => S.encodeWifiSlot(1, { ssid: 'x', password: 'a'.repeat(65) }));
+  assert.throws(() => S.encodeWifiSlot(0, { ssid: 'x', user: 'a'.repeat(65), password: '' }));
+  assert.throws(() => S.encodeWifiSlot(0, { ssid: 'x', anonymousId: 'a'.repeat(33) }));
+});
+
+test('MQTT encoding, exact bytes', () => {
+  assert.deepStrictEqual(Array.from(S.encodeMqtt({ port: 1883, broker: 'mq.local', user: 'ha', password: 'pw' })),
+    [0x5b, 0x07, ...str('mq.local'), ...str('ha'), ...str('pw')]);
+  assert.deepStrictEqual(Array.from(S.encodeMqtt({ port: '8883', broker: 'b', user: '', password: '' })), [0xb3, 0x22, ...str('b'), 0, 0]);
+  assert.deepStrictEqual(Array.from(S.encodeMqtt({ port: 65535, broker: 'b' })), [0xff, 0xff, 1, 0x62, 0, 0]);
+  assert.deepStrictEqual(Array.from(S.encodeMqtt({ port: 1, broker: 'b' })), [1, 0, 1, 0x62, 0, 0]);
+  for (const port of [0, -1, 65536, 1.5, 'x', '', null, undefined, NaN]) assert.throws(() => S.encodeMqtt({ port, broker: 'b' }), 'port ' + port);
+  assert.throws(() => S.encodeMqtt({ port: 1883, broker: '' }));
+  assert.throws(() => S.encodeMqtt({ port: 1883, broker: 'x'.repeat(65) }));
+  assert.throws(() => S.encodeMqtt({ port: 1883, broker: 'b', user: 'u'.repeat(65) }));
+  assert.throws(() => S.encodeMqtt({ port: 1883, broker: 'b', password: 'p'.repeat(65) }));
+});
+
+const form = (o) => Object.assign({ code: CODE, passphrase: '', lora: '', wifi: [{}, {}, {}], mqtt: {} }, o);
+const fields = (f) => S.validate(f).map((e) => e.field);
+
+test('validation of the whole form', () => {
+  assert.deepStrictEqual(fields(form({})), ['none']);
+  assert.deepStrictEqual(fields(form({ code: 'ABC', lora: '00112233445566778899aabbccddeeff' })), ['code']);
+  assert.deepStrictEqual(fields(form({ lora: '00112233445566778899aabbccddeeff' })), []);
+  assert.deepStrictEqual(fields(form({ lora: '0011' })), ['lora']);
+  assert.deepStrictEqual(fields(form({ lora: '0'.repeat(32) })), ['lora'], 'the device rejects an all-zero key');
+  assert.deepStrictEqual(fields(form({ passphrase: 'short' })), ['pass']);
+  assert.deepStrictEqual(fields(form({ passphrase: 'correct horse battery' })), []);
+  assert.deepStrictEqual(fields(form({ passphrase: 'ä'.repeat(12) })), [], 'length counts characters like the existing rule');
+  // WiFi
+  assert.deepStrictEqual(fields(form({ wifi: [{}, { password: 'x' }, {}] })), ['ssid1']);
+  assert.deepStrictEqual(fields(form({ wifi: [{ ssid: 'Corp', user: 'u', password: 'p' }, {}, {}] })), []);
+  assert.deepStrictEqual(fields(form({ wifi: [{ ssid: 'Corp', password: 'p' }, {}, {}] })), [], 'the device accepts an empty user');
+  assert.deepStrictEqual(fields(form({ wifi: [{}, { ssid: 'ä'.repeat(17) }, {}] })), ['ssid1']);
+  assert.deepStrictEqual(fields(form({ wifi: [{}, {}, { ssid: 'x', password: 'ä'.repeat(33) }] })), ['pass2']);
+  assert.deepStrictEqual(fields(form({ wifi: [{ ssid: 'c', user: 'ä'.repeat(33), password: '' }, {}, {}] })), ['user0']);
+  assert.deepStrictEqual(fields(form({ wifi: [{ ssid: 'c', user: 'u', anonymousId: 'ä'.repeat(17) }, {}, {}] })), ['anon0']);
+  // MQTT
+  assert.deepStrictEqual(fields(form({ mqtt: { broker: 'b', port: '1883' } })), []);
+  assert.deepStrictEqual(fields(form({ mqtt: { broker: 'b', port: '0' } })), ['port']);
+  assert.deepStrictEqual(fields(form({ mqtt: { broker: 'b', port: '70000' } })), ['port']);
+  assert.deepStrictEqual(fields(form({ mqtt: { user: 'u' } })), ['broker']);
+  assert.deepStrictEqual(fields(form({ mqtt: { broker: 'x'.repeat(65), port: '1' } })), ['broker']);
+  assert.deepStrictEqual(fields(form({ mqtt: { broker: 'b', port: '1', password: 'ä'.repeat(33) } })), ['mpass']);
+});
+
+test('steps per role', async () => {
+  const f = form({
+    lora: '00112233445566778899aabbccddeeff', wifi: [{ ssid: 'Corp', user: 'u', password: 'p', anonymousId: 'a' }, {}, { ssid: 'Van', password: 'pppppppp' }],
+    mqtt: { broker: 'b', port: '1883' }
+  });
+  const k = new Uint8Array(32).fill(7);
+  const rx = S.buildSteps(f, 0, k);
+  assert.deepStrictEqual(rx.steps.map((s) => s.type), [1, 3, 3, 4, 2]);
+  assert.strictEqual(rx.skipped, false);
+  assert.strictEqual(rx.steps[1].payload[0], 0); assert.strictEqual(rx.steps[2].payload[0], 2);
+  const tx = S.buildSteps(f, 1, k);
+  assert.deepStrictEqual(tx.steps.map((s) => s.type), [1, 2]);
+  assert.strictEqual(tx.skipped, true);
+  assert.deepStrictEqual(S.buildSteps(form({ passphrase: 'x' }), 0, null).steps, []);
+});
+
+// ---------- the flow against a fake device (server end on node:crypto) ----------
+function fakeServer(k, role) {
+  const sn = nodeCrypto.randomBytes(16);
+  const lab = (l, cn) => nodeCrypto.createHmac('sha256', Buffer.from(k)).update(Buffer.concat([Buffer.from(l), Buffer.from(cn), sn])).digest();
+  let cn = null, sk = null, tx = 0, rx = 0;
+  const iv = (dir, ctr) => { const b = Buffer.alloc(12); b[0] = dir; b.writeUInt32LE(ctr, 8); return b; };
+  const seal = (chr, pt) => {
+    const ctr = ++tx, c = nodeCrypto.createCipheriv('aes-128-gcm', sk, iv(0x53, ctr));
+    c.setAAD(Buffer.of(chr));
+    const head = Buffer.alloc(4); head.writeUInt32LE(ctr, 0);
+    return Buffer.concat([head, c.update(Buffer.from(pt)), c.final(), c.getAuthTag()]);
+  };
+  const open = (chr, f) => {
+    f = Buffer.from(f); const ctr = f.readUInt32LE(0);
+    if (!(ctr > rx)) return null;
+    const d = nodeCrypto.createDecipheriv('aes-128-gcm', sk, iv(0x43, ctr));
+    d.setAAD(Buffer.of(chr)); d.setAuthTag(f.subarray(f.length - 16));
+    try { const pt = Buffer.concat([d.update(f.subarray(4, f.length - 16)), d.final()]); rx = ctr; return pt; } catch (e) { return null; }
+  };
+  return {
+    role, commands: [],
+    hello(m) { cn = Buffer.from(m.slice(1)); return Buffer.concat([Buffer.of(2), sn, lab('WBS2', cn).subarray(0, 16)]); },
+    proof(m) {
+      if (!lab('WBC2', cn).subarray(0, 16).equals(Buffer.from(m.slice(1)))) return Buffer.of(5);
+      sk = lab('WBK2', cn).subarray(0, 16);
+      return Buffer.concat([Buffer.of(4), seal(2, [1, role, role === 1 ? 2 : 0, ...Buffer.from('1.2.3')])]);
+    },
+    command(f) { const pt = open(4, f); return pt && Array.from(pt); },
+    result(id, stage, res) { return seal(5, [id, stage, res, 0]); }
+  };
+}
+
+// Loads ble.js and setup.js in a vm with a fake Web Bluetooth. opts.key is the key the device accepts,
+// opts.answer(cmd) decides the reply: undefined = DONE/Ok, a number = FAILED with that result, 'drop' = link drops without a result.
+function loadBle(opts) {
+  const root = path.join(__dirname, '..');
+  const log = { storage: [], timers: 0, gattConnects: 0, subscribed: [], requestDevice: 0 };
+  const store = {};
+  const server = fakeServer(opts.key, opts.role === undefined ? 0 : opts.role);
+  const listeners = new Map();
+  const mk = (name) => {
+    const ev = new Map();
+    return {
+      name, value: null,
+      addEventListener(t, f) { if (!ev.has(t)) ev.set(t, []); ev.get(t).push(f); },
+      removeEventListener(t, f) { if (ev.has(t)) ev.set(t, ev.get(t).filter((x) => x !== f)); },
+      fire(v) { this.value = new DataView(Uint8Array.from(v).buffer); (ev.get('characteristicvaluechanged') || []).forEach((f) => f({ target: this })); },
+      startNotifications() { log.subscribed.push(name); return Promise.resolve(); },
+      readValue() { return Promise.resolve(new DataView(Uint8Array.of(2).buffer)); },
+      writeValueWithResponse() { return Promise.resolve(); }
+    };
+  };
+  const chr = { info: mk('info'), status: mk('status'), command: mk('command'), result: mk('result'), history: mk('history'), auth: mk('auth') };
+  chr.auth.writeValueWithResponse = (v) => {
+    const m = Buffer.from(v);
+    const reply = m[0] === 1 ? server.hello(m) : server.proof(m);
+    setImmediate(() => chr.auth.fire(reply));
+    return Promise.resolve();
+  };
+  chr.command.writeValueWithResponse = (v) => {
+    const cmd = server.command(v);
+    if (!cmd) return Promise.resolve();
+    server.commands.push(cmd);
+    const a = opts.answer ? opts.answer(cmd) : undefined;
+    setImmediate(() => {
+      if (a === 'drop') { gatt.connected = false; dev.fire('gattserverdisconnected'); return; }
+      if (typeof a === 'number') chr.result.fire(server.result(cmd[1], 4, a));
+      else {
+        chr.result.fire(server.result(cmd[1], 3, 1));
+        if (cmd[0] === 0x32) setTimeout(() => { gatt.connected = false; dev.fire('gattserverdisconnected'); }, 40); // reboot 1.5 s later on the device
+      }
+    });
+    return Promise.resolve();
+  };
+  const svc = { getCharacteristic: (u) => { const n = Object.keys(chr).find((k) => u.startsWith('7e5a000' + ({ info: 2, status: 3, command: 4, result: 5, history: 6, auth: 7 })[k])); return n ? Promise.resolve(chr[n]) : Promise.reject(new Error('no ' + u)); } };
+  const gatt = { connected: false, connect() { log.gattConnects++; gatt.connected = true; return Promise.resolve({ getPrimaryService: () => Promise.resolve(svc) }); }, disconnect() { gatt.connected = false; } };
+  const devEv = new Map();
+  const dev = {
+    id: 'dev1', name: 'Webasto-RX-0001', gatt,
+    addEventListener(t, f) { if (!devEv.has(t)) devEv.set(t, []); devEv.get(t).push(f); },
+    removeEventListener(t, f) { if (devEv.has(t)) devEv.set(t, devEv.get(t).filter((x) => x !== f)); },
+    fire(t) { (devEv.get(t) || []).forEach((f) => f({})); }
+  };
+  const ctx = vm.createContext({
+    console, Promise, Uint8Array, DataView, ArrayBuffer, Error, Math, Date, JSON, Array, Object, String, Number, RegExp, Map, Set, TextEncoder, TextDecoder,
+    crypto: nodeCrypto.webcrypto, setImmediate,
+    setTimeout: (f, ms) => { log.timers++; return setTimeout(f, ms); }, clearTimeout,
+    localStorage: {
+      getItem: (k) => { log.storage.push(['get', k]); return k in store ? store[k] : null; },
+      setItem: (k, v) => { log.storage.push(['set', k]); store[k] = String(v); },
+      removeItem: (k) => { log.storage.push(['remove', k]); delete store[k]; }
+    },
+    navigator: { bluetooth: { requestDevice: () => { log.requestDevice++; return opts.cancel ? Promise.reject(Object.assign(new Error('x'), { name: 'NotFoundError' })) : Promise.resolve(dev); } } }
+  });
+  ctx.self = ctx; ctx.window = ctx; ctx.globalThis = ctx;
+  ['i18n.js', 'parser.js', 'blecrypto.js', 'setup.js', 'ble.js'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), ctx, { filename: f }));
+  return { ctx, log, server, store, dev, gatt };
+}
+
+test('provisioning connection uses Kp and leaves the normal key and state alone', async () => {
+  const kp = await B.deriveProvKey(CODE);
+  const h = loadBle({ key: kp });
+  const ble = h.ctx.Ble.create({});
+  const r = await ble.connectProv(CODE);
+  assert.ok(r.ok, r.text);
+  assert.strictEqual(r.info.role, 0);
+  assert.deepStrictEqual(h.log.storage, [], 'no read or write of localStorage (bleKeyV2, bleDevice*)');
+  assert.deepStrictEqual(h.log.subscribed.sort(), ['auth', 'result'], 'no status or history subscription');
+  const ok = await ble.provSend(S.OP.CLEAR, new Uint8Array(0));
+  assert.ok(ok.ok); assert.strictEqual(ok.result.result, 1);
+  const c = await ble.provSend(S.OP.COMMIT, new Uint8Array(0));
+  assert.ok(c.ok);
+  const before = h.log.timers;
+  await new Promise((res) => setTimeout(res, 120)); // the device reboots: link drop
+  assert.strictEqual(h.gatt.connected, false, 'the drop happened');
+  assert.strictEqual(h.log.timers, before, 'no reconnect timer after the drop');
+  assert.strictEqual(h.log.gattConnects, 1, 'no reconnect after the drop');
+  assert.deepStrictEqual(h.server.commands.map((x) => [x[0], x.length]), [[0x31, 2], [0x32, 2]]);
+  assert.ok(h.server.commands.every((x) => x[1] !== 0));
+  assert.ok(!h.log.storage.length);
+});
+
+test('wrong code: authentication error text, no retry', async () => {
+  const h = loadBle({ key: await B.deriveProvKey('ZZZZZZZZZZ') });
+  const ble = h.ctx.Ble.create({});
+  const r = await ble.connectProv(CODE);
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(r.auth, true);
+  assert.strictEqual(r.text, 'Code falsch oder Gerät nicht im Einrichtungsmodus');
+  assert.strictEqual(h.log.gattConnects, 1);
+  assert.strictEqual(h.log.requestDevice, 1);
+  assert.deepStrictEqual(h.log.storage, []);
+  assert.strictEqual(h.gatt.connected, false);
+});
+
+test('chooser cancelled', async () => {
+  const h = loadBle({ key: await B.deriveProvKey(CODE), cancel: true });
+  const r = await h.ctx.Ble.create({}).connectProv(CODE);
+  assert.deepStrictEqual([r.ok, r.cancelled], [false, true]);
+  assert.strictEqual(h.log.gattConnects, 0);
+});
+
+test('runSetup sends the filled parts one by one, then COMMIT', async () => {
+  const kp = await B.deriveProvKey(CODE);
+  const progress = [];
+  const f = form({
+    code: 'abcde fghjk', passphrase: 'correct horse battery', lora: '00112233445566778899AABBCCDDEEFF',
+    wifi: [{}, { ssid: 'Home', password: 'secret12' }, {}], mqtt: { broker: 'mq', port: '1883', user: 'ha', password: 'pw' }
+  });
+  const h2 = loadBle({ key: kp });
+  const dev2 = h2.ctx.Ble.create({});
+  const res2 = await h2.ctx.Setup.runSetup(dev2, f, (t) => progress.push(t));
+  assert.ok(res2.ok, res2.text);
+  assert.ok(progress.length >= 5);
+  assert.strictEqual(res2.role, 0);
+  assert.strictEqual(hex(res2.bleKey), B.hex(await B.deriveKey('correct horse battery')));
+  const cmds = h2.server.commands;
+  assert.deepStrictEqual(cmds.map((c) => [c[0], c[2]]), [[0x30, 1], [0x30, 3], [0x30, 4], [0x30, 2], [0x32, undefined]]);
+  assert.strictEqual(hex(cmds[0].slice(3)), '00112233445566778899aabbccddeeff');
+  assert.deepStrictEqual(cmds[1].slice(3), [1, ...str('Home'), 0, ...str('secret12'), 0]);
+  assert.deepStrictEqual(cmds[2].slice(3), [0x5b, 0x07, ...str('mq'), ...str('ha'), ...str('pw')]);
+  assert.strictEqual(hex(cmds[3].slice(3)), B.hex(await B.deriveKey('correct horse battery')));
+  assert.strictEqual(new Set(cmds.map((c) => c[1])).size, cmds.length, 'distinct command ids');
+  assert.deepStrictEqual(h2.log.storage, [], 'the setup never touches the stored key itself');
+});
+
+test('sender: WiFi and MQTT are skipped, keys are sent', async () => {
+  const kp = await B.deriveProvKey(CODE);
+  const h = loadBle({ key: kp, role: 1 });
+  const f = form({ lora: '00112233445566778899AABBCCDDEEFF', wifi: [{ ssid: 'x', user: 'u' }, {}, {}], mqtt: { broker: 'b', port: '1883' } });
+  const res = await h.ctx.Setup.runSetup(h.ctx.Ble.create({}), f);
+  assert.ok(res.ok, res.text);
+  assert.strictEqual(res.role, 1); assert.strictEqual(res.skipped, true);
+  assert.deepStrictEqual(h.server.commands.map((c) => c[0] + ':' + c[2]), ['48:1', '50:undefined']);
+});
+
+test('a failed SET stops the run: no COMMIT, no stored key', async () => {
+  const kp = await B.deriveProvKey(CODE);
+  const h = loadBle({ key: kp, answer: (c) => (c[2] === 3 ? 4 : undefined) }); // WiFi: Unsupported
+  const f = form({ passphrase: 'correct horse battery', lora: '00112233445566778899AABBCCDDEEFF', wifi: [{}, { ssid: 'Home', password: 'secret12' }, {}] });
+  const res = await h.ctx.Setup.runSetup(h.ctx.Ble.create({}), f);
+  assert.strictEqual(res.ok, false);
+  assert.match(res.text, /Nicht unterstützt/);
+  assert.ok(!res.bleKey);
+  assert.ok(!h.server.commands.some((c) => c[0] === 0x32), 'COMMIT must not follow a failure');
+  assert.strictEqual(h.gatt.connected, false);
+});
+
+test('COMMIT without a result is unconfirmed, with Ok it is success', async () => {
+  const kp = await B.deriveProvKey(CODE);
+  const h = loadBle({ key: kp, answer: (c) => (c[0] === 0x32 ? 'drop' : undefined) });
+  const res = await h.ctx.Setup.runSetup(h.ctx.Ble.create({}), form({ passphrase: 'correct horse battery' }));
+  assert.strictEqual(res.ok, false);
+  assert.strictEqual(res.unconfirmed, true);
+  assert.ok(!res.bleKey, 'the key is not stored when the device did not confirm');
+  assert.match(res.text, /Zugang/);
+});
+
+test('runClear sends CLEAR then COMMIT', async () => {
+  const h = loadBle({ key: await B.deriveProvKey(CODE) });
+  const res = await h.ctx.Setup.runClear(h.ctx.Ble.create({}), { code: ' abcdefghjk ' });
+  assert.ok(res.ok, res.text);
+  assert.deepStrictEqual(h.server.commands.map((c) => c[0]), [0x31, 0x32]);
+});
+
+test('invalid input never opens the chooser', async () => {
+  const h = loadBle({ key: await B.deriveProvKey(CODE) });
+  const bad = await h.ctx.Setup.runSetup(h.ctx.Ble.create({}), form({ code: 'SHORT', lora: '00' }));
+  assert.strictEqual(bad.invalid, true);
+  const bad2 = await h.ctx.Setup.runClear(h.ctx.Ble.create({}), { code: '' });
+  assert.strictEqual(bad2.invalid, true);
+  assert.strictEqual(h.log.requestDevice, 0);
+});
+
+test('a normal instance in back-off does not reconnect when the setup connection drops', async () => {
+  const h = loadBle({ key: await B.deriveProvKey('ZZZZZZZZZZ') });
+  const normal = h.ctx.Ble.create({});
+  normal._attach(h.dev);                 // same BluetoothDevice object, normal instance listens for drops
+  normal.userDisconnect = false; normal.attempt = 0;
+  normal.disconnect();                   // what the app does before a setup
+  const timers = h.log.timers;
+  const r = await h.ctx.Ble.create({}).connectProv(CODE);  // wrong code: the link is dropped
+  assert.strictEqual(r.auth, true);
+  await new Promise((res) => setTimeout(res, 20));
+  assert.strictEqual(h.log.gattConnects, 1, 'no reconnect by the normal instance');
+  assert.ok(h.log.timers <= timers + 2, 'no back-off timer');
+  assert.ok(!h.log.storage.some((x) => x[1] === 'bleKeyV2'));
+});

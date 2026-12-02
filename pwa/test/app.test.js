@@ -75,7 +75,7 @@ for (const q of ['', '?demo=1', '?demo=1&lang=en']) {
 
 test('main buttons and tx controls have click handlers', () => {
   const { els } = load('');
-  ['btnConnect', 'btnDisconnect', 'btnHeat', 'btnStop', 'btnQuery', 'btnClimOn', 'btnClimOff', 'txSet', 'btnCsv'].forEach((id) => {
+  ['btnConnect', 'btnDisconnect', 'btnHeat', 'btnStop', 'btnQuery', 'btnClimOn', 'btnClimOff', 'txSet', 'btnCsv', 'setupRun', 'setupClear', 'setupLoraGen'].forEach((id) => {
     assert.ok((els[id]._listeners.click || []).length > 0, id + ' has no click handler');
   });
   assert.ok(els.txSlider._listeners.input || els.txSlider._listeners.change, 'txSlider has no handler');
@@ -130,4 +130,21 @@ test('renderStatus handles every parsed status vector', () => {
     const s = win.Parser.parseStatus(win.Parser.hexToBytes(v.hex));
     assert.doesNotThrow(() => cb.onStatus(s), v.name);
   }
+});
+
+test('setup card is hidden in demo mode and shown live', () => {
+  assert.strictEqual(load('?demo=1').els.setupCard.hidden, true);
+  assert.strictEqual(load('').els.setupCard.hidden, false);
+});
+
+test('setup with empty fields shows an error and never opens the chooser', () => {
+  let chooser = 0;
+  const { els } = load('', (w) => { w.navigator.bluetooth = { requestDevice: () => { chooser++; return Promise.reject(new Error('no')); } }; });
+  els.setupRun._listeners.click[0]();
+  assert.strictEqual(chooser, 0);
+  assert.strictEqual(els.setupStatus.dataset.kind, 'err');
+  assert.match(els.setupStatus.textContent, /Einrichtungscode/);
+  els.setupCode.value = 'ABCDEFGHJK'; els.setupRun._listeners.click[0]();
+  assert.match(els.setupStatus.textContent, /Nichts zum Einrichten/);
+  assert.strictEqual(chooser, 0);
 });

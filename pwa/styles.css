@@ -121,6 +121,9 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
 /* form */
 .field { display: block; margin: 12px 0 0; color: var(--muted); font-size: .9rem; }
 .field b { color: var(--text); }
+input.txt { display: block; width: 100%; box-sizing: border-box; margin-top: 6px; min-height: 48px; font-size: 1rem; padding: 0 10px; border-radius: 12px; border: 1px solid var(--border); background: var(--card); color: var(--text); }
+input.txt.mono { font-family: ui-monospace, Menlo, Consolas, monospace; letter-spacing: .05em; }
+input.txt[aria-invalid=true] { border-color: var(--err); }
 select { width: 100%; margin-top: 6px; min-height: 48px; font-size: 1rem; padding: 0 10px; border-radius: 12px; border: 1px solid var(--border); background: var(--card); color: var(--text); }
 input[type=range] { width: 100%; margin-top: 6px; height: 44px; accent-color: var(--accent); -webkit-appearance: none; appearance: none; background: transparent; }
 /* own track and thumb, so no native white track shows up in the dark themes */

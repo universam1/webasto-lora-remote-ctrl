@@ -1,6 +1,6 @@
 // Cache-first app shell. Bump CACHE on every change of a shell file.
-var CACHE = 'standheizung-v22';
-var SHELL = ['./', 'index.html', 'styles.css', 'i18n.js', 'parser.js', 'util.js', 'history.js', 'charts.js', 'blecrypto.js', 'ble.js', 'demo.js', 'app.js',
+var CACHE = 'standheizung-v23';
+var SHELL = ['./', 'index.html', 'styles.css', 'i18n.js', 'parser.js', 'util.js', 'history.js', 'charts.js', 'blecrypto.js', 'setup.js', 'ble.js', 'demo.js', 'app.js',
   'manifest.webmanifest', 'icons/favicon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png'];
 
 self.addEventListener('install', function (e) {

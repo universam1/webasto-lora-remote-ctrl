@@ -14,7 +14,7 @@ const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
 // silently shows German. The regex takes the first string literal after the call.
 test('every translated literal in the scripts has an English entry', () => {
   const missing = [];
-  ['app.js', 'util.js', 'parser.js', 'ble.js', 'demo.js'].forEach((f) => {
+  ['app.js', 'util.js', 'parser.js', 'ble.js', 'demo.js', 'setup.js'].forEach((f) => {
     const src = read(f);
     for (const m of src.matchAll(/\b_?t\(\s*'((?:[^'\\]|\\.)*)'/g)) {
       const key = m[1].replace(/\\'/g, "'");

@@ -8,3 +8,4 @@ require('./app.test.js');
 require('./receiver_history.test.js');
 require('./blecrypto.test.js');
 require('./i18n.test.js');
+require('./setup.test.js');

@@ -8,6 +8,7 @@
   var C = {
     KEY_LEN: 32, SK_LEN: 16, NONCE_LEN: 16, MAC_LEN: 16, TAG_LEN: 16, CTR_LEN: 4,
     OVERHEAD: 20, ITER: 20000, SALT: 'webasto-ble-v2', MIN_PASSPHRASE: 12,
+    PROV_ITER: 4000, PROV_SALT: 'webasto-prov-v1',
     HELLO: 1, CHALLENGE: 2, PROOF: 3, OK: 4, FAIL: 5,
     TO_CLIENT: 0x53, TO_SERVER: 0x43,
     CHR: { info: 2, status: 3, command: 4, result: 5, history: 6 }
@@ -38,6 +39,13 @@
   async function deriveKey(passphrase) {
     var base = await subtleOf().importKey('raw', enc.encode(passphrase), 'PBKDF2', false, ['deriveBits']);
     var bits = await subtleOf().deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode(C.SALT), iterations: C.ITER }, base, C.KEY_LEN * 8);
+    return new Uint8Array(bits);
+  }
+
+  // Kp for the provisioning window: the same handshake with the 10 character setup code as the password.
+  async function deriveProvKey(code) {
+    var base = await subtleOf().importKey('raw', enc.encode(code), 'PBKDF2', false, ['deriveBits']);
+    var bits = await subtleOf().deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode(C.PROV_SALT), iterations: C.PROV_ITER }, base, C.KEY_LEN * 8);
     return new Uint8Array(bits);
   }
 
@@ -102,7 +110,7 @@
     return new DataView(pt);
   };
 
-  var api = { C: C, deriveKey: deriveKey, Session: Session, acceptCounter: acceptCounter, hex: hex, unhex: unhex, _label: label, _iv: iv };
+  var api = { C: C, deriveKey: deriveKey, deriveProvKey: deriveProvKey, Session: Session, acceptCounter: acceptCounter, hex: hex, unhex: unhex, _label: label, _iv: iv };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.BleCrypto = api;
 })(typeof window !== 'undefined' ? window : globalThis);

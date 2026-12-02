@@ -82,6 +82,8 @@
     if (!p || p.length < BC.C.MIN_PASSPHRASE) throw new Error(_t('Mindestens {0} Zeichen', BC.C.MIN_PASSPHRASE));
     save(KEY_STORE, BC.hex(await BC.deriveKey(p)));
   }
+  // Stores an already derived K (after a setup that wrote the same K into the device).
+  function storeKey(k) { save(KEY_STORE, BC.hex(k)); }
   function hasKey() { return !!loadKey(); }
   function forgetKey() { try { root.localStorage.removeItem(KEY_STORE); } catch (e) { /* no storage */ } }
   function visible() { return !root.document || root.document.visibilityState !== 'hidden'; }
@@ -243,9 +245,9 @@
   };
 
   // Handshake on the Auth characteristic (docs/ble-pwa.md). Resolves with the parsed info.
-  Ble.prototype._authenticate = async function (auth) {
+  Ble.prototype._authenticate = async function (auth, keyOverride) {
     var self = this;
-    var key = loadKey();
+    var key = keyOverride || loadKey();
     if (!key) { var ne = new Error(_t('Passphrase fehlt')); ne.code = 'AUTH'; throw ne; }
     var s = new BC.Session(key);
     function next() {
@@ -355,7 +357,12 @@
     if (!this.isConnected()) return Promise.resolve({ ok: false, text: _t('Nicht verbunden') });
     if (this.pending) return Promise.resolve({ ok: false, text: _t('Befehl läuft noch') });
     this.cmdId = P.nextCmdId(this.cmdId);
-    var id = this.cmdId, data = P.encodeCommand(op, id, args), sess = this.sess;
+    return this._sendRaw(this.cmdId, P.encodeCommand(op, this.cmdId, args), opts);
+  };
+
+  // Sends ready command bytes (cmdId already inside) and waits for the final result.
+  Ble.prototype._sendRaw = function (id, data, opts) {
+    var self = this, sess = this.sess;
     return new Promise(function (resolve) {
       self.pending = {
         id: id, resolve: resolve, quiet: !!(opts && opts.quiet),
@@ -368,5 +375,53 @@
     });
   };
 
-  root.Ble = { UUID: UUID, supported: supported, setPassphrase: setPassphrase, hasKey: hasKey, forgetKey: forgetKey, canList: canList, WATCH_TIMEOUT_MS: WATCH_TIMEOUT_MS, create: function (cb) { return new Ble(cb); }, BACKOFF_S: BACKOFF_S, CMD_TIMEOUT_MS: CMD_TIMEOUT_MS };
+  // ---------- device setup (provisioning window) ----------
+  // Use a separate instance (Ble.create({})) so the normal connection and its stored key stay untouched.
+  // The handshake runs with Kp from the setup code. Nothing is stored, no status or history is subscribed,
+  // and no reconnect is ever scheduled. Resolves {ok, info} or {ok: false, auth, cancelled, text}.
+  // Must be called from a user gesture (chooser).
+  Ble.prototype.connectProv = async function (code) {
+    if (!supported()) return { ok: false, text: _t('Web Bluetooth nicht verfügbar') };
+    this.cancelSearch(); clearTimeout(this.timer);
+    this.userDisconnect = true; // a link drop (also the reboot after COMMIT) never starts a reconnect
+    var dev;
+    try {
+      dev = await root.navigator.bluetooth.requestDevice({ filters: [{ services: [UUID.service] }], optionalServices: [UUID.service] });
+    } catch (e) {
+      if (e && e.name === 'NotFoundError') return { ok: false, cancelled: true, text: _t('Abgebrochen') };
+      return { ok: false, text: _t('Verbindung fehlgeschlagen: {0}', e && e.message ? e.message : e) };
+    }
+    this._attach(dev);
+    try {
+      var kp = await BC.deriveProvKey(code);
+      var server = await dev.gatt.connect();
+      var svc = await server.getPrimaryService(UUID.service);
+      var ver = new DataView((await (await svc.getCharacteristic(UUID.info)).readValue()).buffer);
+      if (ver.byteLength < 1 || ver.getUint8(0) !== 2) { var ie = new Error(_t('Firmware inkompatibel (BLE-Profil v2 nötig)')); ie.code = 'INCOMPATIBLE'; throw ie; }
+      var c = { command: await svc.getCharacteristic(UUID.command), result: await svc.getCharacteristic(UUID.result), auth: await svc.getCharacteristic(UUID.auth) };
+      var info = await this._authenticate(c.auth, kp);
+      this.chr = c; this.info = info;
+      c.result.removeEventListener('characteristicvaluechanged', this._onResult);
+      c.result.addEventListener('characteristicvaluechanged', this._onResult);
+      await c.result.startNotifications();
+      return { ok: true, info: info };
+    } catch (e) {
+      this.chr = null; this.sess = null;
+      try { if (dev.gatt.connected) dev.gatt.disconnect(); } catch (x) { /* ignore */ }
+      if (e && e.code === 'AUTH') return { ok: false, auth: true, text: _t('Code falsch oder Gerät nicht im Einrichtungsmodus') };
+      return { ok: false, text: _t('Verbindung fehlgeschlagen: {0}', e && e.message ? e.message : e) };
+    }
+  };
+
+  // op: Setup.OP.*, args: Uint8Array. Resolves {ok, text, result} like send().
+  Ble.prototype.provSend = function (op, args) {
+    if (!this.isConnected()) return Promise.resolve({ ok: false, text: _t('Nicht verbunden') });
+    if (this.pending) return Promise.resolve({ ok: false, text: _t('Befehl läuft noch') });
+    this.cmdId = P.nextCmdId(this.cmdId);
+    var data;
+    try { data = root.Setup.encodeCommand(op, this.cmdId, args); } catch (e) { return Promise.resolve({ ok: false, text: e.message }); }
+    return this._sendRaw(this.cmdId, data, { quiet: true });
+  };
+
+  root.Ble = { UUID: UUID, supported: supported, setPassphrase: setPassphrase, storeKey: storeKey, hasKey: hasKey, forgetKey: forgetKey, canList: canList, WATCH_TIMEOUT_MS: WATCH_TIMEOUT_MS, create: function (cb) { return new Ble(cb); }, BACKOFF_S: BACKOFF_S, CMD_TIMEOUT_MS: CMD_TIMEOUT_MS };
 }(typeof self !== 'undefined' ? self : this));
