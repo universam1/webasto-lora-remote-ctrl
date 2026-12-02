@@ -19,6 +19,8 @@ class OledHome {
   void drawMenu(const char* const* labels, uint8_t count, uint8_t selected, float holdProgress);
   // Large feedback over a blank screen.
   void drawOverlay(const wh::OledOverlay& o);
+  // Provisioning window: the code in large type, seconds left at the bottom.
+  void drawSetupCode(const char* code, uint32_t remainingMs);
 
  private:
   U8G2* u8g2_ = nullptr;

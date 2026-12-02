@@ -203,6 +203,25 @@ void OledHome::drawMenu(const char* const* labels, uint8_t count, uint8_t select
   d.sendBuffer();
 }
 
+void OledHome::drawSetupCode(const char* code, uint32_t remainingMs) {
+  if (!u8g2_) return;
+  U8G2& d = *u8g2_;
+  d.clearBuffer();
+  d.setFontMode(1);
+  d.setDrawColor(1);
+  d.setFontPosTop();
+  d.setFont(u8g2_font_7x13B_tr);
+  const char* head = UI_TXT("Einrichten, Code:", "Setup, code:");
+  d.drawStr(centerX(d.getStrWidth(head)), 4, head);
+  d.setFont(u8g2_font_logisoso16_tr);
+  d.drawStr(centerX(d.getStrWidth(code)), 24, code);
+  char sub[24];
+  snprintf(sub, sizeof sub, UI_TXT("noch %u s", "%u s left"), (unsigned)((remainingMs + 999) / 1000));
+  d.setFont(u8g2_font_6x12_tr);
+  d.drawStr(centerX(d.getStrWidth(sub)), 52, sub);
+  d.sendBuffer();
+}
+
 void OledHome::drawOverlay(const wh::OledOverlay& o) {
   if (!u8g2_) return;
   U8G2& d = *u8g2_;

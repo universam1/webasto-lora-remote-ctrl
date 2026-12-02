@@ -59,6 +59,19 @@ const Crypto kMbed = {hmac3, gcmSeal, gcmOpen};
 
 const Crypto& mbedCrypto() { return kMbed; }
 
+bool deriveProvKey(const char* code, uint8_t out[kKeyLen]) {
+  if (!code) return false;
+  mbedtls_md_context_t ctx;
+  mbedtls_md_init(&ctx);
+  bool ok = mbedtls_md_setup(&ctx, sha256(), 1) == 0 &&
+            mbedtls_pkcs5_pbkdf2_hmac(&ctx, (const unsigned char*)code, strlen(code),
+                                      (const unsigned char*)wprov::kProvSalt, strlen(wprov::kProvSalt),
+                                      wprov::kProvIter, kKeyLen, out) == 0;
+  mbedtls_md_free(&ctx);
+  if (!ok) memset(out, 0, kKeyLen);
+  return ok;
+}
+
 void randomNonce(uint8_t out[kNonceLen]) { esp_fill_random(out, kNonceLen); }
 
 }  // namespace auth

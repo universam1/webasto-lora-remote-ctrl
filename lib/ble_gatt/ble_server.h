@@ -58,6 +58,15 @@ class BleServer {
   void setStatusProvider(StatusProvider p) { provider_ = p; }
   // Receiver only: source of OP_HISTORY_GET. Without it (sender) the op is answered with Unsupported.
   void setHistorySource(wh::hist::Source* s) { history_ = s; }
+  // Provisioning (lib/webasto_core/prov.h). The handler runs in the owner task for OP_PROV_SET / CLEAR / COMMIT
+  // from a connection that authenticated with the code key, and returns a wh::CmdResult value (1 = Ok).
+  using ProvHandler = uint8_t (*)(uint8_t op, const uint8_t* args, size_t n);
+  void setProvHandler(ProvHandler h) { provHandler_ = h; }
+  // Owner task. While open, every new handshake uses kp (the key from the code) instead of K, and only those
+  // connections may use the provisioning ops. closeProvisioning() drops them.
+  void openProvisioning(const uint8_t kp[ble::auth::kKeyLen]);
+  void closeProvisioning();
+  bool provisioning() const { return provOpen_; }
 
   // Owner task, about every 100 ms. Non blocking. now = millis().
   void service(uint32_t now);
@@ -80,7 +89,7 @@ class BleServer {
  private:
   static constexpr uint8_t kMaxConn = 3;
   static constexpr uint8_t kRing = 8;
-  static constexpr uint8_t kInMax = 40;  // largest incoming frame: sealed command (5 + 20)
+  static constexpr uint8_t kInMax = 244;  // largest incoming frame: a sealed command of 224 bytes (provisioning), 20 bytes overhead
 
   enum Ev : uint8_t { EvWrite = 1, EvSub = 2 };
   struct InEvent {
@@ -100,6 +109,7 @@ class BleServer {
     AuthState state = AuthNone;
     bool statusSub = false;
     bool sendStatusNow = false;
+    bool prov = false;  // handshake ran with the code key
     ble::auth::Session sess;
   };
 
@@ -123,6 +133,9 @@ class BleServer {
   CommandQueue* queue_ = nullptr;
   StatusProvider provider_ = nullptr;
   uint8_t key_[ble::auth::kKeyLen] = {0};
+  uint8_t provKey_[ble::auth::kKeyLen] = {0};
+  bool provOpen_ = false;
+  ProvHandler provHandler_ = nullptr;
   uint8_t info_[3 + 16] = {0};
   const char* name_ = nullptr;  // caller's buffer, must outlive the server
   size_t infoLen_ = 0;

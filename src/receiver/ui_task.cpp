@@ -7,6 +7,9 @@
 #include <stdlib.h>
 
 #include "menu_handler.h"
+#if defined(ENABLE_BLE) && ENABLE_BLE
+#include "prov_control.h"
+#endif
 #include "oled_home.h"
 #include "oled_pages.h"
 #include "oled_ui.h"
@@ -78,6 +81,11 @@ void handleMenu(MenuItem item) {
       }
       break;
     }
+#if defined(ENABLE_BLE) && ENABLE_BLE
+    case MenuItem::Setup:
+      prov::request();  // the menu is only reachable in Active, where BLE runs
+      break;
+#endif
     default: break;
   }
 }
@@ -244,6 +252,13 @@ void uiTaskFn(void*) {
     const uint32_t interval = (menuOpen || g_overlay.active(now)) ? 50 : 100;
     if ((uint32_t)(now - lastDraw) >= interval) {
       lastDraw = now;
+#if defined(ENABLE_BLE) && ENABLE_BLE
+      char provCode[wprov::kCodeLen + 1];
+      uint32_t provLeft = 0;
+      if (prov::displayText(provCode, provLeft)) {
+        g_home.drawSetupCode(provCode, provLeft);
+      } else
+#endif
       if (g_overlay.active(now)) {
         g_home.drawOverlay(g_overlay);
       } else if (menuOpen) {
@@ -269,7 +284,11 @@ void startUiTask() {
   g_pages.begin(g_ui.display());
   g_home.begin(g_ui.display());
   g_menu.begin(MENU_BUTTON_PIN);
-  g_menu.setVisibleMask(kMenuCommonMask | kMenuTxPowerMask);  // no range test on the receiver
+  #if defined(ENABLE_BLE) && ENABLE_BLE
+  g_menu.setVisibleMask(kMenuCommonMask | kMenuTxPowerMask | kMenuSetupMask);  // no range test on the receiver
+#else
+  g_menu.setVisibleMask(kMenuCommonMask | kMenuTxPowerMask);
+#endif
   rt::TaskSpec spec = {"uiTask", uiTaskFn, rt::kStackUi, 1, 1, nullptr};
   rt::startTask(spec);
 }

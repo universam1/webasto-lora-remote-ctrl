@@ -52,19 +52,8 @@ void bleKey(const uint8_t fallback[wsec::kBleKeyLen], uint8_t out[wsec::kBleKeyL
 }
 
 #ifdef ENABLE_MQTT_CONTROL
-const wsec::NetRecord& net() {
-  static wsec::NetRecord rec;
-  static bool done = false;
-  if (done) return rec;
-  done = true;
-
-  wsec::NetRecord stored;
-  if (load("net", stored) && wsec::netRecordValid(stored)) {
-    rec = stored;
-    Serial.println("[secrets] WiFi and MQTT from NVS");
-    return rec;
-  }
-
+namespace {
+bool fillCompiled(wsec::NetRecord& rec) {
   memset(&rec, 0, sizeof rec);
   bool ok = true;
   ok &= wsec::setStr(rec.wifi[0].ssid, sizeof rec.wifi[0].ssid, MQTT_WIFI_SSID);
@@ -79,9 +68,72 @@ const wsec::NetRecord& net() {
   ok &= wsec::setStr(rec.mqttUser, sizeof rec.mqttUser, MQTT_USERNAME);
   ok &= wsec::setStr(rec.mqttPassword, sizeof rec.mqttPassword, MQTT_PASSWORD);
   rec.mqttPort = MQTT_PORT;
+  return ok;
+}
+}  // namespace
+
+const wsec::NetRecord& net() {
+  static wsec::NetRecord rec;
+  static bool done = false;
+  if (done) return rec;
+  done = true;
+
+  wsec::NetRecord stored;
+  if (load("net", stored) && wsec::netRecordValid(stored)) {
+    rec = stored;
+    Serial.println("[secrets] WiFi and MQTT from NVS");
+    return rec;
+  }
+
+  const bool ok = fillCompiled(rec);
   Serial.printf("[secrets] WiFi and MQTT from the build%s\n", ok ? "" : " (a value was cut to fit)");
   return rec;
 }
 #endif
+
+namespace {
+template <typename T>
+bool store(const char* key, const T& rec) {
+  Preferences p;
+  if (!p.begin(kNamespace, false)) return false;
+  const bool ok = p.putBytes(key, &rec, sizeof(T)) == sizeof(T);
+  p.end();
+  return ok;
+}
+}  // namespace
+
+bool storeLoraKey(const uint8_t key[wsec::kLoraKeyLen]) {
+  return store("lora", wsec::makeKeyRecord(key, wsec::kLoraKeyLen));
+}
+
+bool storeBleKey(const uint8_t key[wsec::kBleKeyLen]) {
+  return store("ble", wsec::makeKeyRecord(key, wsec::kBleKeyLen));
+}
+
+bool storeNet(const wsec::NetRecord& r) { return store("net", r); }
+
+bool eraseAll() {
+  Preferences p;
+  if (!p.begin(kNamespace, false)) return false;
+  const bool ok = p.clear();
+  p.end();
+  return ok;
+}
+
+void netBase(bool compiledOnly, wsec::NetRecord& out) {
+#ifdef ENABLE_MQTT_CONTROL
+  if (compiledOnly) {
+    memset(&out, 0, sizeof out);
+    fillCompiled(out);
+    wsec::finalizeNetRecord(out);
+  } else {
+    out = net();
+  }
+#else
+  (void)compiledOnly;
+  memset(&out, 0, sizeof out);
+  wsec::finalizeNetRecord(out);
+#endif
+}
 
 }  // namespace secrets
