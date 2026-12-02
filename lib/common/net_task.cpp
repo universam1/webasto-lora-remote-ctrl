@@ -47,6 +47,7 @@ MQTTClient g_mqtt(g_wifi);
 rt::SnapshotBuffer<NetDiag> g_diag;
 volatile uint32_t g_dropped = 0;
 volatile uint8_t g_linkState = 0;
+volatile int8_t g_wifiRssi = 0;  // dBm while associated, 0 otherwise
 std::atomic<bool> g_publishReq{false};
 std::atomic<uint32_t> g_publishCount{0};
 
@@ -90,6 +91,7 @@ void netTaskFn(void*) {
     g_mqtt.update();
 
     g_linkState = g_mqtt.isConnected() ? 2 : (g_wifi.isConnected() ? 1 : 0);
+    g_wifiRssi = g_wifi.isConnected() ? (int8_t)WiFi.RSSI() : 0;
 
     if (g_mqtt.connectionEpoch() != lastEpoch) {
       lastEpoch = g_mqtt.connectionEpoch();
@@ -194,6 +196,7 @@ bool netTaskStart(rt::CommandQueue<rt::Command, 8>& cmdQueue,
 }
 
 uint8_t netTaskLinkState() { return g_linkState; }
+int8_t netTaskWifiRssi() { return g_wifiRssi; }
 void netTaskRequestPublish() { g_publishReq.store(true); }
 uint32_t netTaskPublishCount() { return g_publishCount.load(); }
 

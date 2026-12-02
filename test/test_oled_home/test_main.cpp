@@ -118,6 +118,20 @@ static void test_radio_bars() {
   TEST_ASSERT_EQUAL_MESSAGE(0, formatHome(in).radioBars, "no RSSI: empty bars, not full ones");
 }
 
+static void test_wifi_arcs() {
+  TEST_ASSERT_EQUAL(3, wifiArcs(0));  // unknown: as before
+  TEST_ASSERT_EQUAL(3, wifiArcs(-50));
+  TEST_ASSERT_EQUAL(3, wifiArcs(-67));
+  TEST_ASSERT_EQUAL(2, wifiArcs(-68));
+  TEST_ASSERT_EQUAL(2, wifiArcs(-75));
+  TEST_ASSERT_EQUAL(1, wifiArcs(-76));
+  TEST_ASSERT_EQUAL(1, wifiArcs(-90));
+  HomeInput in = base();
+  in.net = HomeNet::Up;
+  in.wifiRssi_dBm = -88;
+  TEST_ASSERT_EQUAL_MESSAGE(1, formatHome(in).wifiArcs, "weak WiFi: one arc, not full");
+}
+
 static void test_icons() {
   HomeInput in = base();
   in.net = HomeNet::Up;
@@ -251,6 +265,7 @@ int main() {
   RUN_TEST(test_error_alert);
   RUN_TEST(test_sentence_priority);
   RUN_TEST(test_radio_bars);
+  RUN_TEST(test_wifi_arcs);
   RUN_TEST(test_icons);
   RUN_TEST(test_pages_cycle);
   RUN_TEST(test_battery_page);
