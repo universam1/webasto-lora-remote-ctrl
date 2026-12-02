@@ -10,6 +10,7 @@
 #include "mqtt_client.h"
 #include "mqtt_codec.h"
 #include "project_config.h"
+#include "fw_update.h"
 #include "secrets.h"
 #include "task_stacks.h"
 #include "task_utils.h"
@@ -96,6 +97,20 @@ void netTaskFn(void*) {
     }
     if (g_mqtt.takeRememberedFlag()) forcePublish = true;
 
+    // Text of an update run for Home Assistant: the stage while it runs, the result once.
+    {
+      static fwu::Stage lastStage = fwu::Stage::Idle;
+      static uint32_t lastSeq = 0;
+      const fwu::Stage st = fwu::stage();
+      const uint32_t seq = fwu::finishedSeq();
+      if (g_mqtt.isConnected() && (st != lastStage || seq != lastSeq)) {
+        if (g_mqtt.publishUpdateState(fwu::stageText(st))) {
+          lastStage = st;
+          lastSeq = seq;
+        }
+      }
+    }
+
     // 3. Command results.
     rt::CmdEvent ev;
     while (g_ctx.eventQueue && g_ctx.eventQueue->pop(ev)) {
@@ -172,6 +187,7 @@ bool netTaskStart(rt::CommandQueue<rt::Command, 8>& cmdQueue,
     g_mqtt.begin(sec.broker, sec.mqttPort, MQTT_CLIENT_ID, sec.mqttUser, sec.mqttPassword);
   }
   g_mqtt.setRtCommandCallback(onCommand);
+  g_mqtt.setUpdateCallback(fwu::requestMenu);
 
   rt::TaskSpec spec = {"netTask", netTaskFn, rt::kStackNet, 2, 0, nullptr};
   return rt::startTask(spec) != nullptr;

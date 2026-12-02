@@ -16,6 +16,8 @@
 #define MQTT_T_MODE_STATE MQTT_TOPIC_BASE "/mode/state"
 #define MQTT_T_MINUTES_SET MQTT_TOPIC_BASE "/minutes/set"
 #define MQTT_T_QUERY MQTT_TOPIC_BASE "/query"
+#define MQTT_T_UPDATE MQTT_TOPIC_BASE "/update"        // payload PRESS: install the newest GitHub release (deliberate, never automatic)
+#define MQTT_T_UPDATE_STATE MQTT_TOPIC_BASE "/update/state"  // text of the last update run
 #define MQTT_T_TEMP_STATE MQTT_TOPIC_BASE "/temperature/state"
 #define MQTT_T_VOLTAGE_STATE MQTT_TOPIC_BASE "/voltage/state"
 #define MQTT_T_POWER_STATE MQTT_TOPIC_BASE "/power/state"
@@ -232,6 +234,23 @@ inline bool publishControlDiscovery(EmitFn emit, void* ctx) {
     doc["payload_press"] = "PRESS";
     doc["icon"] = "mdi:refresh";
     ok &= emitKeyed(emit, ctx, "button", "query", doc);
+  }
+  {
+    JsonDocument doc;
+    doc["name"] = "Update firmware";
+    doc["command_topic"] = MQTT_T_UPDATE;
+    doc["payload_press"] = "PRESS";
+    doc["icon"] = "mdi:cloud-download-outline";
+    doc["entity_category"] = "config";
+    ok &= emitKeyed(emit, ctx, "button", "update", doc);
+  }
+  {
+    JsonDocument doc;
+    doc["name"] = "Update status";
+    doc["state_topic"] = MQTT_T_UPDATE_STATE;
+    doc["icon"] = "mdi:information-outline";
+    doc["entity_category"] = "diagnostic";
+    ok &= emitKeyed(emit, ctx, "sensor", "update_status", doc);
   }
   return ok;
 }

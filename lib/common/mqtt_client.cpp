@@ -128,7 +128,7 @@ void MQTTClient::tryConnect() {
 
 void MQTTClient::subscribe() {
   static const char* const kTopics[] = {
-    MQTT_T_MODE_SET, MQTT_T_MINUTES_SET, MQTT_T_QUERY,
+    MQTT_T_MODE_SET, MQTT_T_MINUTES_SET, MQTT_T_QUERY, MQTT_T_UPDATE,
     MQTT_T_TARGET_SET, MQTT_T_DURATION_SET, MQTT_T_ENABLE_SET,
   };
   for (const char* t : kTopics) {
@@ -190,6 +190,10 @@ bool MQTTClient::publishCommandResult(rt::Source src, uint8_t result, uint8_t ta
   char buf[96];
   if (mqttc::buildLastCmdJson(src, result, tag, buf, sizeof buf) == 0) return false;
   return mqtt_.publish(MQTT_T_LAST_CMD, buf, false);
+}
+
+bool MQTTClient::publishUpdateState(const char* text) {
+  return mqtt_.connected() && mqtt_.publish(MQTT_T_UPDATE_STATE, text ? text : "", true);
 }
 
 bool MQTTClient::publishLoRaRSSI(int rssi) {
@@ -271,6 +275,15 @@ void MQTTClient::handleMessage(const char* topic, const byte* payload, unsigned 
   memcpy(payloadStr, payload, n);
   payloadStr[n] = '\0';
   Serial.printf("[MQTT] %s = %s\n", topic, payloadStr);
+
+  if (strcmp(topic, MQTT_T_UPDATE) == 0) {
+    // Only an explicit PRESS starts an update; a retained or empty payload never does.
+    if (strcmp(payloadStr, "PRESS") != 0 || !updateCb_) return;
+    const uint8_t r = updateCb_();
+    Serial.printf("[MQTT] firmware update requested: result %u\n", (unsigned)r);
+    if (r != 1) publishUpdateState(r == 5 ? "refused: busy" : (r == 4 ? "refused: device not provisioned" : "refused"));
+    return;
+  }
 
   struct Route { const char* topic; mqttc::CmdTopic id; };
   static const Route kRoutes[] = {
