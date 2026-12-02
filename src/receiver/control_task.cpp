@@ -165,7 +165,16 @@ void controlTaskFn(void*) {
     in.heaterBusy = h.busy();
     in.transportHealthy = hs.healthy;
     const wh::ClimateOutput out = g_climate.step(in);
+    if (out.requestStart || out.requestBusWake) c.climateWakeCount.fetch_add(1);  // Active for the heater work
     if (out.requestStart) router.startClimate(now);
+    if (out.requestBusWake) {
+      // Phase unknown or assumed while the bus sleeps: wake it so the next steps see a fresh 0x3E5.
+      // Internal request (the router ignores its result); a busy mailbox is retried at once.
+      heater::HeaterRequest wake;
+      wake.kind = wh::CmdKind::Wake;
+      wake.src = heater::Source::Climate;
+      if (!h.submit(wake)) g_climate.notifyBusWakeNotSent();
+    }
 
     // 4. Persist: on every settings/active change, and the remaining time every 15 minutes.
     const bool enabled = g_climate.enabled();

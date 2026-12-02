@@ -58,6 +58,9 @@ struct Ctx {
   std::atomic<bool> displayOn{true};
   // Activity for powerTask: commands popped by ctrlTask (any source), menu open (uiTask).
   std::atomic<uint32_t> cmdCount{0};
+  // ctrlTask: the climate controller wants the heater (bus wake or start). Wakes powerTask from Sleep
+  // like a command does, but does not count as a user action (the OLED stays dark).
+  std::atomic<uint32_t> climateWakeCount{0};
   std::atomic<bool> menuOpen{false};
   std::atomic<uint32_t> buttonCount{0};  // GPIO0 presses latched by the interrupt in powerTask
   // loraTask -> ctrlTask/uiTask: last received packet and radio state.
