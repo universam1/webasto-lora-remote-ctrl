@@ -239,22 +239,19 @@
     <div class="card" id="authCard">
       <h2>Zugang</h2>
       <p class="hint" id="authState">Keine Passphrase gespeichert.</p>
-      <label class="field" for="passphrase">Passphrase (BLE_PASSPHRASE, mindestens 12 Zeichen)
+      <label class="field" for="passphrase">Passphrase (mindestens 12 Zeichen)
         <input type="text" id="passphrase" class="txt" autocomplete="off" autocapitalize="off" spellcheck="false" minlength="12">
       </label>
-      <div class="btns"><button type="button" id="authSave" class="primary">Speichern</button><button type="button" id="authForget">Vergessen</button></div>
-      <p class="hint">Gespeichert wird nur ein daraus abgeleiteter Schlüssel, nicht die Passphrase selbst. Sie gilt für Fahrzeug und Fernbedienung.</p>
+      <div class="btns"><button type="button" id="authSave" class="primary">Speichern</button><button type="button" id="authGen">Passphrase erzeugen</button><button type="button" id="authForget">Vergessen</button></div>
+      <p class="hint">Aus der Passphrase werden zwei Schlüssel abgeleitet: der BLE-Schlüssel für die Verbindung und der LoRa-Schlüssel für die Funkstrecke. Gespeichert werden nur diese Schlüssel, nicht die Passphrase. Notiere sie dir, ein zweites Telefon und jedes neue Gerät braucht dieselbe.</p>
     </div>
     <div class="card" id="setupCard">
       <h2>Gerät einrichten</h2>
       <p class="hint" id="setupIntro">Erst alles ausfüllen, dann am Gerät im Menü „Einrichten“ wählen und den Code vom Display unten eintragen. Das Fenster ist 2 Minuten offen. Schlüssel, WLAN und MQTT werden verschlüsselt auf das Gerät geschrieben.</p>
+      <h3 class="more-h">Schlüssel</h3>
       <p class="hint" id="setupKeyState">Keine Passphrase gespeichert.</p>
-      <label class="field" for="setupLora">LoRa-Schlüssel (32 Hexzeichen)
-        <input type="text" id="setupLora" class="txt mono" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false">
-      </label>
-      <div class="btns"><button type="button" id="setupLoraGen">Zufälligen Schlüssel erzeugen</button></div>
-      <p class="hint">Sender und Receiver brauchen denselben LoRa-Schlüssel. Er bleibt nur bis zum Schließen der App im Speicher, damit das zweite Gerät denselben Wert bekommt.</p>
       <div id="setupNet">
+        <h3 class="more-h">WLAN und MQTT (optional)</h3>
         <h3 class="more-h">WLAN 1 (WPA2-Enterprise)</h3>
         <label class="field" for="setupSsid0">SSID<input type="text" id="setupSsid0" class="txt" autocomplete="off" spellcheck="false"></label>
         <label class="field" for="setupUser0">Benutzer<input type="text" id="setupUser0" class="txt" autocomplete="off" autocapitalize="off" spellcheck="false"></label>

@@ -46,7 +46,7 @@ function load(search, beforeApp) {
     document: doc, addEventListener() {}, removeEventListener() {}, scrollTo() {},
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     location: { search: search || '', hash: '', href: 'https://x/' },
-    localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } },
+    localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } },
     navigator: { serviceWorker: { register: () => Promise.resolve() }, vibrate() {}, onLine: true, bluetooth: {} },
     requestAnimationFrame: () => 0, cancelAnimationFrame() {}, performance: { now: () => 0 },
     setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
@@ -75,7 +75,7 @@ for (const q of ['', '?demo=1', '?demo=1&lang=en']) {
 
 test('main buttons and tx controls have click handlers', () => {
   const { els } = load('');
-  ['btnConnect', 'btnDisconnect', 'btnHeat', 'btnStop', 'btnQuery', 'btnClimOn', 'btnClimOff', 'txSet', 'btnCsv', 'setupRun', 'setupClear', 'setupLoraGen'].forEach((id) => {
+  ['btnConnect', 'btnDisconnect', 'btnHeat', 'btnStop', 'btnQuery', 'btnClimOn', 'btnClimOff', 'txSet', 'btnCsv', 'setupRun', 'setupClear', 'authSave', 'authGen', 'authForget'].forEach((id) => {
     assert.ok((els[id]._listeners.click || []).length > 0, id + ' has no click handler');
   });
   assert.ok(els.txSlider._listeners.input || els.txSlider._listeners.change, 'txSlider has no handler');
@@ -144,7 +144,7 @@ test('setup with empty fields shows an error and never opens the chooser', () =>
   assert.strictEqual(chooser, 0);
   assert.strictEqual(els.setupStatus.dataset.kind, 'err');
   assert.match(els.setupStatus.textContent, /Nichts zum Einrichten/, 'the code is checked last');
-  els.setupLora.value = '00112233445566778899aabbccddeeff'; els.setupRun._listeners.click[0]();
+  els.setupSsid1.value = 'Home'; els.setupRun._listeners.click[0]();
   assert.match(els.setupStatus.textContent, /Einrichtungscode fehlt/);
   els.setupCode.value = 'abc-DE'; els.setupRun._listeners.click[0]();
   assert.match(els.setupStatus.textContent, /Einrichtungscode: 5 von 10 Zeichen/);
@@ -249,4 +249,19 @@ test('setup form: the sender keeps the WLAN block and loses only MQTT', async ()
   els.setupCode._listeners.input[0]();  // a new code: every field again
   assert.strictEqual(els.setupMqtt.hidden, false);
   assert.match(els.setupNetHint.textContent, /MQTT gilt nur für den Receiver/);
+});
+
+// ---------- access card: one passphrase gives the BLE and the LoRa key ----------
+test('Zugang: generate fills the field, save stores both keys, forget removes both', async () => {
+  const { els, win } = load('', (w) => { w.crypto = require('node:crypto').webcrypto; });
+  els.authGen._listeners.click[0]();
+  assert.match(els.passphrase.value, /^[A-HJ-NP-Z2-9]{24}$/);
+  els.authSave._listeners.click[0]();
+  await until(() => win.Ble.hasKey(), 'keys stored');
+  assert.strictEqual(win.Ble.getKey().length, 32);
+  assert.strictEqual(win.Ble.getLoraKey().length, 16);
+  assert.match(els.setupKeyState.textContent, /BLE- und LoRa-Schlüssel/);
+  els.authForget._listeners.click[0]();
+  assert.strictEqual(win.Ble.hasKey(), false);
+  assert.strictEqual(win.Ble.getLoraKey(), null);
 });

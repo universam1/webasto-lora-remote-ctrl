@@ -22,18 +22,6 @@
 
   function utf8Len(s) { return enc(String(s === undefined || s === null ? '' : s)).length; }
 
-  // 32 hex characters (blanks ignored) -> bytes, anything else -> null.
-  function parseHex(s, bytes) {
-    var h = String(s === undefined || s === null ? '' : s).replace(/\s+/g, '');
-    if (h.length !== bytes * 2 || !/^[0-9a-fA-F]+$/.test(h)) return null;
-    return BC.unhex(h);
-  }
-  function parseLoraKey(s) { return parseHex(s, 16); }
-  function randomLoraKeyHex() {
-    var g = typeof globalThis !== 'undefined' ? globalThis : self;
-    return BC.hex(g.crypto.getRandomValues(new Uint8Array(16)));
-  }
-
   function concat(parts) {
     var n = 0, i;
     for (i = 0; i < parts.length; i++) n += parts[i].length;
@@ -84,7 +72,7 @@
   // Arguments of SET: [type][payload]. LoRa key exactly 16 bytes, BLE key exactly 32.
   function setArgs(type, payload) {
     var p = payload || new Uint8Array(0);
-    if (type === TYPE.LORA && p.length !== 16) throw new Error(_t('LoRa-Schlüssel: genau 32 Hexzeichen'));
+    if (type === TYPE.LORA && p.length !== 16) throw new Error(_t('LoRa-Schlüssel: genau 16 Byte'));
     if (type === TYPE.BLE && p.length !== 32) throw new Error(_t('BLE-Schlüssel: genau 32 Byte'));
     if (type < TYPE.LORA || type > TYPE.MQTT) throw new Error(_t('Unbekannter Typ {0}', type));
     return concat([Uint8Array.of(type), p]);
@@ -94,9 +82,9 @@
   function buildCommit(cmdId) { return encodeCommand(OP.COMMIT, cmdId); }
 
   // ---------- validation ----------
-  // f = { code, bleKey (K stored on the phone or null), lora, wifi: [{ssid, user, password, anonymousId} x3], mqtt: {broker, port, user, password} }
+  // f = { code, bleKey and loraKey (the keys stored on the phone, or null), wifi: [{ssid, user, password, anonymousId} x3], mqtt: {broker, port, user, password} }
   // Returns a list of { field, text }; empty = valid. The code comes last: everything else can be filled in before the device window opens.
-  // Field keys: lora, ssid0..2, user0, anon0, pass0..2, broker, port, muser, mpass, none, code.
+  // Field keys: ssid0..2, user0, anon0, pass0..2, broker, port, muser, mpass, none, code.
   function codeErrors(code) {
     var c = normalizeCode(code), bad = '', i;
     if (!c) return [{ field: 'code', text: _t('Einrichtungscode fehlt: am Gerät im Menü Einrichten starten und den Code vom Display eintragen') }];
@@ -115,10 +103,6 @@
     function limit(field, where, key, value) {
       if (utf8Len(value) > LIM[key]) add(field, _t('{0}: {1} ist länger als {2} Byte', where, _t(NAME[key]), LIM[key]));
     }
-    var lk =f.lora ? parseLoraKey(f.lora) : null;
-    if (f.lora && !lk) add('lora', _t('LoRa-Schlüssel: genau 32 Hexzeichen'));
-    else if (lk && !lk.some(function (b) { return b !== 0; })) add('lora', _t('LoRa-Schlüssel: nicht nur Nullen'));
-
     var wifi = f.wifi || [], i;
     for (i = 0; i < 3; i++) {
       var w = wifi[i] || {}, where = _t('WLAN {0}', i + 1);
@@ -144,15 +128,14 @@
       if (!parsePort(m.port)) add('port', _t('MQTT: Port 1 bis 65535'));
     }
 
-    if (!errs.length && !(f.lora || f.bleKey || filledMqtt(m) || wifi.some(filledWifi))) add('none', _t('Nichts zum Einrichten eingetragen.'));
+    if (!errs.length && !(f.loraKey || f.bleKey || filledMqtt(m) || wifi.some(filledWifi))) add('none', _t('Nichts zum Einrichten eingetragen.'));
     return errs.concat(codeErrors(f.code));
   }
 
   // The steps for a validated input. role 1 (sender): MQTT is skipped, WLAN is used for firmware updates. bleKey: the derived K or null.
   function buildSteps(f, role, bleKey) {
     var steps = [], skipped = false, i;
-    var lora = f.lora ? parseLoraKey(f.lora) : null;
-    if (lora) steps.push({ label: _t('LoRa-Schlüssel'), type: TYPE.LORA, payload: lora });
+    if (f.loraKey) steps.push({ label: _t('LoRa-Schlüssel'), type: TYPE.LORA, payload: f.loraKey });
     var wifi = f.wifi || [];
     for (i = 0; i < 3; i++) {
       if (!filledWifi(wifi[i])) continue;
@@ -233,7 +216,7 @@
 
   return {
     OP: OP, TYPE: TYPE, ALPHABET: ALPHABET, CODE_LEN: CODE_LEN, MAX_CMD: MAX_CMD, LIM: LIM,
-    normalizeCode: normalizeCode, validCode: validCode, utf8Len: utf8Len, parseHex: parseHex, parseLoraKey: parseLoraKey, randomLoraKeyHex: randomLoraKeyHex,
+    normalizeCode: normalizeCode, validCode: validCode, utf8Len: utf8Len,
     parsePort: parsePort, encodeString: encodeString, encodeWifiSlot: encodeWifiSlot, encodeMqtt: encodeMqtt,
     encodeCommand: encodeCommand, setArgs: setArgs, buildSet: buildSet, buildClear: buildClear, buildCommit: buildCommit,
     validate: validate, codeErrors: codeErrors, buildSteps: buildSteps, runSetup: runSetup, runClear: runClear

@@ -9,6 +9,9 @@
     KEY_LEN: 32, SK_LEN: 16, NONCE_LEN: 16, MAC_LEN: 16, TAG_LEN: 16, CTR_LEN: 4,
     OVERHEAD: 20, ITER: 20000, SALT: 'webasto-ble-v2', MIN_PASSPHRASE: 12,
     PROV_ITER: 4000, PROV_SALT: 'webasto-prov-v1',
+    // LoRa AES key from the same passphrase (other salt). The device never derives it, so the count can be high.
+    LORA_ITER: 600000, LORA_SALT: 'webasto-lora-v1', LORA_LEN: 16,
+    PASSPHRASE_ALPHABET: 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', PASSPHRASE_LEN: 24,
     HELLO: 1, CHALLENGE: 2, PROOF: 3, OK: 4, FAIL: 5,
     TO_CLIENT: 0x53, TO_SERVER: 0x43,
     CHR: { info: 2, status: 3, command: 4, result: 5, history: 6 }
@@ -40,6 +43,20 @@
     var base = await subtleOf().importKey('raw', enc.encode(passphrase), 'PBKDF2', false, ['deriveBits']);
     var bits = await subtleOf().deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode(C.SALT), iterations: C.ITER }, base, C.KEY_LEN * 8);
     return new Uint8Array(bits);
+  }
+
+  // 16 byte LoRa key: PBKDF2-HMAC-SHA256(passphrase, "webasto-lora-v1", 600000, 16 bytes).
+  async function deriveLoraKey(passphrase) {
+    var base = await subtleOf().importKey('raw', enc.encode(passphrase), 'PBKDF2', false, ['deriveBits']);
+    var bits = await subtleOf().deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode(C.LORA_SALT), iterations: C.LORA_ITER }, base, C.LORA_LEN * 8);
+    return new Uint8Array(bits);
+  }
+
+  // A random passphrase of PASSPHRASE_LEN characters from a 32 character alphabet without 0, 1, I, O: 120 bits.
+  function randomPassphrase() {
+    var rnd = root.crypto.getRandomValues(new Uint8Array(C.PASSPHRASE_LEN)), out = '', i;
+    for (i = 0; i < rnd.length; i++) out += C.PASSPHRASE_ALPHABET.charAt(rnd[i] & 31);
+    return out;
   }
 
   // Kp for the provisioning window: the same handshake with the 10 character setup code as the password.
@@ -110,7 +127,7 @@
     return new DataView(pt);
   };
 
-  var api = { C: C, deriveKey: deriveKey, deriveProvKey: deriveProvKey, Session: Session, acceptCounter: acceptCounter, hex: hex, unhex: unhex, _label: label, _iv: iv };
+  var api = { C: C, deriveKey: deriveKey, deriveLoraKey: deriveLoraKey, randomPassphrase: randomPassphrase, deriveProvKey: deriveProvKey, Session: Session, acceptCounter: acceptCounter, hex: hex, unhex: unhex, _label: label, _iv: iv };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.BleCrypto = api;
 })(typeof window !== 'undefined' ? window : globalThis);

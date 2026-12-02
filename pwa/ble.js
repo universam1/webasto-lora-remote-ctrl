@@ -12,6 +12,7 @@
   };
   var AUTH_TIMEOUT_MS = 4000;
   var KEY_STORE = 'bleKeyV2';
+  var LORA_STORE = 'loraKeyV1';
   var BACKOFF_S = [1, 2, 4, 8, 15];
   var CMD_TIMEOUT_MS = 25000;
   var UPDATE_TIMEOUT_MS = 300000; // the device joins a WLAN, downloads and installs: up to 5 minutes
@@ -78,16 +79,19 @@
   function load(k) { try { return root.localStorage.getItem(k); } catch (e) { return null; } }
   function loadKey() { var h = load(KEY_STORE); return h && h.length === 64 ? BC.unhex(h) : null; }
 
-  // Derives K from the passphrase and keeps only K (hex) on this device.
+  // Derives the BLE key K and the LoRa key from the passphrase and keeps only the two keys (hex) on this device.
   async function setPassphrase(p) {
     if (!p || p.length < BC.C.MIN_PASSPHRASE) throw new Error(_t('Mindestens {0} Zeichen', BC.C.MIN_PASSPHRASE));
-    save(KEY_STORE, BC.hex(await BC.deriveKey(p)));
+    var k = await BC.deriveKey(p), l = await BC.deriveLoraKey(p);
+    save(KEY_STORE, BC.hex(k));
+    save(LORA_STORE, BC.hex(l));
   }
   // Stores an already derived K (after a setup that wrote the same K into the device).
   function storeKey(k) { save(KEY_STORE, BC.hex(k)); }
   function hasKey() { return !!loadKey(); }
   function getKey() { return loadKey(); }
-  function forgetKey() { try { root.localStorage.removeItem(KEY_STORE); } catch (e) { /* no storage */ } }
+  function getLoraKey() { var h = load(LORA_STORE); return h && h.length === 32 ? BC.unhex(h) : null; }
+  function forgetKey() { try { root.localStorage.removeItem(KEY_STORE); root.localStorage.removeItem(LORA_STORE); } catch (e) { /* no storage */ } }
   function visible() { return !root.document || root.document.visibilityState !== 'hidden'; }
   function canList() { return supported() && typeof root.navigator.bluetooth.getDevices === 'function'; }
 
@@ -431,5 +435,5 @@
     return this._sendRaw(this.cmdId, data, { quiet: true });
   };
 
-  root.Ble = { UUID: UUID, supported: supported, setPassphrase: setPassphrase, storeKey: storeKey, hasKey: hasKey, getKey: getKey, forgetKey: forgetKey, canList: canList, WATCH_TIMEOUT_MS: WATCH_TIMEOUT_MS, create: function (cb) { return new Ble(cb); }, BACKOFF_S: BACKOFF_S, CMD_TIMEOUT_MS: CMD_TIMEOUT_MS, UPDATE_TIMEOUT_MS: UPDATE_TIMEOUT_MS };
+  root.Ble = { UUID: UUID, supported: supported, setPassphrase: setPassphrase, storeKey: storeKey, hasKey: hasKey, getKey: getKey, getLoraKey: getLoraKey, forgetKey: forgetKey, canList: canList, WATCH_TIMEOUT_MS: WATCH_TIMEOUT_MS, create: function (cb) { return new Ble(cb); }, BACKOFF_S: BACKOFF_S, CMD_TIMEOUT_MS: CMD_TIMEOUT_MS, UPDATE_TIMEOUT_MS: UPDATE_TIMEOUT_MS };
 }(typeof self !== 'undefined' ? self : this));

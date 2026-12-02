@@ -599,8 +599,10 @@
   function renderAuth() {
     var have = window.Ble && window.Ble.hasKey && window.Ble.hasKey();
     $('authState').textContent = have ? _t('Passphrase gespeichert.') : _t('Keine Passphrase gespeichert. Ohne sie lässt das Gerät keine Verbindung zu.');
-    if ($('setupKeyState')) $('setupKeyState').textContent = have ? _t('BLE-Schlüssel: der Schlüssel zur gespeicherten Passphrase (siehe Zugang) wird mitgesendet.')
-      : _t('BLE-Schlüssel: keine Passphrase gespeichert, der BLE-Schlüssel des Geräts bleibt unverändert. Zum Mitsenden die Passphrase unter Zugang speichern.');
+    var lora = window.Ble && window.Ble.getLoraKey && window.Ble.getLoraKey();
+    if ($('setupKeyState')) $('setupKeyState').textContent = have && lora ? _t('BLE- und LoRa-Schlüssel der gespeicherten Passphrase werden mitgesendet. Jedes Gerät bekommt dieselben Schlüssel.')
+      : have ? _t('Nur der BLE-Schlüssel ist gespeichert. Unter Zugang die Passphrase noch einmal speichern, damit auch der LoRa-Schlüssel mitgesendet wird.')
+      : _t('Keine Passphrase gespeichert: die Schlüssel auf dem Gerät bleiben unverändert. Unter Zugang eine Passphrase erzeugen oder eingeben und speichern, um sie zu setzen.');
   }
 
   function bindAuth() {
@@ -610,11 +612,12 @@
       try {
         $('authSave').disabled = true;
         await window.Ble.setPassphrase(v);
-        $('passphrase').value = ''; renderAuth(); toast(_t('Passphrase gespeichert'), 'ok');
+        renderAuth(); toast(_t('Passphrase gespeichert. Notiere sie, sie wird nicht angezeigt, wenn du die Seite verlässt.'), 'ok');
         if (!ble.isConnected()) autoConnect(true);
       } catch (e) { toast(e.message, 'err'); }
       finally { $('authSave').disabled = false; }
     });
+    $('authGen').addEventListener('click', function () { $('passphrase').value = window.BleCrypto.randomPassphrase(); $('passphrase').focus(); toast(_t('Passphrase erzeugt: notieren und speichern'), 'ok'); });
     $('authForget').addEventListener('click', function () { window.Ble.forgetKey(); ble.disconnect(); renderAuth(); });
   }
 
@@ -625,14 +628,14 @@
   function setupVal(id) { return $(id).value; }
   function setupForm() {
     return {
-      code: setupVal('setupCode'), bleKey: window.Ble.getKey ? window.Ble.getKey() : null, lora: setupVal('setupLora').trim(),
+      code: setupVal('setupCode'), bleKey: window.Ble.getKey(), loraKey: window.Ble.getLoraKey(),
       wifi: [0, 1, 2].map(function (i) {
         return { ssid: setupVal('setupSsid' + i), user: i === 0 ? setupVal('setupUser0') : '', anonymousId: i === 0 ? setupVal('setupAnon0') : '', password: setupVal('setupWpass' + i) };
       }),
       mqtt: { broker: setupVal('setupBroker').trim(), port: setupVal('setupPort'), user: setupVal('setupMuser'), password: setupVal('setupMpass') }
     };
   }
-  var SETUP_FIELD = { code: 'setupCode', lora: 'setupLora', ssid0: 'setupSsid0', ssid1: 'setupSsid1', ssid2: 'setupSsid2', user0: 'setupUser0', anon0: 'setupAnon0',
+  var SETUP_FIELD = { code: 'setupCode', ssid0: 'setupSsid0', ssid1: 'setupSsid1', ssid2: 'setupSsid2', user0: 'setupUser0', anon0: 'setupAnon0',
     pass0: 'setupWpass0', pass1: 'setupWpass1', pass2: 'setupWpass2', broker: 'setupBroker', port: 'setupPort', muser: 'setupMuser', mpass: 'setupMpass' };
   function setupStatus(t, kind) { var e = $('setupStatus'); e.textContent = t; e.dataset.kind = kind || ''; }
   function setupMarkField(field) {
@@ -640,7 +643,7 @@
     if (field && SETUP_FIELD[field]) $(SETUP_FIELD[field]).focus();
   }
   function setupBusy(b) {
-    setupRunning = b; $('setupRun').disabled = b; $('setupClear').disabled = b; $('setupLoraGen').disabled = b;
+    setupRunning = b; $('setupRun').disabled = b; $('setupClear').disabled = b;
   }
   // WLAN for both roles (the sender uses it for firmware updates), MQTT only for the receiver. null: device unknown, show all.
   function setupRole(role) {
@@ -665,7 +668,6 @@
   }
 
   function bindSetup() {
-    $('setupLoraGen').addEventListener('click', function () { $('setupLora').value = S.randomLoraKeyHex(); setupMarkField(null); });
     $('setupCode').addEventListener('input', function () { setupMarkField(null); setupRole(null); });  // a new code means a new device: show every field again
     async function go(clearAll) {
       if (setupRunning) return;
