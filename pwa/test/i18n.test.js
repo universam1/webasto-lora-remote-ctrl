@@ -59,7 +59,7 @@ test('every text of index.html has an English entry', () => {
   const itemText = inHtmlItems.join(' ');
   const missing = keys.filter((k) => /[A-Za-zÄÖÜäöü]{2}/.test(k) && !itemText.includes(k) && !Object.prototype.hasOwnProperty.call(I.EN, k));
   // Technical strings that stay the same in both languages.
-  const same = new Set(['include/credentials.h', 'BLE_PASSPHRASE', 'Webasto-RX-…', 'Webasto-TX-…', 'dBm', 'kW', 'ml', 'Min 2', 'Power 20', '10 dBm · 10 mW', 'CSV', 'Receiver', 'Sender']);
+  const same = new Set(['Webasto-RX-…', 'Webasto-TX-…', 'dBm', 'kW', 'ml', 'Min 2', 'Power 20', '10 dBm · 10 mW', 'CSV', 'Receiver', 'Sender']);
   assert.deepStrictEqual(Array.from(new Set(missing.filter((k) => !same.has(k)))), []);
   html.forEach((k) => assert.ok(I.EN[k], k));
 });

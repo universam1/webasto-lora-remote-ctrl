@@ -9,8 +9,8 @@
 namespace ble {
 namespace auth {
 
-// K = PBKDF2-HMAC-SHA256(passphrase, kSalt, kPbkdf2Iter) is computed at build time
-// (tools/ble_key.py); the device never runs PBKDF2.
+// K = PBKDF2-HMAC-SHA256(passphrase, kSalt, kPbkdf2Iter) is computed by the PWA and written to NVS by the
+// setup; the device never runs PBKDF2.
 
 // HMAC-SHA256 and AES-128-GCM through mbedtls.
 const Crypto& mbedCrypto();

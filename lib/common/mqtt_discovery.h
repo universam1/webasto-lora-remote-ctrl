@@ -2,7 +2,7 @@
 // Home Assistant MQTT discovery: topic names and the entity table. Builds the payloads with
 // ArduinoJson and hands each one to an emit callback, so it does not depend on PubSubClient
 // and can be size-checked on the host. Needs MQTT_TOPIC_BASE, MQTT_DISCOVERY_PREFIX and
-// MQTT_CLIENT_ID and FW_VERSION (project_config.h / credentials.h) to be defined before inclusion.
+// MQTT_CLIENT_ID and FW_VERSION (project_config.h) to be defined before inclusion.
 #include <ArduinoJson.h>
 #include <stdio.h>
 #include <stdlib.h>

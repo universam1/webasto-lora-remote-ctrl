@@ -6,15 +6,15 @@ Status: implemented. Handshake and connection work on the receiver (connect 2.8 
 
 ## Authentication design
 
-BLE pairing is off (`setSecurityAuth(false, false, false)`). The phone holds a passphrase, and authentication and encryption run in the application. There is no ECDH underneath, so whoever records a handshake can guess the passphrase offline. The passphrase must therefore be at least 12 characters (the build stops below that, `static_assert` in `include/project_config.h`) and the key derivation is slow (PBKDF2, 20000 iterations).
+BLE pairing is off (`setSecurityAuth(false, false, false)`). The phone holds a passphrase, and authentication and encryption run in the application. There is no ECDH underneath, so whoever records a handshake can guess the passphrase offline. The passphrase must therefore be at least 12 characters and the key derivation is slow (PBKDF2, 20000 iterations).
 
 Setup:
 
-- `BLE_PASSPHRASE` is defined in `include/credentials.h`, the same value on sender and receiver and in the PWA.
-- `tools/ble_key.py` (PlatformIO pre-script) derives K at build time and writes `include/ble_key.h` (`kBleKey`, gitignored). At boot `secrets::bleKey()` uses a valid K from NVS (namespace `sec`, key `ble`) instead and falls back to `kBleKey`. Nothing writes that record yet. The device never runs PBKDF2 and the passphrase is not in the firmware image.
+- The firmware holds no passphrase and no compiled-in key. At boot `secrets::bleKey()` reads K from NVS (namespace `sec`, key `ble`), written by the setup ([Provisioning](#provisioning)). The log says `[secrets] BLE key from NVS`.
+- Without a valid record the device draws a random K with `esp_fill_random` at every boot and logs `[secrets] BLE key not set up (random until the setup)`. A normal handshake then fails; the setup window is the only way in. The device never runs PBKDF2.
 - The PWA derives two keys with WebCrypto from the passphrase entered once under Einstellungen, Zugang (a plain text field, the only place for the passphrase; a button generates a random one of 24 characters from the code alphabet, 120 bits): the BLE key K and the 16 byte LoRa key. It stores only the keys (hex, `localStorage` keys `bleKeyV2` and `loraKeyV1`), not the passphrase. A passphrase saved before the LoRa key existed has to be saved once more.
 
-`K = PBKDF2-HMAC-SHA256(passphrase, salt "webasto-ble-v2", 20000 iterations, 32 bytes)`. Salt and iteration count come from `ble_session.h`; `ble_key.py` reads them from there.
+`K = PBKDF2-HMAC-SHA256(passphrase, salt "webasto-ble-v2", 20000 iterations, 32 bytes)`. Salt and iteration count come from `ble_session.h`.
 
 The PWA derives the LoRa key from the same passphrase: `PBKDF2-HMAC-SHA256(passphrase, salt "webasto-lora-v1", 600000 iterations, 16 bytes)`. The device never derives it (it only stores the 16 bytes sent in the setup), so the high count costs the phone about a second. Radio packets can be recorded by anyone in range, so a short passphrase weakens the radio key more than the BLE key: use the generated one or at least 12 random characters. The setup code is not part of either key: every device draws its own code each time its window opens.
 
@@ -126,9 +126,11 @@ The client checks the server MAC before it sends its proof, so a fake receiver g
 
 ## Provisioning
 
-Status: in the tree, builds, not flashed, not tested on a device. The NVS records and the compiled-in fallback are described in [ideas.md](ideas.md), section Secrets in NVS.
+Status: works on both boards. After the setup both log the keys from NVS, and a sender query works with one transmission.
 
-A device takes new secrets (LoRa key, BLE key K, WiFi slots, MQTT) only inside a provisioning window.
+A device takes new secrets (LoRa key, BLE key K, WiFi slots, MQTT) only inside a provisioning window. The setup is the only source of secrets; the firmware has none compiled in.
+
+- A device that is not set up (fresh flash, or after ProvClear) uses a random LoRa key and a random K, drawn at every boot. It matches no other device: its LoRa packets decrypt to random bytes and are ignored, and a normal BLE handshake fails. It has no WiFi and no MQTT. Boot log: `[secrets] LoRa key not set up (random until the setup)`, `[secrets] BLE key not set up (random until the setup)`, `[secrets] WiFi and MQTT not set up`. After a setup: `[secrets] LoRa key from NVS`, `[secrets] BLE key from NVS`, `[secrets] WiFi and MQTT from NVS`.
 
 - The menu item Einrichten (both devices, Active state) opens a window of 120 s and shows a 10 character code on the display, alphabet `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`. The window closes after the time, after COMMIT, or when the display is left. Closing drops the provisioning connections.
 - During the window a new handshake uses `Kp = PBKDF2-HMAC-SHA256(code, "webasto-prov-v1", 4000 iterations, 32 bytes)` instead of K. The handshake and the sealed frames are unchanged. The code carries 50 bits, so a recorded handshake cannot be guessed offline, and a phone nearby cannot take over the device without seeing the display. A connection that authenticated with K before the window stays a normal connection and cannot provision.
@@ -137,14 +139,14 @@ A device takes new secrets (LoRa key, BLE key K, WiFi slots, MQTT) only inside a
 | Op | Name | Args |
 | --- | --- | --- |
 | 0x30 | ProvSet | `[type u8][payload]` |
-| 0x31 | ProvClear | none: forget all stored secrets, the device then uses the values compiled in |
+| 0x31 | ProvClear | none: forget all stored secrets, the device is then not set up (random keys, no WiFi, no MQTT) |
 | 0x32 | ProvCommit | none: write the values, close the window, restart after 1.5 s |
 
 - ProvSet types: 1 LoRa key (16 bytes), 2 BLE key K (32 bytes, derived by the PWA from the passphrase, the device never sees it), 3 WiFi slot `[slot u8 0..2][ssid][user][password][anonymousId]`, 4 MQTT `[port u16 LE][broker][user][password]`. Strings are `[len u8][bytes]` (ssid 32, user 64, password 64, anonymousId 32, broker 64). A slot with an empty ssid is unused. Slot 0 is the WPA2-Enterprise (PEAP) network. Layout and checks: `lib/webasto_core/prov.h`, native tests in `test/test_prov/`.
 - Nothing is written before COMMIT. A rejected value leaves the pending state unchanged. A key of all zeros is refused. A COMMIT without a value answers FAILED. The sender stores WiFi and MQTT values but does not use them yet.
 - A wrong LoRa key stops the radio link. The way back is ProvClear (new window) or USB.
 - PWA: the section "Gerät einrichten" under the settings sends the BLE key and the LoRa key stored under Zugang (the card says whether they are stored; without them the keys on the device stay unchanged) and, when filled in, three WiFi slots and, for the receiver, the MQTT block. Every device gets the same two keys, so setting up sender and receiver one after the other needs no copying. Everything is filled in first and the setup code comes last, directly above the button, so the 2 minute window is spent on typing 10 characters only. The code ignores case, blanks and dashes; a wrong entry names the problem (missing, how many of 10 characters, which characters are not allowed). It connects with `Ble.connectProv(code)`, which never touches the stored key or starts the reconnect loop, sends the filled parts as ProvSet, then ProvCommit. Fields left empty are not sent. Blanks at the edges of SSID, user, anonymous identity, broker, port and passphrase are removed (keyboard autocomplete adds them and the MQTT login then fails with rc=5); passwords stay as typed. A setup that sends no keys says so in its result. All text fields are plain text, none is masked. "Alles auf dem Gerät löschen" sends ProvClear and ProvCommit after a confirmation.
-- Unverified: the whole PWA flow in a real browser and against a device (the tests use a fake device). A largest WiFi command of 220 bytes sealed assumes ATT MTU 247. Whether the firmware discards uncommitted values when the link drops: the pending state is dropped when the window closes.
+- Tested from the PWA on a phone against both boards (2026-12-02): both log `LoRa key from NVS` and `BLE key from NVS` after the setup and a sender query works. Unverified: the MQTT login after a setup, two phones, and a largest WiFi command of 220 bytes sealed assumes ATT MTU 247. Whether the firmware discards uncommitted values when the link drops: the pending state is dropped when the window closes.
 
 ## Firmware update
 
@@ -152,13 +154,13 @@ Status: in the tree, builds, not flashed, not tested on a device or against GitH
 
 `lib/common/fw_update.cpp` installs the newest GitHub release of `FW_UPDATE_REPO` (`include/project_config.h`) into the free OTA slot. It runs on request only, never by itself: BLE op `0x33` (Update, no args, normal connection), the menu item Aktualisieren on either device, or on the receiver the MQTT button `update` (payload `PRESS`). There is no timer, no check at boot and no check when WiFi comes up.
 
-- Refused with FAILED + Unsupported unless the device is provisioned: the LoRa key, the BLE key and a WLAN must be stored in NVS ([Provisioning](#provisioning)). A release image carries random one-off keys and dummy WLAN values, so an update of a device whose secrets are only compiled in would lock it out. Also refused with FAILED: Busy while the heater runs or a request is in flight (receiver), a command or range test runs (sender), a setup window is open, or another update runs; Unsupported when the device is not provisioned.
+- Refused with FAILED + Unsupported unless the device is provisioned: the LoRa key, the BLE key and a WLAN must be stored in NVS ([Provisioning](#provisioning)). A release image carries no secrets, and the WLAN is needed for the download. Also refused with FAILED: Busy while the heater runs or a request is in flight (receiver), a command or range test runs (sender), a setup window is open, or another update runs; Unsupported when the device is not provisioned.
 - Sequence: QUEUED (accepted, running, up to 5 minutes), the task joins a WLAN, `HEAD /releases/latest` answers 302 (the client reports `ESP_ERR_HTTP_MAX_REDIRECT` because auto redirect is off) with a `Location` that holds the tag (checked from a computer: `.../releases/tag/v1.2.3`, and `.../releases` while a repository has no release), the tag is compared with `FW_VERSION` (`lib/webasto_core/update_logic.h`, SemVer, never a downgrade), then `releases/download/<tag>/<role>.bin` is installed with `esp_https_ota`. Certificates come from the IDF bundle (`esp_crt_bundle_attach`). The HTTP buffers are 4096 bytes for the redirect to `objects.githubusercontent.com` (long signed URL, size not confirmed on a device).
 - Results: DONE + Ok installed, the device restarts after 2 s; FAILED + NotAdopted already up to date; Unsupported not provisioned; Busy; Timeout (WLAN did not join or the download stalled); LowMemory (download or install failed, the old image keeps running).
 - WLAN: the receiver uses the connection of its net task (three slots). The sender has no WiFi manager: it scans, joins the strongest of its PSK slots 1 and 2 (slot 0 is Enterprise and not used) and switches WiFi off afterwards. BLE and WiFi run together on the sender for the first time, RAM and stability are untested. With the update client the sender image grew from about 0.7 MB to 1.3 MB.
 - Rollback: `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE` (`sdkconfig.defaults`) makes the bootloader fall back to the old image when a new one resets before `fwu::markValid()`, which both devices call after 20 s of running, before a deep sleep and before the restart after a setup commit. After the download the restart waits while the heater runs. The bootloader is not part of an update, so each board needs one USB flash that includes the new bootloader (`pio run -t upload`) before updates are safe.
 - Trust: HTTPS to github.com only. Images are not signed, so whoever can publish a release in the repository can flash the devices.
-- The images of a release carry random one-off secrets ([firmware.md](firmware.md), section Release images). A device updated from a release keeps its own keys only when they are stored in NVS ([ideas.md](ideas.md), section Secrets in NVS, step 5 is not done).
+- The images of a release carry no secrets ([firmware.md](firmware.md), section Release images). An update leaves NVS alone, so the device keeps its keys, WLAN and MQTT values.
 
 ## Threading
 
@@ -179,7 +181,7 @@ Auto-connect behavior:
 
 ## Sender over BLE
 
-`-D ENABLE_BLE=1` is set in `[env:sender]` and `[env:receiver]`; remove it to build without BLE. The sender uses the same GATT profile with role 1 and transport 2 (none) in Info. It has no heater transport and relays over LoRa. Authentication works as on the receiver with the same `BLE_PASSPHRASE`. In the chooser pick `Webasto-TX-XXXX`.
+`-D ENABLE_BLE=1` is set in `[env:sender]` and `[env:receiver]`; remove it to build without BLE. The sender uses the same GATT profile with role 1 and transport 2 (none) in Info. It has no heater transport and relays over LoRa. Authentication works as on the receiver with the same key K. In the chooser pick `Webasto-TX-XXXX`.
 
 - Status: the last status the sender received over LoRa, with the sender's own RSSI and SNR and the age of that status in the link-age byte. Before the first LoRa status all values are unknown, the stale flag is set and the link age is 255. The stale flag is also set when the status is older than 3 receiver status intervals (30 s, `SENDER_STATUS_INTERVAL_MS` 10000). Vehicle and body blocks other than b4 come only from the receiver and are unknown on the sender.
 - Commands: Heat becomes LoRa `Start` (with the sender's last run time), Stop `Stop`, ClimateSet `ClimateSet` (10..24 degC, 10..480 min), ClimateOff `ClimateOff`, Query `QueryStatus`. Each goes over LoRa with the existing retry and ACK job. Result stages: queued, sent, acked, then done or failed (NotAdopted, Unsupported, NoBus and Timeout come from the receiver or the job timeout). While a job runs further commands get Busy. Commands without a LoRa equivalent (HistoryGet) get Unsupported; TxPower sets the sender's own radio.
@@ -209,8 +211,8 @@ The workflow `.github/workflows/pages.yml` publishes `pwa/` (tests left out) to 
 
 - One-time setup: GitHub, Settings, Pages, Source = "GitHub Actions" (or `gh api -X POST repos/universam1/webasto-lora-remote-ctrl/pages -f build_type=workflow`).
 - On the phone: open the address in Chrome on Android, then menu, "Add to Home screen" or "Install app". After the first load the app shell works offline.
-- First connection: enter `BLE_PASSPHRASE` once under Einstellungen, Zugang, then tap "Verbinden" and pick the unit. There is no Android pairing dialog. The guide under the connect card opens when connecting fails. A phone that was once paired with a code can remove the old pairing in the Android Bluetooth settings.
-- The page is public like the repository and contains no secret. The phone stores only K, in its own browser storage.
+- First connection: enter the passphrase once under Einstellungen, Zugang, set up the unit with it ([Provisioning](#provisioning)), then tap "Verbinden" and pick the unit. There is no Android pairing dialog. The guide under the connect card opens when connecting fails. A phone that was once paired with a code can remove the old pairing in the Android Bluetooth settings.
+- The page is public like the repository and contains no secret. The phone stores only K and the LoRa key, in its own browser storage.
 - A new version reaches the phone after the next visit. The cache name `CACHE` in `pwa/sw.js` must be bumped when a shell file changes.
 
 ## Compatibility

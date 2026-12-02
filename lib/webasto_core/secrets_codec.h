@@ -1,7 +1,7 @@
 #pragma once
 // Secrets stored in NVS (namespace "sec"): record layout, checksum and validity. Host-testable, no
 // Arduino includes. The device reads a record only when magic, version, length and CRC-32 match,
-// otherwise it uses the value compiled in from include/credentials.h (lib/common/secrets.cpp).
+// otherwise it counts as not set up (lib/common/secrets.cpp).
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>

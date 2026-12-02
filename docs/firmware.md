@@ -230,7 +230,7 @@ The PWA has its own language switch, see [ble-pwa.md](ble-pwa.md), section PWA.
 |---|---|
 | `test_can_codec`, `test_can_fsm`, `test_can_monitor` | CAN frame decoding, the heat and off command FSM for 0x5D3, bus state, staleness and signals |
 | `test_climate`, `test_command_router` | Climate controller states, back-off and bus wake; parking and priority rules of the router |
-| `test_protocol`, `test_psk_hex`, `test_lora_ack`, `test_lora_airtime`, `test_send_policy`, `test_tx_power`, `test_tx_auto`, `test_range_test` | Packet layout and CRC, key parsing, ACK tracking and the menu mask helpers, airtime and retry interval, status send policy, TX power steps and Auto, range test statistics |
+| `test_protocol`, `test_lora_ack`, `test_lora_airtime`, `test_send_policy`, `test_tx_power`, `test_tx_auto`, `test_range_test` | Packet layout and CRC, ACK tracking and the menu mask helpers, airtime and retry interval, status send policy, TX power steps and Auto, range test statistics |
 | `test_ble_cmd`, `test_ble_name`, `test_ble_session`, `test_sender_ble_map`, `test_secrets_codec`, `test_prov`, `test_update_logic` | BLE command and result codecs, names, authentication and sealed frames, sender command and status mapping, NVS secret records |
 | `test_mqtt_codec`, `test_wifi_select` | MQTT state JSON and command parsing, WiFi network choice, back-off and AP cache |
 | `test_oled_home`, `test_oled_pages` | Home screen texts and page navigation, heater page selection and formatting |
@@ -242,11 +242,11 @@ The PWA has its own language switch, see [ble-pwa.md](ble-pwa.md), section PWA.
 
 ## Release images
 
-`.github/workflows/release.yml` runs on a tag `vX.Y.Z` (or by hand, then it only uploads the images as an artifact). The tag must equal `FW_VERSION`. The job builds sender and receiver with random one-off values for `BLE_PASSPHRASE` and `LORA_PSK_HEX` that are masked in the log and never stored, and attaches `sender.bin`, `receiver.bin` and `SHA256SUMS` to a GitHub release. These are app images. A board that was never flashed also needs the bootloader and the partition table from a local build, and a device without provisioned secrets has no usable keys until it is set up ([ble-pwa.md](ble-pwa.md), section Provisioning). Until the compiled-in secrets are removed, a device that is only updated keeps the compiled values of the image unless NVS holds its own. Status: the workflow is written and checked with `actionlint`, it has not run on GitHub yet.
+`.github/workflows/release.yml` runs on a tag `vX.Y.Z` (or by hand, then it only uploads the images as an artifact). The tag must equal `FW_VERSION`. The job builds sender and receiver and attaches `sender.bin`, `receiver.bin` and `SHA256SUMS` to a GitHub release. These are app images and carry no secrets. A board that was never flashed also needs the bootloader and the partition table from a local build, and it has random keys until it is set up ([ble-pwa.md](ble-pwa.md), section Provisioning). A device that is updated keeps the secrets in its NVS. Status: the workflow is written and checked with `actionlint`, it has not run on GitHub yet.
 
 ## Build options
 
-Options are `-D` flags in `build_flags` of the environment, or `#define`s before `include/project_config.h` is read. `include/project_config.h` holds the defaults. `include/credentials.h` is mandatory for every role and holds `LORA_PSK_HEX`, `BLE_PASSPHRASE` (at least 12 characters, needed with `ENABLE_BLE`) and the WiFi and MQTT credentials. The build stops without it.
+Options are `-D` flags in `build_flags` of the environment, or `#define`s before `include/project_config.h` is read. `include/project_config.h` holds the defaults. A build needs no secrets file: the LoRa key, the BLE key and the WiFi and MQTT values come only from NVS, written by the setup ([ble-pwa.md](ble-pwa.md), section Provisioning). `MQTT_CLIENT_ID` stays a build value (default `webasto_receiver`, used by the Home Assistant discovery unique ids); override it with `-D MQTT_CLIENT_ID=...`.
 
 `platformio.ini` ships no bench values.
 

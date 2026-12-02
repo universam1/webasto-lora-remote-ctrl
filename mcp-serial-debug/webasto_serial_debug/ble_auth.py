@@ -1,6 +1,6 @@
 """BLE application-level authentication, profile v2 (docs/ble-pwa.md).
 
-Pure: no radio, no I/O except reading one define line from credentials.h. Mirrors
+Pure: no radio, no I/O. Mirrors
 lib/webasto_core/ble_session.h and pwa/blecrypto.js. The passphrase and the keys are never logged.
 """
 
@@ -9,14 +9,10 @@ from __future__ import annotations
 import hashlib
 import hmac
 import os
-import re
 import struct
-from pathlib import Path
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-
-CREDENTIALS_H = Path(__file__).resolve().parents[2] / "include" / "credentials.h"
 
 KEY_LEN = 32
 SK_LEN = 16
@@ -38,40 +34,21 @@ TO_CLIENT, TO_SERVER = 0x53, 0x43
 # AAD byte per characteristic (the last digit of the UUID's first group).
 CHR_INFO, CHR_STATUS, CHR_COMMAND, CHR_RESULT, CHR_HISTORY = 2, 3, 4, 5, 6
 
-_DEFINE_RE = re.compile(r'\s*#\s*define\s+BLE_PASSPHRASE\s+"((?:[^"\\]|\\.)*)"')
-
 
 class AuthError(RuntimeError):
     pass
 
 
-def _unescape_c(s: str) -> str:
-    return re.sub(r"\\(.)", lambda m: {"n": "\n", "t": "\t", "r": "\r", "0": "\0"}.get(m.group(1), m.group(1)), s)
-
-
-def resolve_passphrase(passphrase: str | None, credentials_path: Path = CREDENTIALS_H) -> tuple[str, str]:
-    """Return (passphrase, source). Order: parameter, env WEBASTO_BLE_PASSPHRASE, the BLE_PASSPHRASE
-    define in include/credentials.h (only that line is parsed). Raises AuthError without a source or
-    when the passphrase is shorter than the firmware's minimum. The value is never put in a message."""
+def resolve_passphrase(passphrase: str | None) -> tuple[str, str]:
+    """Return (passphrase, source). Order: parameter, env WEBASTO_BLE_PASSPHRASE. Raises AuthError
+    without a source or when the passphrase is shorter than the firmware's minimum. The value is never
+    put in a message."""
     if passphrase not in (None, ""):
         p, src = str(passphrase), "parameter"
     elif os.environ.get("WEBASTO_BLE_PASSPHRASE", ""):
         p, src = os.environ["WEBASTO_BLE_PASSPHRASE"], "env WEBASTO_BLE_PASSPHRASE"
     else:
-        p = None
-        try:
-            with open(credentials_path, encoding="utf-8", errors="replace") as f:
-                for line in f:
-                    m = _DEFINE_RE.match(line)
-                    if m:
-                        p = _unescape_c(m.group(1))
-                        break
-        except OSError:
-            pass
-        if p is None:
-            raise AuthError(f"no BLE passphrase: pass `passphrase`, set env WEBASTO_BLE_PASSPHRASE or define "
-                            f"BLE_PASSPHRASE in {credentials_path}")
-        src = f"BLE_PASSPHRASE in {credentials_path}"
+        raise AuthError("no BLE passphrase: pass `passphrase` or set env WEBASTO_BLE_PASSPHRASE")
     if len(p) < MIN_PASSPHRASE:
         raise AuthError(f"BLE passphrase from {src} is shorter than {MIN_PASSPHRASE} characters")
     return p, src

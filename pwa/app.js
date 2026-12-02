@@ -674,7 +674,7 @@
       var f = setupForm();
       var errs = clearAll ? S.codeErrors(f.code) : S.validate(f);
       if (errs.length) { setupMarkField(errs[0].field); setupStatus(errs[0].text, 'err'); return; }
-      if (clearAll && !(await confirmSheet({ title: _t('Alles auf dem Gerät löschen?'), text: _t('Alle gespeicherten Schlüssel, WLAN- und MQTT-Daten werden vom Gerät gelöscht. Danach gelten die in die Firmware eingebauten Werte. Das Gerät startet neu.'), ok: _t('Löschen') }))) return;
+      if (clearAll && !(await confirmSheet({ title: _t('Alles auf dem Gerät löschen?'), text: _t('Alle gespeicherten Schlüssel, WLAN- und MQTT-Daten werden vom Gerät gelöscht. Das Gerät startet neu und hat danach keine Schlüssel, kein WLAN und kein MQTT. Erreichbar ist es dann nur über eine neue Einrichtung (am Gerät im Menü „Einrichten“).'), ok: _t('Löschen') }))) return;
       setupMarkField(null); setupBusy(true); setupStatus(_t('Wähle das Gerät im Auswahlfenster …'), '');
       if (ble && ble.disconnect) ble.disconnect();  // always: stops a pending reconnect of the normal link, which must not compete
       var dev = window.Ble.create({});

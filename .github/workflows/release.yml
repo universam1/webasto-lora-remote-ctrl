@@ -1,9 +1,8 @@
 name: Release firmware
 
 # A tag vX.Y.Z builds sender and receiver and attaches the app images to a GitHub release. The tag must equal
-# FW_VERSION in include/project_config.h. The images carry random one-off secrets (never stored): a device that was
-# not provisioned has no usable BLE key and LoRa key until it is set up with the code on its display
-# (docs/ble-pwa.md, section Provisioning). The images are for that case and for updates of provisioned devices.
+# FW_VERSION in include/project_config.h. The images contain no secrets: a device that was not provisioned has
+# random BLE and LoRa keys until it is set up with the code on its display (docs/ble-pwa.md, section Provisioning).
 
 on:
   push:
@@ -36,17 +35,6 @@ jobs:
             echo "tag ${GITHUB_REF_NAME} does not match FW_VERSION $fw" >&2
             exit 1
           fi
-      - name: One-off secrets
-        run: |
-          pass=$(openssl rand -hex 16)
-          psk=$(openssl rand -hex 16)
-          echo "::add-mask::$pass"
-          echo "::add-mask::$psk"
-          sed -e "s/^#define BLE_PASSPHRASE \"\"$/#define BLE_PASSPHRASE \"$pass\"/" \
-              -e "s/^#define LORA_PSK_HEX \"\"$/#define LORA_PSK_HEX \"$psk\"/" \
-            include/credentials.h.template > include/credentials.h
-          grep -q "BLE_PASSPHRASE \"$pass\"" include/credentials.h
-          grep -q "LORA_PSK_HEX \"$psk\"" include/credentials.h
       - run: pio run -e sender -e receiver
       - name: Collect
         run: |

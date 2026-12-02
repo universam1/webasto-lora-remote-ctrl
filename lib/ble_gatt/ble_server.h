@@ -3,7 +3,7 @@
 // The body is compiled only with -D ENABLE_BLE=1; otherwise this header declares nothing.
 //
 // SECURITY: no BLE pairing. A client authenticates on the Auth characteristic with a key derived
-// from BLE_PASSPHRASE; all other traffic is sealed per connection (docs/ble-pwa.md).
+// from the passphrase in the PWA, stored in NVS by the setup; all other traffic is sealed per connection (docs/ble-pwa.md).
 //
 // THREADING (read this):
 //  * NimBLE callbacks (onConnect, onWrite, ...) run in the NimBLE host task. They never block,
@@ -43,8 +43,7 @@ class BleServer {
   using StatusProvider = bool (*)(uint8_t out[ble::kStatusLen]);
 
   // role: ble::Role, transport: ble::Transport, fw: ASCII (max 16 bytes used),
-  // deviceName: "Webasto-RX" / "Webasto-TX", key: PBKDF2 of BLE_PASSPHRASE, computed at build time
-  // (tools/ble_key.py -> include/ble_key.h). `cmdQueue` must outlive the server. Call once from
+  // deviceName: "Webasto-RX" / "Webasto-TX", key: K from NVS (secrets::bleKey), random when not set up. `cmdQueue` must outlive the server. Call once from
   // setup() or the BLE owner task.
   bool begin(CommandQueue& cmdQueue, uint8_t role, uint8_t transport, const char* fw,
              const char* deviceName, const uint8_t key[ble::auth::kKeyLen]);
