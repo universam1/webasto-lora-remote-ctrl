@@ -33,22 +33,22 @@ Transitions:
 
 Timeouts and intervals:
 
-| Name | Default | Bench build | Where | Meaning |
+| Name | Default | Build flag | Where | Meaning |
 | --- | --- | --- | --- | --- |
-| `activeIdleMs` | 10 min | `RX_ACTIVE_IDLE_MS` 60 s | `PowerParams` | Active without activity, then Sleep |
-| `passiveIntervalMs` | 12 h | `RX_PASSIVE_INTERVAL_MS` 120 s | `PowerParams` | timer between passive windows |
+| `activeIdleMs` | 10 min | `RX_ACTIVE_IDLE_MS` | `PowerParams` | Active without activity, then Sleep |
+| `passiveIntervalMs` | 12 h | `RX_PASSIVE_INTERVAL_MS` | `PowerParams` | timer between passive windows |
 | `wifiWaitMs` | 30 s | | `PowerParams` | Passive: wait for MQTT |
 | `listenMs` | 6 s | | `PowerParams` | Passive: listen after the wake frame |
 | `publishWaitMs` | 10 s | | `PowerParams` | Passive: wait for the publish |
 | `wifiRetryDelayMs()` | 10, 20, 40, 80 min and so on, at most 12 h | | `power_policy.h` | delay after consecutive failed windows |
 | `canWakeHoldoffMs` | 30 min | | `PowerParams` | CAN RX wake ignored after a window |
-| `kSleepFloorMs` | 500 ms | | `power_task.cpp` | minimum task period in Sleep |
+| `kSleepFloorMs` | 500 ms | `RX_SLEEP_FLOOR_MS` | `project_config.h` | minimum task period in Sleep, also the CAD scan period |
 | `RX_OLED_IDLE_MS` | 30 min | | `power_task.cpp` | OLED timeout inside Active |
 | `LORA_SENDER_ACTIVE_MS` | 30 min | | `project_config.h` | LoRa status replies only this long after the last sender packet |
 | `CAN_WAKE_INTERVAL_MS` | 60 s | | `project_config.h` | wake frames while heating |
 | `kAuthTimeoutMs` | 5 s | | `ble_session.h` | unauthenticated BLE link dropped |
 
-`platformio.ini` sets the bench values (`RX_ACTIVE_IDLE_MS`, `RX_PASSIVE_INTERVAL_MS`, `RX_POWER_STATS`) in `[env:receiver]`, so a build from the repository uses them. `RX_POWER_STATS` prints sleep statistics every 10 s and keeps the CPU awake, so leave it off when measuring current. `RX_IDLE_SLEEP_MS`, `RX_IDLE_LISTEN_WINDOW_MS` and `RX_OFF_EXTENDED_WAKE_MS` in `include/project_config.h` are unused leftovers of the former deep-sleep design.
+`platformio.ini` sets no bench values. To skip the waiting on the bench, type `sleep` on the receiver console (Active to Sleep at once), or build with `-D RX_ACTIVE_IDLE_MS=60000 -D RX_PASSIVE_INTERVAL_MS=120000`. `-D RX_POWER_STATS=1` prints sleep statistics every 10 s and keeps the CPU awake, so leave it off when measuring current. `RX_IDLE_SLEEP_MS`, `RX_IDLE_LISTEN_WINDOW_MS` and `RX_OFF_EXTENDED_WAKE_MS` in `include/project_config.h` are unused leftovers of the former deep-sleep design.
 
 ### Bus wake frames
 
