@@ -31,27 +31,27 @@ The active profile is `-D LORA_RANGE_MAX=1` in `platformio.ini`: SF12, BW125, CR
 
 Time on air from the Semtech SX1276 formula (`lib/webasto_core/lora_airtime.h`, tested in `test/test_lora_airtime`): preamble 8, explicit header, CRC on. Packet sizes are in [protocol.md](protocol.md).
 
-| Profile | Ping 8 bytes | Pong 12 bytes | Command 13 bytes | Status 27 bytes |
+| Profile | Ping 12 bytes | Pong 16 bytes | Command 17 bytes | Status 31 bytes |
 |---|---|---|---|---|
-| SF7 CR4/5 | 36 ms | 41 ms | 46 ms | 67 ms |
-| SF11 CR4/7 | 561 ms | 676 ms | 676 ms | 1020 ms |
-| SF12 CR4/5 (active) | 991 ms | 1155 ms | 1155 ms | 1647 ms |
-| SF12 CR4/8 | 1188 ms | 1450 ms | 1450 ms | 2236 ms |
+| SF7 CR4/5 | 41 ms | 51 ms | 51 ms | 72 ms |
+| SF11 CR4/7 | 676 ms | 791 ms | 791 ms | 1135 ms |
+| SF12 CR4/5 (active) | 1155 ms | 1319 ms | 1319 ms | 1810 ms |
+| SF12 CR4/8 | 1450 ms | 1712 ms | 1712 ms | 2499 ms |
 
 Values derived from the profile at run time:
 
 | Profile | Command retry interval | Range test timeout | Range test interval |
 |---|---|---|---|
-| SF7 CR4/5 | 1300 ms (floor) | 1328 ms | 1828 ms |
-| SF11 CR4/7 | 2246 ms | 2487 ms | 7435 ms |
-| SF12 CR4/5 (active) | 3352 ms | 3397 ms | 12706 ms |
-| SF12 CR4/8 | 4237 ms | 3888 ms | 15950 ms |
+| SF7 CR4/5 | 1300 ms (floor) | 1343 ms | 1843 ms |
+| SF11 CR4/7 | 2476 ms | 2717 ms | 8696 ms |
+| SF12 CR4/5 (active) | 3680 ms | 3724 ms | 14509 ms |
+| SF12 CR4/8 | 4761 ms | 4413 ms | 18834 ms |
 
 - Command retry interval = command airtime + status airtime + 250 ms receiver turnaround + 300 ms guard, at least 1300 ms, plus 0 to 25 % random jitter. The reply must fit between two retries, because the sender is deaf while it transmits. Job timeout and ACK mechanism are in [protocol.md](protocol.md).
-- With `RX_LORA_CAD=1` (default) the tables above change for the sender's Command and Ping at SF12 CR4/5: command airtime 1843 ms instead of 1155 ms, command retry interval 4040 ms instead of 3352 ms, range test timeout 4085 ms and interval 18473 ms. The airtime of the receiver's Status and Pong is unchanged.
+- With `RX_LORA_CAD=1` (default) the tables above change for the sender's Command and Ping at SF12 CR4/5: command airtime 2007 ms instead of 1319 ms, command retry interval 4368 ms instead of 3680 ms, range test timeout 4413 ms and interval 20276 ms. The airtime of the receiver's Status and Pong is unchanged.
 - Range test timeout = ping airtime + pong airtime + 250 ms + 1000 ms. The interval is the larger of 11 times the longest airtime (10 % duty cycle) and timeout + 500 ms.
-- Duty cycle with the active profile: a status takes 1.65 s. A status every 15 s (heater running, interval in [power.md](power.md)) is about 11 %, which exceeds the 10 % limit while the heater runs. The firmware does not limit it. Climate mode (every 30 s) is about 5.5 % and idle (every 120 s) about 1.4 %.
-- Transmission is asynchronous: `endPacket(true)` returns at once and TxDone arrives on DIO0. If TxDone does not arrive within 4000 ms the link re-arms receive. The longest packet of any profile (2.2 s) fits.
+- Duty cycle with the active profile: a status takes 1.81 s. A status every 15 s (heater running, interval in [power.md](power.md)) is about 12 %, which exceeds the 10 % limit while the heater runs. The firmware does not limit it. Climate mode (every 30 s) is about 6 % and idle (every 120 s) about 1.5 %.
+- Transmission is asynchronous: `endPacket(true)` returns at once and TxDone arrives on DIO0. If TxDone does not arrive within 4000 ms the link re-arms receive. The longest packet of any profile (2.5 s) fits.
 
 ### TX power
 
@@ -105,20 +105,31 @@ Log lines: `[LORA] auto: TX 5->10 dBm (retry 2)`, `[LORA] auto: job ok at 10 dBm
 
 ### Encryption
 
-- AES-128-CTR (mbedTLS `mbedtls_aes_crypt_ctr`, `lib/common/encryption.cpp`) over the payload. The 6 byte header is plaintext. mbedTLS uses the ESP32 hardware AES engine (`CONFIG_MBEDTLS_HARDWARE_AES=y`, the IDF default, in both `sdkconfig.*`).
+- AES-128-CTR (mbedTLS `mbedtls_aes_crypt_ctr`, `lib/common/encryption.cpp`) over the payload. The 8 byte header is plaintext. mbedTLS uses the ESP32 hardware AES engine (`CONFIG_MBEDTLS_HARDWARE_AES=y`, the IDF default, in both `sdkconfig.*`).
 - Key: 16 byte pre-shared key. At boot `secrets::loraKey()` (`lib/common/secrets.cpp`) takes it from NVS (namespace `sec`, key `lora`). Without a valid record the device draws a random key with `esp_fill_random` at every boot, see [Setting the pre-shared key](#setting-the-pre-shared-key).
-- Nonce: 16 bytes, implicit and not transmitted: seq as 32 bit little endian (bytes 0 to 3, the upper two are 0), src (byte 4), dst (byte 5), 10 zero bytes. Counter blocks follow the mbedTLS CTR increment. The cipher always processes the full 32 byte payload span; only the real payload bytes go on air, so the packet size is the same as without encryption.
-- Order on send: encrypt, then CRC over the ciphertext. On receive: length, magic, CRC, then decrypt.
-- CRC-16 detects bit errors only. It is unkeyed, so it gives no integrity against an attacker. There is no signature or authentication and no replay check: a command that is recorded and replayed is executed when its seq differs from the receiver's pending and last finished seq.
-- Two devices with different keys exchange packets that pass the magic and CRC checks and decrypt to random bytes, so a wrong key produces no clear error.
-- Sender and receiver use separate seq counters; src differs, so the two directions never share a nonce. The counters restart at 1 after every boot. A retransmission of a job reuses seq and therefore the keystream.
+- Nonce: 16 bytes, implicit and not transmitted: the counter `epoch << 16 | seq` as 32 bit little endian (bytes 0 to 3), src (byte 4), dst (byte 5), 10 zero bytes. Counter blocks follow the mbedTLS CTR increment. The cipher always processes the full 32 byte payload span; only the real payload bytes go on air, so the packet size is the same as without encryption.
+- Authentication: a 4 byte truncated AES-CMAC over header and ciphertext ends every packet ([protocol.md](protocol.md), MAC). The MAC key is AES-128-ECB of the 16 byte ASCII string `webasto-lora-mac` under the LoRa key, computed in `AES128CTR::setKey`, so the CTR key never keys the CMAC.
+- Order on send (`proto::sealPacket`): set the epoch, encrypt, then MAC over header and ciphertext. On receive (`LoRaLink::recv`, `proto::openPacket`): length, magic, MAC (constant-time compare), then decrypt.
+- A device with another key fails the MAC check and drops the packet with `[LORA] drop: MAC check failed, wrong key or altered (type=.. size=..)`. It shows no values from it.
+- Sender and receiver use separate seq counters; src differs, so the two directions never share a nonce. The epoch changes at every boot, so nonces do not repeat across boots. A retransmission of a job reuses seq and epoch and therefore the keystream; only `txDbm` can differ between the copies.
+
+### Replay check
+
+- Epoch: a boot counter per transmitter in NVS (namespace `lora`, key `epoch`, `secrets::nextLoraEpoch`). `LoRaLink::begin` adds 1 at every boot, and `LoRaLink::send` adds 1 when seq wraps, so the counter `epoch << 16 | seq` only rises. Nothing resets it: neither the erase in the setup nor a new key, because it has its own namespace. The log prints `[LORA] Init OK, epoch N`. At 0xFFFF (65535 boots) the epoch stays.
+- Receiver (`src/receiver/lora_task.cpp`, `wh::ReplayGuard` in `lib/webasto_core/replay_guard.h`): after the MAC and the node pair, and before any side effect, the counter must be above the high-water mark. The same counter again within the same boot is a retry of the running or last finished job (Repeat) and goes to the ACK tracker ([protocol.md](protocol.md), ACK and retry). A lower counter is dropped with `[lora] drop: replayed or old packet (counter E.S, have E.S), N dropped`.
+- The receiver stores the mark in NVS (key `rxhw`) on every fresh command, not on pings. After a receiver reboot the stored mark itself counts as old, so a recorded last command cannot run again. The log prints `[lora] replay check from E.S` at start.
+- A fresh counter is always a new command, even when its seq equals the last finished seq. Only a Repeat reaches `LoraAckTracker::onPacket`.
+- Sender: the same check in RAM only, from 0 at every boot, for the receiver's statuses and pongs (`[LORA] drop: old receiver packet (counter E.S)`). A replayed status could only show old values.
+- The setup clears `rxhw` only for a different key (`secrets::storeLoraKey` compares with the stored one) and with the erase (`eraseAll`, namespace `sec`). A setup with the same passphrase keeps the mark, so packets recorded before it stay old.
+- Recovery: a sender whose whole flash was erased (esptool `erase_flash`, or a replacement board) starts again at epoch 1, and a receiver with a higher mark drops its packets. Set up the receiver with the erase, or both devices with a new passphrase: both clear the mark.
+- Verified on the bench (2026-12-02, both boards FW 2.0.0): a query works in both directions (17 and 31 bytes). After a sender reset the receiver accepts epoch 2. A test build with the epoch forced to 1 got 5 drops `counter 1.1, have 2.1` and no reply. A test build with one flipped key bit got only `MAC check failed` drops.
 
 ### Setting the pre-shared key
 
 The firmware has no compiled-in key. The key comes only from NVS and is written by the BLE setup from the PWA ([ble-pwa.md](ble-pwa.md), section Provisioning). The PWA derives it from the passphrase under Einstellungen, Zugang, so every device set up with the same passphrase gets the same key.
 
 - Sender and receiver must hold the same key. Set up both with the same passphrase.
-- A device that is not set up (fresh flash, or after ProvClear) uses a random key drawn at every boot. Its packets, and packets to it, decrypt to random bytes and are ignored. The log says `[secrets] LoRa key not set up (random until the setup)`, or `[secrets] LoRa key from NVS` with a setup.
+- A device that is not set up (fresh flash, or after ProvClear) uses a random key drawn at every boot. Its packets, and packets to it, fail the MAC check and are dropped. The log says `[secrets] LoRa key not set up (random until the setup)`, or `[secrets] LoRa key from NVS` with a setup.
 - The former built-in key was public in the repository and must not be used.
 
 ### Sender console
@@ -146,7 +157,7 @@ The range test measures the link without touching the heater and gives both dire
 
 1. Set the same fixed TX power on both devices, see TX power. Auto does not change the level during a test, and pings and pongs go out at the level the radio holds.
 2. Start it on the sender with the menu item "Ping-Pong" (long press) or `ping [n]`. The receiver has no menu entry for it.
-3. The sender sends a ping (8 bytes). The receiver answers at once with a pong that carries the RSSI and SNR it measured for that ping. Uplink is the receiver hearing the sender (from the pong payload). Downlink is the sender hearing the receiver.
+3. The sender sends a ping (12 bytes). The receiver answers at once with a pong that carries the RSSI and SNR it measured for that ping. Uplink is the receiver hearing the sender (from the pong payload). Downlink is the sender hearing the receiver.
 4. Timeout and interval come from the radio profile, see Airtime. The interval is start to start and is at least 11 times the longest airtime (10 % duty cycle).
 5. Stop with the menu item again, with the "Aus" entry, or with `pingstop`. A heater command also ends a running test, and a test does not start while a command runs.
 

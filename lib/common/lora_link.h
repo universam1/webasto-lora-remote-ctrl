@@ -30,7 +30,9 @@ class LoRaLink {
   // Starts an asynchronous transmission and returns immediately (airtime 0.7..1.0 s runs in the radio).
   // Returns false if the radio is still transmitting (check txBusy()), not configured, or on a write error.
   // Without interrupt mode (polling fallback) the transmission is synchronous.
+  // send() sets h.epoch (this boot's counter from NVS) and seals the packet (encrypt, then MAC).
   bool send(const proto::Packet& pkt);
+  uint16_t epoch() const { return epoch_; }
   // True from send() until service() has seen TxDone and put the radio back into receive mode.
   bool txBusy() const { return txInFlight; }
   // Call from the main loop / LoRa task. Re-arms LoRa.receive() after TxDone (or after a TX timeout).
@@ -39,6 +41,8 @@ class LoRaLink {
   void sleep();  // SX1276 sleep mode (about 0.2 uA), before deep sleep of the host
   bool recv(proto::Packet& pkt, int& rssi, float& snr);
 
+  // recv() returns only packets with the right magic and a valid MAC, decrypted. The replay check
+  // (lib/webasto_core/replay_guard.h) is the caller's: it knows which packets have side effects.
   // Receiver in Sleep: scan with CAD (channel activity detection) once per cadService() instead of
   // listening continuously, radio in sleep mode in between (docs/power.md). Only the task that owns the
   // SPI bus may call these. setCad(false) returns to continuous RX. While a scan hit holds the radio in
@@ -62,6 +66,8 @@ class LoRaLink {
 
  private:
   bool configured = false;
+  uint16_t epoch_ = 0;
+  uint16_t lastTxSeq_ = 0;
   bool interruptMode = false;  // Track if interrupt mode is enabled
   bool pollingMode = false;    // Track if polling mode is enabled
   // After every reset: LORA_TX_POWER_DBM clamped to 2..20.

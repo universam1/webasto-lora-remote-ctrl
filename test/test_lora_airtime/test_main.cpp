@@ -7,7 +7,7 @@ void tearDown() {}
 
 // Reference values: Semtech LoRa calculator, explicit header, CRC on, preamble 8.
 static void test_airtime_sf11_bw125_cr47() {
-  // 12-byte command and 27-byte status at SF11/BW125/CR4-7 (the LORA_RANGE_LONG profile)
+  // 12 and 27 bytes at SF11/BW125/CR4-7 (the LORA_RANGE_LONG profile)
   TEST_ASSERT_UINT32_WITHIN(2000, 676000, lora::airtimeUs(12, 11, 125000, 7));
   TEST_ASSERT_UINT32_WITHIN(2000, 1020000, lora::airtimeUs(27, 11, 125000, 7));
 }

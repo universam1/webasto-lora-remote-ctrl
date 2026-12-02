@@ -10,6 +10,9 @@ namespace secrets {
 namespace {
 
 constexpr const char* kNamespace = "sec";
+// The epoch only ever rises: own namespace, so neither eraseAll() nor a new key resets it. A sender that is
+// erased and set up again with the same passphrase therefore continues above the receiver's mark.
+constexpr const char* kEpochNamespace = "lora";
 
 template <typename T>
 bool load(const char* key, T& rec) {
@@ -83,7 +86,48 @@ bool store(const char* key, const T& rec) {
 }  // namespace
 
 bool storeLoraKey(const uint8_t key[wsec::kLoraKeyLen]) {
-  return store("lora", wsec::makeKeyRecord(key, wsec::kLoraKeyLen));
+  uint8_t old[wsec::kLoraKeyLen];
+  const bool same = loadKey("lora", wsec::kLoraKeyLen, old) && memcmp(old, key, sizeof old) == 0;
+  memset(old, 0, sizeof old);
+  if (!store("lora", wsec::makeKeyRecord(key, wsec::kLoraKeyLen))) return false;
+  if (same) return true;  // same passphrase again: keep the mark, else recorded packets would pass
+  Preferences p;
+  if (!p.begin(kNamespace, false)) return false;
+  if (p.isKey("rxhw")) p.remove("rxhw");
+  p.end();
+  return true;
+}
+
+uint16_t nextLoraEpoch() {
+  Preferences p;
+  if (!p.begin(kEpochNamespace, false)) {
+    Serial.println("[secrets] LoRa epoch: NVS not available, using 1");
+    return 1;
+  }
+  uint16_t e = p.getUShort("epoch", 0);
+  if (e == 0xFFFF) {
+    Serial.println("[secrets] LoRa epoch exhausted (65535 boots)");
+  } else {
+    e++;
+    p.putUShort("epoch", e);
+  }
+  p.end();
+  return e;
+}
+
+uint32_t loraHighWater() {
+  Preferences p;
+  if (!p.begin(kNamespace, true)) return 0;
+  const uint32_t v = p.getULong("rxhw", 0);
+  p.end();
+  return v;
+}
+
+void storeLoraHighWater(uint32_t counter) {
+  Preferences p;
+  if (!p.begin(kNamespace, false)) return;
+  p.putULong("rxhw", counter);
+  p.end();
 }
 
 bool storeBleKey(const uint8_t key[wsec::kBleKeyLen]) {

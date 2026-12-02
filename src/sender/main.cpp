@@ -14,6 +14,7 @@
 #include "status_codec.h"
 #include "lora_airtime.h"
 #include "range_test.h"
+#include "replay_guard.h"
 #include "sender_ble_map.h"
 #include "tx_auto.h"
 #include "tx_power.h"
@@ -78,6 +79,7 @@ static StatusLed statusLed;
 static MenuHandler menu;
 
 static uint16_t gSeq = 1;
+static wh::ReplayGuard gRxReplay;  // receiver packets: counter must rise (RAM, from 0 at every boot)
 static uint16_t gLastMinutes = DEFAULT_RUN_MINUTES;            // Start / run N
 static uint8_t gClimateTargetC = SENDER_DEFAULT_CLIMATE_C;     // last used climate target
 static uint16_t gClimateMinutes = SENDER_DEFAULT_CLIMATE_MIN;  // last used climate duration
@@ -222,7 +224,6 @@ static proto::Packet makeCommandPacket(const proto::CommandPayload &cmd, uint16_
   pkt.h.dst = LORA_NODE_RECEIVER;
   pkt.h.seq = seq;
   pkt.p.cmd = cmd;
-  pkt.crc = proto::calcCrc(pkt);
   return pkt;
 }
 
@@ -285,9 +286,9 @@ static void serviceJob(uint32_t now)
       // Retry interval: own airtime + the receiver's reply airtime + margin, so the reply is not
       // lost while we transmit again (lora_airtime.h). Jitter 0..+25 % only lengthens it.
       static const uint32_t kRetryMs = []() {
-        const uint32_t cmdAir = lora::airtimeUs(sizeof(proto::PacketHeader) + sizeof(proto::CommandPayload) + 2,
+        const uint32_t cmdAir = lora::airtimeUs(proto::wireSizeFor(sizeof(proto::CommandPayload)),
                                                 LORA_SF, (uint32_t)LORA_BW, LORA_CR, lora::kCommandPreambleSyms);
-        const uint32_t replyAir = lora::airtimeUs(sizeof(proto::PacketHeader) + sizeof(proto::StatusPayload) + 2,
+        const uint32_t replyAir = lora::airtimeUs(proto::wireSizeFor(sizeof(proto::StatusPayload)),
                                                   LORA_SF, (uint32_t)LORA_BW, LORA_CR);
         const uint32_t derived = lora::commandRetryMs(cmdAir, replyAir);
         return derived > (uint32_t)SENDER_CMD_RETRY_INTERVAL_MS ? derived : (uint32_t)SENDER_CMD_RETRY_INTERVAL_MS;
@@ -409,8 +410,8 @@ static void rangeStart(uint32_t maxPings)
   }
   wh::RangeParams p = wh::rangeParamsFor(
       LORA_SF, (uint32_t)LORA_BW, LORA_CR,
-      sizeof(proto::PacketHeader) + 2,                               // ping: header + crc
-      sizeof(proto::PacketHeader) + sizeof(proto::PongPayload) + 2,  // pong
+      proto::wireSizeFor(0),                            // ping: header + mac
+      proto::wireSizeFor(sizeof(proto::PongPayload)),   // pong
       lora::kCommandPreambleSyms);
   p.maxPings = maxPings;
   gRange.start(millis(), p);
@@ -469,7 +470,6 @@ static void serviceRange(uint32_t now)
     pkt.h.src = LORA_NODE_SENDER;
     pkt.h.dst = LORA_NODE_RECEIVER;
     pkt.h.seq = gSeq;
-    pkt.crc = proto::calcCrc(pkt);
     if (loraLink.send(pkt))
     {
       statusLed.toggle();
@@ -974,6 +974,9 @@ void setup()
     crypto::AES128CTR::setKey(loraKey);
     memset(loraKey, 0, sizeof loraKey);
   }
+  // Random first seq: a status from before this boot cannot carry lastCmdSeq of the first job by chance
+  // (1 in 65535). The epoch keeps the counter rising, a wrap starts a new epoch (LoRaLink::send).
+  gSeq = (uint16_t)(1 + esp_random() % 0xFFFF);
   Serial.println("[SETUP] AES-128-CTR encryption initialized");
 
   // Initialize button/menu on GPIO0
@@ -1013,6 +1016,19 @@ static void pumpLoRaRx(uint32_t now)
   float snr = 0;
   if (!loraLink.recv(pkt, rssi, snr))
     return;
+  if (pkt.h.src != LORA_NODE_RECEIVER || pkt.h.dst != LORA_NODE_SENDER)
+    return;
+  // Replay check in RAM only: a recorded status shows old values at most, it switches nothing.
+  {
+    const uint32_t counter = proto::counterOf(pkt.h);
+    if (gRxReplay.check(counter) != wh::ReplayGuard::Verdict::Fresh)
+    {
+      Serial.printf("[LORA] drop: old receiver packet (counter %u.%u)\n", (unsigned)(counter >> 16),
+                    (unsigned)(counter & 0xFFFF));
+      return;
+    }
+    gRxReplay.accept(counter);
+  }
   statusLed.toggle();
   if (pkt.h.src == LORA_NODE_RECEIVER && pkt.h.dst == LORA_NODE_SENDER &&
       (pkt.h.type == proto::MsgType::Pong || pkt.h.type == proto::MsgType::Status))

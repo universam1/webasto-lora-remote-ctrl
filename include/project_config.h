@@ -79,7 +79,7 @@
 // Firmware version (SemVer), reported to Home Assistant as sw_version. Bump it with every change to
 // the firmware (CLAUDE.md, Rules).
 #ifndef FW_VERSION
-#define FW_VERSION "1.7.0"
+#define FW_VERSION "2.0.0"
 #endif
 
 // GitHub repository the devices take firmware releases from (lib/common/fw_update.cpp).
@@ -119,7 +119,7 @@
 #define LORA_TX_POWER_BOOST 1
 #endif
 // Maximum range experiment: SF12 / BW125 / CR4/5. About 2.5 dB more sensitivity than SF11 (-137 dBm),
-// but airtime is 1.65 s for a status and 1.16 s for a command, so a status every 15 s is about 11 %
+// but airtime is 1.81 s for a status and 1.32 s for a command, so a status every 15 s is about 12 %
 // duty cycle (the 10 % limit of the 433 MHz band is exceeded in bursts; the system transmits rarely).
 // CR4/5 instead of 4/7 saves 20 % airtime. The low data rate flag is set by the library (symbol 32.8 ms).
 #ifdef LORA_RANGE_MAX
@@ -178,7 +178,7 @@
 // TX power Auto (default after every reset on both devices, menu entry "Auto", serial "txpower auto",
 // BLE OP_TX_POWER value 0): the sender starts every command at the level that worked last time (5 dBm at
 // first) and raises it by 5 dB with each retry that got no ACK: 5, 10, 15, 20 dBm. The receiver answers at
-// the level the sender put into its command packet (protocol v6), at least 5 dBm; without a sender within
+// the level the sender put into its command packet (protocol v7), at least 5 dBm; without a sender within
 // LORA_SENDER_ACTIVE_MS it uses LORA_TX_POWER_DBM. Any manual level switches Auto off.
 // LORA_TX_POWER_AUTO_MAX is the highest level Auto may use (5..20, default 20). Above 10 dBm is over the
 // 10 mW ERP limit of the 433 MHz band (see above); the owner accepts that knowingly for Auto, set

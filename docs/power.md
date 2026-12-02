@@ -73,7 +73,7 @@ Status: flashed on the bench (2026-12-02), a sender query in Sleep gets one answ
 - In Sleep, `loraTask` runs `LoRaLink::cadService()` once per pass. The pass period is the sleep floor (`RX_SLEEP_FLOOR_MS`, 500 ms). A scan puts the SX1276 into standby, unmaps DIO0, clears the IRQ flags, starts CAD and polls the flags until CadDone. No hit: radio sleep mode. Hit (CadDetected): `LoRa.receive()` and a hold until the packet arrives or the longest command, with the long preamble, plus 500 ms has passed. During the hold `send()` and `setTxPowerDbm()` return false. A hold without a packet counts as a false hit.
 - DIO0 stays unmapped during the scan. Mapped to CadDone it would trigger the LoRa library's ISR, which clears all IRQ flags and drops CadDetected.
 - The sender's Command and Ping carry a longer preamble, `lora::wakePreambleSyms` (`lib/webasto_core/lora_airtime.h`): the scan period in symbols, plus 3 for the scan, 6 for the lock and 4 of margin. At SF12 and BW125 that is 16 + 13 = 29 symbols, 0.95 s. The receiver's Status and Pong keep 8 symbols, because the sender listens continuously while it is awake.
-- Cost on air: a command takes 1.84 s instead of 1.16 s, the retry interval is 4.04 s instead of 3.35 s, see [radio.md](radio.md).
+- Cost on air: a command takes 2.01 s instead of 1.32 s, the retry interval is 4.37 s instead of 3.68 s, see [radio.md](radio.md).
 - Sender and receiver need the same `RX_LORA_CAD` and must be flashed together. A sender with the 8-symbol preamble is mostly missed in Sleep.
 - The receiver's preamble register holds the same long value (`LoRaLink::begin()`). The register serves TX and RX, and a receiver whose register is shorter than the sender's preamble does not lock: with the register at 8, the receiver took 12 symbols but not 16 or 29, and logged nothing. The receiver sets 8 only while it sends its own packets (`send()`) and restores the long value in `restoreRx()`.
 - The log prints `[lora] CAD scans=.. hits=.. false=.. timeouts=..` at most once per minute while scans run.
@@ -193,10 +193,10 @@ Accuracy: one ADC code is 79 mV at the tip, which is 53 mA through the shunt. No
 | Passive window | 87 mA for 6 to 7 s | | CAN driver on, CPU awake; about 0.3 C per window, negligible at 2 per day |
 | Boot | about 2 s to Active | | bootloader 80 to 90 mA for 1.5 s, WiFi/PEAP peaks up to 390 mA (1 ms mean) |
 | BLE kept on in Sleep (test build) | 135 to 142 mA | | CP2102 suspended, see "BLE in Sleep" |
-| LoRa status reply, TX auto (low power, RSSI -35) | +7 mA for 1.65 s | | SF12, 27 bytes; about 12 mC |
+| LoRa status reply, TX auto (low power, RSSI -35) | +7 mA for 1.81 s | | SF12, 31 bytes; about 13 mC. Currents in these rows were measured with the 27 byte status (1.65 s); the times and charges are computed for 31 bytes |
 | LoRa status reply, TX 2 dBm (`txpower min`) | below +5 mA | | not resolvable against the Active noise |
-| LoRa status reply, TX 10 dBm | +14 mA for 1.65 s | | about 23 mC (0.0064 mAh); 3 s from sender query to reply = 1.16 s + 1.65 s airtime + 80 ms turnaround |
-| LoRa status reply, TX 20 dBm (`txpower power`) | +84 mA for 1.65 s | | 225 mA total in Active, about 140 mC per reply (`docs/img/power/tx20.png`) |
+| LoRa status reply, TX 10 dBm | +14 mA for 1.81 s | | about 25 mC (0.0070 mAh); sender query to reply measured 3 s with 27 byte packets (1.16 s + 1.65 s airtime + 80 ms turnaround), about 3.2 s computed for 17 and 31 bytes with the 8 symbol preamble |
+| LoRa status reply, TX 20 dBm (`txpower power`) | +84 mA for 1.81 s | | 225 mA total in Active, about 150 mC per reply (`docs/img/power/tx20.png`) |
 
 ### Sleep composition
 
@@ -259,7 +259,7 @@ Inputs:
 | Sleep, CAN transceiver in normal mode | 30 mA | estimate: 20 mA + 10 mA datasheet, Rs wire not soldered |
 | Active | 120 mA and 140 mA | derived car estimate and bench value, see "Active current" |
 | BLE kept on in Sleep | 135 to 142 mA | measured, test build only |
-| LoRa status reply at 10 dBm | +14 mA x 1.65 s = 23 mC = 0.0064 mAh | measured; at most 15 replies fit in the 30 min window at 120 s, about 0.1 mAh per use |
+| LoRa status reply at 10 dBm | +14 mA x 1.81 s = 25 mC = 0.0070 mAh | current measured, time computed for 31 bytes; at most 15 replies fit in the 30 min window at 120 s, about 0.1 mAh per use |
 | Heater run | adds (A - 20 mA) x run hours | Heating and RunOn hold Active; a 30 min run adds 50 to 60 mAh at 5 V |
 | Day | 24 h | |
 
@@ -277,7 +277,7 @@ Receiver, per day (18650 days = 2125 mAh / Q; boost days = 2125 mAh / (1.59 x Q)
 | BLE kept on in Sleep (test build, not a product state) | 24 x 135 to 142 = 3240 to 3408 mAh | 15.7 to 15.0 hours | 5151 to 5418 mAh per day, 9.9 to 9.4 hours | 1.51 to 1.59 Ah per day (63 to 66 mA), 6.6 to 6.3 days per 10 Ah |
 | Climate session in Sleep, unverified, firmware not flashed; assumes the heater holds Active 2 h of the 8 h, Active 120 mA to 140 mA | 2 x A + 22 x 20 = 680 to 720 mAh | 3.1 to 3.0 days | 1081 to 1145 mAh per day, 2.0 to 1.9 days | 0.317 to 0.336 Ah per day (13.2 to 14.0 mA), 31.5 to 29.7 days per 10 Ah |
 
-Notes on the rows: the 20 mA Sleep value has about +-15 mA absolute uncertainty, so every Sleep-dominated row carries that error (a floating supply measurement would resolve it). A LoRa status reply at 10 dBm costs 0.0064 mAh, which is negligible in these rows. A passive window costs about 0.1 mAh and happens twice per day at most. The heater and its fan draw far more than the receiver at night; not measured here. A cheap buck module draws 3 to 10 mA itself (general figure, not measured) and would raise the parked vehicle figure by that much; a converter with a low quiescent current matters most.
+Notes on the rows: the 20 mA Sleep value has about +-15 mA absolute uncertainty, so every Sleep-dominated row carries that error (a floating supply measurement would resolve it). A LoRa status reply at 10 dBm costs 0.0070 mAh, which is negligible in these rows. A passive window costs about 0.1 mAh and happens twice per day at most. The heater and its fan draw far more than the receiver at night; not measured here. A cheap buck module draws 3 to 10 mA itself (general figure, not measured) and would raise the parked vehicle figure by that much; a converter with a low quiescent current matters most.
 
 Sender: the Active phase was measured at about 155 mA for 34 s. The life depends mainly on the unmeasured deep-sleep current, so the table is parametric. Five uses per day, direct supply, 2125 mAh usable. Active charge per use is t x I with I = 145 to 160 mA; Q per day = 5 x (t x I) + I_ds x (24 h - 5 x t).
 
