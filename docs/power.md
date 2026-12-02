@@ -105,7 +105,7 @@ Reason codes ([ESP-IDF 4.4 Wi-Fi guide](https://docs.espressif.com/projects/esp-
 | 204 | HANDSHAKE_TIMEOUT | key handshake timeout |
 | 205 | CONNECTION_FAIL | ESP-specific, connection failed |
 
-Enterprise controllers exclude a client MAC after repeated 802.1X failures. A Cisco WLC does so after 3 to 4 failures, by default for 60 s (180 s from AireOS 8.5, often configured up to 300 s or longer) ([Cisco](https://www.cisco.com/c/en/us/support/docs/lan-switching/8021x/214466-802-1x-client-exclusion-on-an-aireos-wlc.html)). RADIUS servers may also lock the account after several failed logins. The firmware backs off instead of retrying every few seconds.
+Enterprise controllers exclude a client MAC after repeated 802.1X failures. A Cisco WLC does so after 3 to 4 failures, by default for 60 s (180 s from AireOS 8.5, often configured up to 300 s or longer) ([Cisco](https://www.cisco.com/c/en/us/support/docs/lan-switching/8021x/214466-802-1x-client-exclusion-on-an-aireos-wlc.html)). RADIUS servers may also lock the account after several failed logins. The firmware therefore backs off between attempts.
 
 Back-off per network after consecutive failed attempts, reset on success:
 
@@ -150,7 +150,7 @@ Datasheet figures ([TI SLOS346O](https://www.ti.com/lit/ds/symlink/sn65hvd230.pd
 | Normal | 10 mA typical, 17 mA max | below 1.2 V; the driver transmits |
 | Standby | 370 uA typical, 600 uA max, receiver still active | above 0.75 x VCC; driver off, listen only |
 
-The saving is about 9.6 mA at 3.3 V. Driving Rs HIGH into the 10 kOhm pull-down costs 3.3 V / 10 kOhm = 0.33 mA, so the net saving is about 9.3 mA. These are datasheet values, not measured here. Standby keeps listening, so the CAN RX wake on GPIO25 still works. The pin must be low whenever the node transmits.
+The saving is about 9.6 mA at 3.3 V. Driving Rs HIGH into the 10 kOhm pull-down costs 3.3 V / 10 kOhm = 0.33 mA, so the net saving is about 9.3 mA. These are datasheet values and were not measured here. Standby keeps listening, so the CAN RX wake on GPIO25 still works. The pin must be low whenever the node transmits.
 
 Firmware: `HeaterCan::begin()` first holds TX recessive and drives Rs HIGH (standby, listen-only). `HeaterCan::install(normal)` sets Rs LOW before the TWAI driver goes to normal mode to send and HIGH again afterwards. `[env:receiver]` sets `-D CAN_RS_PIN=33`. GPIO33 is no strapping pin and is RTC capable, and light sleep keeps output levels. The pin is labelled XTAL32 on the board (the 32 kHz crystal pin, unused because no crystal is fitted). Without firmware (boot, reset, crash) the pull-down keeps Rs low, the driver is on and TXD is held recessive.
 
@@ -193,7 +193,7 @@ Accuracy: one ADC code is 79 mV at the tip, which is 53 mA through the shunt. No
 
 ### Active current
 
-Every Active measurement ran with the CP2102 enumerated. The Active figure for the car is the bench value minus about 18 mA, roughly 120 to 130 mA. The figures do not agree cleanly. The test with BLE kept on in Sleep (CP2102 suspended, OLED off, CPU at 240 MHz) read 135 to 142 mA, which is above the derived car Active. Battery rows below therefore use both 120 mA and 140 mA for Active.
+Every Active measurement ran with the CP2102 enumerated. The Active figure for the car is the bench value minus about 18 mA, roughly 120 to 130 mA. The figures disagree. The test with BLE kept on in Sleep (CP2102 suspended, OLED off, CPU at 240 MHz) read 135 to 142 mA, which is above the derived car Active. Battery rows below therefore use both 120 mA and 140 mA for Active.
 
 OLED: the SSD1306 costs between 5 and about 39 mA, depending on the page. The Sleep test (temporary build cycling the display, CP2102 suspended, same capture) read off 19 to 20 mA, on with the last frame (large-font page) 55.6 mA (+36 mA) and on all white 58.5 mA (+39 mA). In Active, a capture with a 20 s OLED timeout (port open) read 139 mA before Sleep (display already off), 121 mA 15 to 30 s after a LoRa wake (display off again) and 147 mA in the first 5 s after the wake, which also contains the LoRa reply, the BLE start and the lit display. The panel share inside Active is 5 to 25 mA at the resolution of this setup.
 
