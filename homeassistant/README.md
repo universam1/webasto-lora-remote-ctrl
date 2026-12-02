@@ -48,7 +48,7 @@ The entity IDs are the ones Home Assistant creates from the discovery device "We
 | `sensor.webasto_thermotop_c_engine_speed`, `_vehicle_speed`, `_engine_coolant_temperature`, `_fuel_level`, `_odometer`, `_gear_derived` | vehicle values (receiver CAN only) |
 | `binary_sensor.webasto_thermotop_c_ignition`, `_engine_running`, `_clutch_pressed`, `_brake_pressed`, `_driver_door_open`, `_low_beam`, `_reverse_gear`, `_cabin_blower` | vehicle values (receiver CAN only) |
 
-Values that are missing show "–". The MQTT state does not carry the climate status (pause, sensor fault, low voltage, failed start) or the remaining time as entities, so the dashboard cannot show "Klima pausiert" or "Klima bis …" the way the PWA does. "Klima: Ziel erreicht" is derived from interior temperature ≥ target.
+Values that are missing show "–". The MQTT state JSON carries `climate` (pause, sensor fault, low voltage, failed start) and `remaining`, but discovery publishes no entities for them, so the dashboard cannot show "Klima pausiert" or "Klima bis …" the way the PWA does. "Klima: Ziel erreicht" is derived from interior temperature ≥ target.
 
 ## Import
 
