@@ -239,6 +239,10 @@ The PWA has its own language switch, see [ble-pwa.md](ble-pwa.md), section PWA.
 
 `node --test pwa/test/` runs the PWA tests. `pwa/test/vectors.json` is generated from the C++ codecs by `tools/gen_vectors.cpp`, so the PWA parser is tested against the firmware layout.
 
+## Release images
+
+`.github/workflows/release.yml` runs on a tag `vX.Y.Z` (or by hand, then it only uploads the images as an artifact). The tag must equal `FW_VERSION`. The job builds sender and receiver with random one-off values for `BLE_PASSPHRASE` and `LORA_PSK_HEX` that are masked in the log and never stored, and attaches `sender.bin`, `receiver.bin` and `SHA256SUMS` to a GitHub release. These are app images. A board that was never flashed also needs the bootloader and the partition table from a local build, and a device without provisioned secrets has no usable keys until it is set up ([ble-pwa.md](ble-pwa.md), section Provisioning). Until the compiled-in secrets are removed, a device that is only updated keeps the compiled values of the image unless NVS holds its own. Status: the workflow is written and checked with `actionlint`, it has not run on GitHub yet.
+
 ## Build options
 
 Options are `-D` flags in `build_flags` of the environment, or `#define`s before `include/project_config.h` is read. `include/project_config.h` holds the defaults. `include/credentials.h` is mandatory for every role and holds `LORA_PSK_HEX`, `BLE_PASSPHRASE` (at least 12 characters, needed with `ENABLE_BLE`) and the WiFi and MQTT credentials. The build stops without it.
