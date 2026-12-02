@@ -10,6 +10,7 @@
 #include "ble_name.h"
 #include "ble_server.h"
 #include "can_monitor.h"
+#include "prov_control.h"
 #include "history_store.h"
 #include "ble_key.h"
 #include "secrets.h"
@@ -103,6 +104,7 @@ void bleTaskFn(void*) {
       Serial.println(g_ble.start() ? "[ble] started" : "[ble] start failed");
     }
     g_ble.service(now);
+    prov::service(g_ble, now);
     rt::CmdEvent ev;
     while (c.bleEvents.pop(ev)) g_ble.notifyResult(ev);
     c.bleConnected.store(g_ble.connected());
@@ -136,6 +138,7 @@ void startBleTask() {
   }
   rt::logHeap("BLE init + advertising");
   g_ble.setStatusProvider(provideStatus);
+  g_ble.setProvHandler(prov::handle);
   g_ble.setHistorySource(historySource());
   ctx().bleOk.store(true);
   rt::TaskSpec spec = {"bleTask", bleTaskFn, rt::kStackBle, 2, 0, nullptr};

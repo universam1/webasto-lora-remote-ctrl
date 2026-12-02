@@ -122,6 +122,26 @@ The client checks the server MAC before it sends its proof, so a fake receiver g
 - Notifications go to each authenticated connection separately (own SK and counter). Command frames from an unauthenticated, forged or replayed sender get no answer.
 - The usable History chunk payload is the MTU minus 3 minus 20 bytes.
 
+## Provisioning
+
+Status: in the tree, builds, not flashed, not tested on a device. The NVS records and the compiled-in fallback are described in [ideas.md](ideas.md), section Secrets in NVS.
+
+A device takes new secrets (LoRa key, BLE key K, WiFi slots, MQTT) only inside a provisioning window.
+
+- The menu item Einrichten (both devices, Active state) opens a window of 120 s and shows a 10 character code on the display, alphabet `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`. The window closes after the time, after COMMIT, or when the display is left. Closing drops the provisioning connections.
+- During the window a new handshake uses `Kp = PBKDF2-HMAC-SHA256(code, "webasto-prov-v1", 4000 iterations, 32 bytes)` instead of K. The handshake and the sealed frames are unchanged. The code carries 50 bits, so a recorded handshake cannot be guessed offline, and a phone nearby cannot take over the device without seeing the display. A connection that authenticated with K before the window stays a normal connection and cannot provision.
+- Ops on the Command characteristic, accepted only on a provisioning connection, otherwise answered FAILED with Unsupported:
+
+| Op | Name | Args |
+| --- | --- | --- |
+| 0x30 | ProvSet | `[type u8][payload]` |
+| 0x31 | ProvClear | none: forget all stored secrets, the device then uses the values compiled in |
+| 0x32 | ProvCommit | none: write the values, close the window, restart after 1.5 s |
+
+- ProvSet types: 1 LoRa key (16 bytes), 2 BLE key K (32 bytes, derived by the PWA from the passphrase, the device never sees it), 3 WiFi slot `[slot u8 0..2][ssid][user][password][anonymousId]`, 4 MQTT `[port u16 LE][broker][user][password]`. Strings are `[len u8][bytes]` (ssid 32, user 64, password 64, anonymousId 32, broker 64). A slot with an empty ssid is unused. Slot 0 is the WPA2-Enterprise (PEAP) network. Layout and checks: `lib/webasto_core/prov.h`, native tests in `test/test_prov/`.
+- Nothing is written before COMMIT. A rejected value leaves the pending state unchanged. A key of all zeros is refused. A COMMIT without a value answers FAILED. The sender stores WiFi and MQTT values but does not use them yet.
+- A wrong LoRa key stops the radio link. The way back is ProvClear (new window) or USB.
+
 ## Threading
 
 NimBLE callbacks never notify and never do crypto. They claim or free a connection slot (atomic handle) and copy every incoming write (Auth, Command) and subscribe event into one single-producer ring of 8 entries; a full ring drops the write and the client times out. `service()` in `bleTask` (core 0, priority 2, 100 ms tick, 4096 byte stack) is the only caller of NimBLE notify. It owns all session state: it picks up connects and disconnects, runs the handshake, opens commands, seals and notifies, and applies the 5 s auth timeout. `CONFIG_BT_NIMBLE_MAX_CONNECTIONS` is 2; `BleServer` has 3 session slots. Advertising restarts after a connect while a connection is free, and after every disconnect.

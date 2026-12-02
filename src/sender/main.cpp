@@ -18,6 +18,7 @@
 #include "tx_auto.h"
 #include "tx_power.h"
 #if defined(ENABLE_BLE) && ENABLE_BLE
+#include "prov_control.h"
 #include "sender_ble.h"
 #include "ui_text.h"
 #include <esp_sleep.h>
@@ -373,6 +374,7 @@ static const char *menuLabel(MenuItem item)
   case MenuItem::QueryStatus: return UI_TXT("Abfrage", "Query");
   case MenuItem::RangeTest: return "Ping-Pong";
   case MenuItem::TxPower: return UI_TXT("TX-Leistung", "TX power");
+  case MenuItem::Setup: return UI_TXT("Einrichten", "Setup");
   default: return "-";
   }
 }
@@ -587,6 +589,17 @@ static void renderOled(uint32_t now)
                   gResultOk ? UI_TXT("Gesendet", "Sent") : UI_TXT("Keine Antwort", "No reply"), gResultText.c_str(), now,
                   (uint32_t)(gResultUntilMs - now));
   }
+#if defined(ENABLE_BLE) && ENABLE_BLE
+  {
+    char provCode[wprov::kCodeLen + 1];
+    uint32_t provLeft = 0;
+    if (prov::displayText(provCode, provLeft))
+    {
+      home.drawSetupCode(provCode, provLeft);
+      return;
+    }
+  }
+#endif
   if (gOverlay.active(now))
   {
     home.drawOverlay(gOverlay);
@@ -776,6 +789,9 @@ static void handleMenuSelection(MenuItem item)
   case MenuItem::TxPower:
     requestTxDbm(wh::nextMenuSetting(gTxPending >= 0 ? gTxPending : (gTxAuto ? 0 : gTxDbm)), -1);
     break;
+#if defined(ENABLE_BLE) && ENABLE_BLE
+  case MenuItem::Setup: prov::request(); break;
+#endif
   case MenuItem::RangeTest:
     // Toggle: a second activation ends the test and keeps the result on the display for 20 s.
     if (gRange.active())
@@ -937,7 +953,11 @@ void setup()
   gJobDone = bleJobDone;
   sbl::start(3 * kSenderStatusIntervalMs);
 #endif
+#if defined(ENABLE_BLE) && ENABLE_BLE
+  menu.setVisibleMask(kMenuCommonMask | kMenuRangeMask | kMenuTxPowerMask | kMenuSetupMask);
+#else
   menu.setVisibleMask(kMenuCommonMask | kMenuRangeMask | kMenuTxPowerMask);
+#endif
   Serial.println("[SETUP] Menu button initialized on GPIO0");
 
   gBatt.begin();
@@ -1015,7 +1035,7 @@ static void serviceDeepSleep(uint32_t now)
               digitalRead(MENU_BUTTON_PIN) == LOW || gOverlay.active(now) ||
               (gResultUntilMs != 0 && (int32_t)(gResultUntilMs - now) > 0);
 #if defined(ENABLE_BLE) && ENABLE_BLE
-  busy = busy || sbl::shared().connected.load();
+  busy = busy || sbl::shared().connected.load() || prov::active();
 #endif
   if (busy)
   {

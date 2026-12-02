@@ -156,6 +156,7 @@ Items of the sender menu in order (labels with `UI_LANG_EN` in brackets):
 | Abfrage (Query) | Sends `QueryStatus`. The OLED stays silent unless the job fails. |
 | Ping-Pong | Starts the range test without a ping limit, or stops it when it runs. The result stays on the OLED for 20 s. Test details: [radio.md](radio.md). |
 | TX-Leistung (TX power) | Cycles Auto, 2, 5, 10, 20 dBm and back to Auto. Details: [radio.md](radio.md). |
+| Einrichten (Setup) | Opens the BLE provisioning window and shows the code on the display, see [ble-pwa.md](ble-pwa.md), section Provisioning. Only with BLE. |
 
 The serial console commands are listed in [radio.md](radio.md), section Sender console.
 
@@ -188,7 +189,7 @@ After `SENDER_DEEP_SLEEP_MS` without activity (default 180000, 3 min) the sender
 
 `uiTask` polls the button every 20 ms and redraws the OLED every 100 ms, every 50 ms while the menu or an overlay is shown. The LED is solid while the heater runs and toggles on every LoRa packet.
 
-Menu: the receiver has the same button menu as the sender with the items Aus, Heizen, Klima starten, Abfrage and TX-Leistung. Ping-Pong is hidden (the visible mask excludes `RangeTest`). Activation pushes a command with source Menu into `cmdQueue`, so it takes the same path as LoRa, BLE and MQTT. Klima starten sends `ClimateSet` without values, so the receiver's stored target and duration apply. The overlay reads Gesendet when the command was queued and Beschaeftigt when the queue was full. The result of a menu command is not reported back. TX-Leistung cycles as on the sender.
+Menu: the receiver has the same button menu as the sender with the items Aus, Heizen, Klima starten, Abfrage, TX-Leistung and, with BLE, Einrichten. Ping-Pong is hidden (the visible mask excludes `RangeTest`). Activation pushes a command with source Menu into `cmdQueue`, so it takes the same path as LoRa, BLE and MQTT. Klima starten sends `ClimateSet` without values, so the receiver's stored target and duration apply. The overlay reads Gesendet when the command was queued and Beschaeftigt when the queue was full. The result of a menu command is not reported back. TX-Leistung cycles as on the sender.
 
 Idle display: the home screen and extra pages described above, filled from the receiver's own snapshot. The Link page shows OK in place of an RSSI value, with the WiFi state and the BLE name below. The Akku page shows the board battery on `VBAT_ADC_PIN`. The status line shows Zuheizer instead of Heizt when the heater run was started by the vehicle itself (`aux_heater`).
 
@@ -229,7 +230,7 @@ The PWA has its own language switch, see [ble-pwa.md](ble-pwa.md), section PWA.
 | `test_can_codec`, `test_can_fsm`, `test_can_monitor` | CAN frame decoding, the heat and off command FSM for 0x5D3, bus state, staleness and signals |
 | `test_climate`, `test_command_router` | Climate controller states, back-off and bus wake; parking and priority rules of the router |
 | `test_protocol`, `test_psk_hex`, `test_lora_ack`, `test_lora_airtime`, `test_send_policy`, `test_tx_power`, `test_tx_auto`, `test_range_test` | Packet layout and CRC, key parsing, ACK tracking and the menu mask helpers, airtime and retry interval, status send policy, TX power steps and Auto, range test statistics |
-| `test_ble_cmd`, `test_ble_name`, `test_ble_session`, `test_sender_ble_map`, `test_secrets_codec` | BLE command and result codecs, names, authentication and sealed frames, sender command and status mapping, NVS secret records |
+| `test_ble_cmd`, `test_ble_name`, `test_ble_session`, `test_sender_ble_map`, `test_secrets_codec`, `test_prov` | BLE command and result codecs, names, authentication and sealed frames, sender command and status mapping, NVS secret records |
 | `test_mqtt_codec`, `test_wifi_select` | MQTT state JSON and command parsing, WiFi network choice, back-off and AP cache |
 | `test_oled_home`, `test_oled_pages` | Home screen texts and page navigation, heater page selection and formatting |
 | `test_power_policy` | Power states and wake rules |

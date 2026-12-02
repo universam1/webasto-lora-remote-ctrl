@@ -9,6 +9,7 @@
 
 #include "ble_server.h"
 #include "ble_key.h"
+#include "prov_control.h"
 #include "secrets.h"
 #include "project_config.h"
 #include "sender_ble_map.h"
@@ -41,6 +42,7 @@ void bleTaskFn(void*) {
   for (;;) {
     const uint32_t now = millis();
     g_ble.service(now);
+    prov::service(g_ble, now);
     rt::CmdEvent ev;
     while (c.events.pop(ev)) g_ble.notifyResult(ev);
     c.connected.store(g_ble.connected());
@@ -80,6 +82,7 @@ bool start(uint32_t staleAfterMs) {
     return false;
   }
   g_ble.setStatusProvider(provideStatus);
+  g_ble.setProvHandler(prov::handle);
   rt::TaskSpec spec = {"bleTask", bleTaskFn, rt::kStackBleSender, 2, 0, nullptr};
   if (!rt::startTask(spec)) return false;
   c.ok.store(true);

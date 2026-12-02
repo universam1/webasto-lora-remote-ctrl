@@ -117,6 +117,8 @@ void BleServer::stop() {
   histReq_ = 0;
   histHandle_ = -1;
   ringHead_.store(ringTail_.load());
+  provOpen_ = false;
+  memset(provKey_, 0, sizeof provKey_);
 }
 
 bool BleServer::startStack() {
@@ -253,6 +255,7 @@ void BleServer::syncSlots(uint32_t now) {
       s.state = AuthNone;
       s.statusSub = false;
       s.sendStatusNow = false;
+      s.prov = false;
       s.sess.reset();
       if (h < 0 && histHandle_ >= 0 && !slotFor((uint16_t)histHandle_)) dl_.abort();
     }
@@ -279,12 +282,13 @@ void BleServer::handleAuth(ConnSlot& s, const uint8_t* d, size_t n) {
     uint8_t sn[kNonceLen];
     randomNonce(sn);
     uint8_t msg[kChallengeLen];
-    s.sess.serverChallenge(mbedCrypto(), key_, d + 1, sn, msg);
+    s.prov = provOpen_;  // decided here: the client checks our MAC before it sends its proof
+    s.sess.serverChallenge(mbedCrypto(), s.prov ? provKey_ : key_, d + 1, sn, msg);
     s.state = AuthChallenged;
     notifyTo(chrAuth_, (uint16_t)s.seen, msg, sizeof(msg));
     return;
   }
-  if (s.state == AuthChallenged && s.sess.serverVerify(mbedCrypto(), key_, d, n)) {
+  if (s.state == AuthChallenged && s.sess.serverVerify(mbedCrypto(), s.prov ? provKey_ : key_, d, n)) {
     s.state = AuthReady;
     touch();
     // OK carries the sealed info: [OK][ctr][info][tag].
@@ -309,6 +313,18 @@ void BleServer::handleCommand(ConnSlot& s, const uint8_t* d, size_t n) {
   rt::CmdEvent ev{};
   ev.src = rt::Source::Ble;
   ev.stage = ble::STAGE_FAILED;
+  if (len >= 2 && pt[1] != 0 && pt[0] >= ble::OP_PROV_SET && pt[0] <= ble::OP_PROV_COMMIT) {
+    ev.tag = pt[1];
+    if (!s.prov || !provOpen_ || !provHandler_) {
+      ev.result = (uint8_t)wh::CmdResult::Unsupported;  // not in a provisioning session
+    } else {
+      const uint8_t r = provHandler_(pt[0], pt + 2, (size_t)len - 2);
+      ev.result = r;
+      ev.stage = r == (uint8_t)wh::CmdResult::Ok ? ble::STAGE_DONE : ble::STAGE_FAILED;
+    }
+    notifyResult(ev);
+    return;
+  }
   if (len >= 2 && pt[0] == ble::OP_HISTORY_GET && pt[1] != 0) {
     ev.tag = pt[1];
     uint8_t id;
@@ -352,6 +368,21 @@ void BleServer::handleIn(const InEvent& ev, uint32_t now) {
   }
   if (ev.chr == kChrAuth) handleAuth(*s, ev.data, ev.len);
   else if (ev.chr == ChrCommand) handleCommand(*s, ev.data, ev.len);
+}
+
+void BleServer::openProvisioning(const uint8_t kp[kKeyLen]) {
+  memcpy(provKey_, kp, kKeyLen);
+  provOpen_ = true;
+}
+
+void BleServer::closeProvisioning() {
+  provOpen_ = false;
+  memset(provKey_, 0, sizeof provKey_);
+  for (auto& s : slots_) {
+    if (!s.prov) continue;
+    s.prov = false;
+    if (s.seen >= 0) drop(s);
+  }
 }
 
 void BleServer::notifyResult(const rt::CmdEvent& ev) {

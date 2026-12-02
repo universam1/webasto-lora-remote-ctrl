@@ -1,0 +1,27 @@
+#pragma once
+// Provisioning of the secrets over BLE, device side (lib/webasto_core/prov.h, docs/ble-pwa.md). Compiled only with
+// -D ENABLE_BLE=1. A menu item calls request(). The BLE owner task calls service() every tick: it opens the window,
+// derives the key from the code, and closes it again. The display shows the code while active() is true.
+#if defined(ENABLE_BLE) && ENABLE_BLE
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "ble_server.h"
+#include "prov.h"
+
+namespace prov {
+
+// Any task (menu): ask for a provisioning window. Dropped when the BLE stack is not running within 5 s.
+void request();
+// Any task: true while a window is open. Copies the code and the time left, for the display.
+bool active();
+bool displayText(char code[wprov::kCodeLen + 1], uint32_t& remainingMs);
+// BLE owner task, every tick.
+void service(BleServer& ble, uint32_t now);
+// BleServer::ProvHandler: runs in the BLE owner task. Returns a wh::CmdResult value, 1 = Ok.
+uint8_t handle(uint8_t op, const uint8_t* args, size_t n);
+
+}  // namespace prov
+
+#endif  // ENABLE_BLE
