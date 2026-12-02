@@ -1,15 +1,15 @@
 # Home Assistant dashboard "Standheizung"
 
-`dashboard-standheizung.yaml` is a Lovelace dashboard for the receiver's MQTT discovery entities. It follows the PWA (`pwa/`): one plain-language state sentence with interior and target temperature, big Heizen/Aus buttons, the error help text, the other values in the groups "Heizung" and "Fahrzeug", the climate session, and history graphs. All text is German and uses the PWA's terms.
+`dashboard-standheizung.yaml` is a Lovelace dashboard for the receiver's MQTT discovery entities. It follows the PWA (`pwa/`) with German text in the PWA's terms: one state sentence, big Heizen and Aus buttons, error help text, grouped values, the climate session and history graphs.
 
 Only core cards are used (`markdown`, `shortcut`, `tile`, `heading`, `history-graph`, `gauge`), in `sections` views. No custom cards and no card-mod are needed. The `shortcut` card needs Home Assistant 2026.5 or later.
 
 ## Views
 
-- **Übersicht**: state sentence ("Heizt", "Aus", "Nachlauf", "Lüftet", "Zuheizer läuft", "Klima: Ziel erreicht", "Klima wartet", "Keine Verbindung" or the error title), interior temperature, target while a climate session runs, and the time since the last value. It also has the Heizen and Aus buttons, an error box with the help text (shown only on an error), and tiles for Außen, Bordnetz, Heizleistung, Verbrauch, Verbrauchsrate (only while heating) and Status abfragen. The "Weitere Werte" section has the groups Heizung and Fahrzeug. The Fahrzeug group is hidden while no vehicle value arrives.
-- **Klima**: session state, Klima starten / Klima aus, the target temperature (shown only while a session runs) and the duration.
-- **Verlauf**: temperatures (interior, outside, heater coolant), heating power, heater and session state, board voltage and fuel used per run over 2, 12 and 24 hours.
-- **Fahrzeug**: rpm and speed gauges and tiles for ignition, engine, engine coolant, fuel level, odometer and Zuheizer. Each card is hidden while its entity is `unavailable`.
+- Übersicht: state sentence ("Heizt", "Aus", "Nachlauf", "Lüftet", "Zuheizer läuft", "Klima: Ziel erreicht", "Klima wartet", "Keine Verbindung" or the error title) with interior and target temperature, Heizen and Aus buttons, error box (only on an error), value tiles, and the groups Heizung and Fahrzeug under "Weitere Werte" (Fahrzeug hidden while no vehicle value arrives).
+- Klima: session state, Klima starten and Klima aus, target (only while a session runs) and duration.
+- Verlauf: history graphs over 2, 12 and 24 hours for temperatures, heating power, heater and session state, board voltage and fuel used per run.
+- Fahrzeug: rpm and speed gauges and tiles for ignition, engine, engine coolant, fuel level, odometer and Zuheizer. A card is hidden while its entity is `unavailable`.
 
 ## Controls and confirmations
 
