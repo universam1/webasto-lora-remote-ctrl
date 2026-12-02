@@ -293,7 +293,7 @@ static_assert(sizeof(BLE_PASSPHRASE) - 1 >= 12, "include/credentials.h: BLE_PASS
 #ifdef ENABLE_MQTT_CONTROL
 
 // WiFi & MQTT credentials - Include from separate file (not in git)
-// Copy include/credentials.h.template to include/credentials.h and fill in your credentials
+// Copy "include/credentials.h copy.template" to include/credentials.h and fill in your credentials
 #include "credentials.h"
 
 // Two additional WPA2-PSK networks (for example a camper router and a phone hotspot).
