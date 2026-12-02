@@ -2,11 +2,26 @@
 
 Planned work, untested hypotheses and known gaps. The reference docs hold verified facts only and link here.
 
-## Power and battery
+## Power and battery ([power.md](power.md))
 
-- Flash climate in Sleep and try it in the car. Until then the battery life table in [power.md](power.md) rests on the old firmware.
-- Solder the GPIO33 wire (`CAN_RS_PIN`) and measure Rs control. Today the receiver runs with Rs tied to GND through R1 = 10 kOhm.
-- Measure the Sleep variant: current with BLE and WiFi associated, a full climate session, and the sender in its deep sleep cycle. Recompute the battery life table from those values.
+- Solder the wire from SN65HVD230 pin 8 (or its pad) to GPIO33 on the TTGO (left header, between GPIO32 and GPIO25, labelled XTAL32). A 1 kOhm series resistor is optional. Flash the receiver with `CAN_RS_PIN=33` (already set in `[env:receiver]`). Check with a scope or multimeter that pin 8 sits at about 3.3 V while idle and near 0 V during a wake frame or a heater command, and that the command still works. Then measure the supply current with the bus asleep, with `CAN_RS_PIN=33` and with `-1`. Expected difference: about 9.3 mA (datasheet 9.6 mA at 3.3 V minus 0.33 mA through the 10 kOhm pull-down). Also check about 10 kOhm from pin 8 to GND on the module, unpowered.
+- Flash the climate-in-Sleep firmware (ctrlTask keeps running in Sleep, `ClimateOutput::requestBusWake`) and try it in the car: a Heat request on a sleeping bus must work after the receiver's own wake (`HeaterCan::startPending` waits up to 3 s for it). Measure the real current over a night and replace the unverified climate-in-Sleep row in the battery table.
+- Measure the 12 V input current in the car (Sleep, Active, climate night), including the converter's own quiescent current, to replace the assumed 85 % converter efficiency and the 12.6 V battery voltage.
+- Measure Sleep with a floating supply (no USB to the PC, probe ground on the shunt, x1 probes, 0.5 V range: a few mA per code) to resolve the Sleep current and the CP2102 share better than +-15 mA.
+- Measure Active in the car with the CP2102 suspended and the OLED off and on, to replace the derived 120 to 130 mA. The only capture with the CP2102 suspended and the CPU at 240 MHz (BLE kept on in Sleep) read 135 to 142 mA.
+- Measure the CAN transceiver (Rs standby against normal) and the DS18B20 once they are connected to the receiver. Their share is in no current figure.
+- Confirm in the installed state that CAN RX (GPIO25) stays quiet while the bus sleeps. If it does not, build with `-D RX_SLEEP_CAN_WAKE=0`. On the bench with no transceiver the floating pin triggers a passive window after every Active phase.
+- Check on the device that the DIO0 high-level wake works for TxDone as well as RxDone, and check the heap after several BLE stop and start cycles (`BleServer::start()` reuses the derived key).
+- Measure the real sender deep-sleep current (ESP32 deep sleep, SX1276 sleep, OLED off, regulator, CP2102 suspended) with a microamp or milliamp meter in series with the cell and no USB. The 8-bit scope cannot resolve it. Measure the sender Active phase without USB.
+- Duty-cycled LoRa receive (channel activity detection) with a long preamble from the sender could cut the radio from about 11 mA to below 1 mA (estimate) at about 1 s more latency. Decide after measuring Sleep in the car.
+- A lower quiescent-current 5 V converter for the vehicle supply: cheap buck modules draw 3 to 10 mA themselves (general figure, not measured).
+- A shorter `activeIdleMs` than 10 min or a shorter `RX_OLED_IDLE_MS` than 30 min for frequent use. Decide after the Active current in the car is known.
+- Remove the bench settings `RX_ACTIVE_IDLE_MS` (60 s), `RX_PASSIVE_INTERVAL_MS` (120 s) and `RX_POWER_STATS` from `[env:receiver]` in `platformio.ini` before normal use, and `SENDER_DEEP_SLEEP_MS` (30 s) from `[env:sender]`. Defaults are 10 min, 12 h and 180 s.
+- Unexplained in the measurements: about 9 mA less for 1.8 s right before a LoRa packet arrived (`docs/img/power/wake_tx10_zoom.png`, t = 7.9 to 9.8 s), and once a 1.5 s dip to about 10 mA in a quiet Sleep. Possibly the SX1276 state around TX and RX.
+- Set a target in Ah per day for the receiver once the car Sleep and Active currents are measured.
+- While the heater runs, wake the bus after the start, shortly before the expected end and after the stop, instead of every `CAN_WAKE_INTERVAL_MS` (60 s).
+- Event-driven passive windows, for example once after ignition off, in addition to the 12 h timer.
+- Cleanup: remove the dead `-D DISABLE_SLEEP=1` from `platformio.ini` and the leftovers `RX_IDLE_SLEEP_MS`, `RX_IDLE_LISTEN_WINDOW_MS` and `RX_OFF_EXTENDED_WAKE_MS` from `include/project_config.h`. Keep `src/CMakeLists.txt` and `platformio.ini` consistent about `-Wno-error=switch`.
 
 ## CAN heater ([can/webasto.md](can/webasto.md))
 
