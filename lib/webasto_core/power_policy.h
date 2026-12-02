@@ -1,5 +1,5 @@
 #pragma once
-// Pure receiver power state machine (docs/power-concept.md, "Proposed states"). No Arduino
+// Pure receiver power state machine (docs/power.md, "Proposed states"). No Arduino
 // includes. The caller feeds events and levels every control cycle and applies the outputs.
 //
 //  Sleep:   BLE off, so automatic light sleep can run (no 32 kHz crystal). WiFi stays

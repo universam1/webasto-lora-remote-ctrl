@@ -17,7 +17,7 @@ sections below are datasheet estimates from 2026-11-30.
   heater is heating or running on, the bus has been silent for 2 s and the roof unit sent
   within the last 40 min, then at most every `CAN_WAKE_INTERVAL_MS` (60 s). In idle the
   receiver sends nothing on the bus. A wake without a mode change keeps the bus awake for only
-  about 5 s (measured, see `can-t5-webasto.md`, "Bus behaviour").
+  about 5 s (measured, see `can/webasto.md`, "Bus behaviour").
 - **LoRa status sending** (`lib/webasto_core/send_policy.h`): only inside the 30 min window
   after the last sender packet; every 30 s in climate mode, 15 s while heating, 120 s idle.
 

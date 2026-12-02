@@ -1,7 +1,7 @@
 #pragma once
 // Reassembly of VW BAP messages from CAN frames (passive listener, no Arduino includes).
 // Frame format after MIGINC/BAP_RE docs/protocol/frames.md, verified on one logged RDK message
-// only; nothing from a T5. See docs/can-t5-komfort-can.md ("The multi-frame IDs are BAP").
+// only; nothing from a T5. See docs/can/komfort.md ("The multi-frame IDs are BAP").
 //
 //  byte 0 bit 7 clear: single frame, header = d0..d1, data = d2..dlc-1
 //  byte 0 = 10CC NNNN, byte 1 = NNNNNNNN: start frame of channel C, 12-bit payload length;

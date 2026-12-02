@@ -67,7 +67,7 @@ NVS after the first derivation.
 - [x] sender + receiver: `BLE_PASSPHRASE`, config checks, template
 - [x] native tests (`test/test_ble_session`)
 - [x] PWA: passphrase entry, `blecrypto.js` (WebCrypto), handshake in `ble.js`, tests
-- [x] README / power-concept: pairing text updated
+- [x] README / power: pairing text updated
 - [x] build sender + receiver (espressif32 6.12.0): sender flash 53.8 %, receiver flash 67.9 %,
       RAM 18.5 %
 - [ ] device test: handshake time (PBKDF2 at boot on the ESP32), free heap, PWA on

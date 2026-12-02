@@ -1,5 +1,5 @@
 // powerTask (core 0, prio 2, 200 ms): drives wh::PowerPolicy and applies its outputs. Only with
-// Automatic light sleep (IDF build, docs/power-concept.md).
+// Automatic light sleep (IDF build, docs/power.md).
 //  - esp_pm_configure(240/40 MHz, light sleep on). The CPU sleeps whenever no task is ready and no
 //    driver holds a PM lock: TWAI (suspended in Sleep), BLE (stopped in Sleep, no 32 kHz crystal).
 //  - Sleep: all LoopTimers wait at least kSleepFloorMs, so the idle task gets long gaps.
@@ -28,7 +28,7 @@ constexpr uint32_t kStack = 3072;
 
 // OLED timeout inside Active: the display goes dark this long after the last button press, routed
 // command, LoRa request or the start of Active. A lit SSD1306 costs about 35 mA, a quarter of Active
-// (docs/power-concept.md, current measurement 2026-12-01). A button press lights it again.
+// (docs/power.md, current measurement 2026-12-01). A button press lights it again.
 #ifndef RX_OLED_IDLE_MS
 #define RX_OLED_IDLE_MS (30UL * 60UL * 1000UL)
 #endif

@@ -4,7 +4,7 @@
 
 > **CAN instead of W-BUS (in progress):** on the VW T5.2 the factory heater can be switched
 > over CAN (0x5D3) and its status read (0x3E5). Findings, frame layouts and test log:
-> [docs/can-t5-webasto.md](docs/can-t5-webasto.md). Sniffer firmware: `src/cansniffer/`,
+> [docs/can/webasto.md](docs/can/webasto.md). Sniffer firmware: `src/cansniffer/`,
 > capture tool for Claude Code: `mcp-can-capture/`.
 
 Two TTGO LoRa32 SX1276 OLED boards:
@@ -120,7 +120,7 @@ Board: **TTGO LoRa32 SX1276 OLED** (ESP32 + SX1276 LoRa + SSD1306 0.96" OLED; Pl
 `ttgo-lora32-v1`). Pinout and overview:
 [Maker Advisor review](https://makeradvisor.com/esp32-sx1276-lora-ssd1306-oled), local copy
 `docs/hw/ttgo-lora32-sx1276-oled-pinout.png` (more in `docs/hw/README.md`). The board has no
-32 kHz crystal (relevant for BLE in light sleep, see `docs/power-concept.md`).
+32 kHz crystal (relevant for BLE in light sleep, see `docs/power.md`).
 
 - LoRa: `SCK=5`, `MISO=19`, `MOSI=27`, `CS=18`, `RST=14`, `DIO0=26`
 - OLED I2C: `SDA=4`, `SCL=15`, `RST=16`
