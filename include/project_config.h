@@ -271,7 +271,7 @@ static_assert(sizeof(BLE_PASSPHRASE) - 1 >= 12, "include/credentials.h: BLE_PASS
 
 // Receiver: W-BUS polling interval when heater is running (ms)
 #ifndef RECEIVER_WBUS_POLL_INTERVAL_MS
-#define RECEIVER_WBUS_POLL_INTERVAL_MS 5000  // Poll W-BUS and send status every 2s
+#define RECEIVER_WBUS_POLL_INTERVAL_MS 5000  // W-BUS poll period (the build uses the kPollMs constant in heater_wbus.cpp)
 #endif
 
 // LoRa addressing (simple point-to-point)
