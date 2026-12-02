@@ -20,7 +20,6 @@ Planned work, untested hypotheses and known gaps. The reference docs hold verifi
 - Set a target in Ah per day for the receiver once the car Sleep and Active currents are measured.
 - While the heater runs, wake the bus after the start, shortly before the expected end and after the stop, instead of every `CAN_WAKE_INTERVAL_MS` (60 s).
 - Event-driven passive windows, for example once after ignition off, in addition to the 12 h timer.
-- Cleanup: remove the dead `-D DISABLE_SLEEP=1` from `platformio.ini` and the leftovers `RX_IDLE_SLEEP_MS`, `RX_IDLE_LISTEN_WINDOW_MS` and `RX_OFF_EXTENDED_WAKE_MS` from `include/project_config.h`. Keep `src/CMakeLists.txt` and `platformio.ini` consistent about `-Wno-error=switch`.
 
 ## CAN heater ([can/webasto.md](can/webasto.md))
 
@@ -73,27 +72,21 @@ Planned work, untested hypotheses and known gaps. The reference docs hold verifi
 - Nonce reuse across boots: the sender and receiver sequence counters start at 1 at every boot and are not stored. The sender wakes from deep sleep through a normal boot, so the AES-CTR nonce (seq, src, dst) repeats with the same key. Seed the counters randomly or persist them (RTC memory or NVS), or add a boot counter to the nonce (needs a protocol version bump).
 - Possible false ACK after a sender reboot: `LoraAckTracker::onPacket` returns `Done` when a command arrives with the same seq as the last finished command, and answers with a status without executing it. After a sender reboot the first command has seq 1 again, so it is not executed when the receiver's last finished seq is also 1. Trace it on hardware and fix, for example by starting the sender seq at a random value.
 - No authentication and no replay check: the CRC-16 is unkeyed and covers the ciphertext, and the header is plaintext. A recorded Command packet can be replayed. Options: a keyed MAC (truncated to 2 to 4 bytes, replacing or extending the CRC) and a receiver check that seq moves forward. Both need a protocol version bump.
-- Duty cycle: with SF12 the status takes 1.65 s, so a status every 15 s while the heater runs is about 11 %, above the 10 % limit of the 433 MHz band. Options: a longer running interval (about 17 s for 10 %), or SF11 for the running phase.
-- Auto above 10 dBm exceeds the legal 10 mW ERP. The default ceiling is 20 dBm. Decide whether `LORA_TX_POWER_AUTO_MAX=10` should become the default.
 - Range test power: pings and pongs go out at the level the radio holds. With Auto on, the level does not step and the receiver does not follow. Decide whether the test should force a fixed level or run its own Auto.
 - Measure the real range per profile (SF11 CR4/7 against SF12 CR4/5) and the real sensitivity. No measured figures are in the docs.
 - Confirm the regulation reference (Bundesnetzagentur Vfg. 91/2025, 10 mW ERP, 10 % duty cycle, band 433.05 to 434.79 MHz) against the published text. It was taken from the old README and could not be checked from the code.
 - Confirm the 868/915 MHz result (RSSI -157 dBm, antenna tuned for 433 MHz) on the current boards.
-- Confirm that mbedTLS uses the ESP32 hardware AES engine. `sdkconfig.defaults` does not set it explicitly.
 - Stale code comments: `lib/webasto_core/lora_airtime.h` and `test/test_lora_airtime` use 12 bytes for the command, which a command of 13 bytes in v6 contradicts. Change the airtime values and the test together. `include/project_config.h` carries km range guesses for SF7/SF11/SF12. The unused enums `MsgType::Ack` and `HeaterState` and the constant `SENDER_CMD_ACK_TIMEOUT_MS` can go.
 - `src/loratest/main.cpp` still lists 868E6, 866E6, 915E6 and 869.5 MHz and uses the old SF7 profile. Decide whether to keep it.
 
 ## Firmware behaviour ([firmware.md](firmware.md))
 
-- Two constants for the sender keep-alive: `SENDER_KEEPALIVE_MS` (600000, used, defined in `src/sender/main.cpp`) and `LORA_SENDER_KEEPALIVE_MS` (600000, in `include/project_config.h`, read by no code). Remove one. The comment in `src/sender/main.cpp` says the sender constants may move into `project_config.h`.
 - `backoffMs[2]` (10 min) in `ClimateParams` is never reached, because `maxFailures` 3 latches `Failed` on the third failed start. Drop the entry or raise `maxFailures`. `Failed` clears only with a new session. Decide whether a latched session should retry after a longer pause.
 - The menu item Klima starten on the sender uses the sender's own remembered target and duration (20 degC, 120 min after every reset). A `ClimateSet` from the PWA does not update them, and only the serial command `climate <C> <min>` does. Decide whether the sender should adopt the values of the last BLE `ClimateSet` or the receiver's stored session.
 - The receiver menu sends commands without reporting their result. The overlay reads Gesendet whenever the command was queued, also when the heater later refuses it.
 - With `UI_LANG_EN` these texts stay German or mixed: the failure reasons of a sender job (nicht uebernommen, nicht unterstuetzt, kein Bus), and the range test screen (Ping, ok, RTT). Route them through `UI_TXT`.
 - A Query from the menu, BLE or MQTT before any sender packet has arrived since boot transmits one status (`shouldSendStatus` with `forceNow` and `everRequested` false, covered by `test_force_without_any_request_sends_ack`). Decide whether the receiver should stay silent until a sender has spoken.
-- The header comment of `src/receiver/main.cpp` lists seven tasks and omits `powerTask` (core 0, priority 2, 3072 bytes, `src/receiver/power_task.cpp`).
 - Core, priority and stack of the sender `loopTask` are not set in the repository. Read them from the running firmware (`uxTaskPriorityGet`, `rt::logStackWatermarks`) and record them.
-- Run `tools/run_native_tests.sh` once (the writer environment had no `pio`) and note the suite count.
 
 ## W-BUS ([wbus.md](wbus.md))
 
@@ -103,15 +96,12 @@ Planned work, untested hypotheses and known gaps. The reference docs hold verifi
 - Ventilation (`0x22`) is implemented in `WBusSimple::startVentilation` and handled in `HeaterWBus`, but no command source produces `CmdKind::Vent` (`rt::CmdType` has no ventilation entry). Add the command path (LoRa, BLE, MQTT, menu) or remove the code.
 - Map more of the status to the snapshot: heating power (TLV ID `0x11`, scale unknown), flame, fuel, error codes, and the page `0x03`, `0x04`, `0x06` readers that exist but are not called. Needs captures from a real heater to fix the scales.
 - Operating state labels in `WBusSimple::opStateToStr` are unverified, and the receiver maps every code except `0x04` and `0x00` to Heating, so Cooling and ventilation read as heating. Map the codes from a heater capture.
-- `RECEIVER_WBUS_POLL_INTERVAL_MS` in `include/project_config.h` is unused (the poll period is the constant `kPollMs`, 5000 ms, in `lib/heater/heater_wbus.cpp`). Remove it or use it.
 
 ## MQTT and Home Assistant ([mqtt-ha.md](mqtt-ha.md))
 
 - Add discovery entities for the climate status (`state.climate`: off, idle, starting, heater_running, pause, sensor_fault, low_voltage, failed) and the remaining session time (`state.remaining`, min). The JSON already carries both, so the dashboard cannot show "Klima pausiert" or "Klima bis ..." only for lack of entities.
 - OTA over MQTT is not usable: `MQTT_ENABLE_OTA` is commented out in `platformio.ini`, and `MQTTClient::setOTAUpdater` is never called, so `ota/update` only returns an error status. Either register an `OTAUpdater` in the receiver (and block OTA while the heater runs) or delete `lib/common/ota_updater.*` and the OTA code in `mqtt_client.cpp`.
-- Remove the unused defines `MQTT_CMD_MAX_AGE_SEC`, `MQTT_STATUS_INTERVAL_MS` and `MQTT_WIFI_TIMEOUT_MS` from `include/project_config.h`. No code discards stale commands. Decide whether a stale-command check is wanted (retained command topics replayed after a reconnect would otherwise run old commands).
-- Discovery device model reads "TTGO LoRa32 + W-BUS" and sw_version "1.0.0" in `lib/common/mqtt_discovery.h`, and the climate origin URL is `https://github.com/yourusername/webastolora`. Update them to the CAN transport, the firmware version and the real repository.
-- Rename `include/credentials.h copy.template` (the space in the name) to `credentials.h.template` and update the references.
+- sw_version and origin sw in `lib/common/mqtt_discovery.h` read "1.0.0". Decide on a firmware version string.
 - The template documents only WPA2-Enterprise credentials (`MQTT_WIFI_*`). `MQTT_WIFI_IDENTITY` is defined there but not read by the code.
 - `MQTT_USERNAME` and `MQTT_PASSWORD` go over plain TCP. Add TLS (port 8883) if the broker is not on a trusted network.
 - The `state` topic is not retained, so Home Assistant shows unknown values for up to 60 s after its own restart. Consider publishing it retained.

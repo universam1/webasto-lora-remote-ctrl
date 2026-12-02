@@ -31,7 +31,7 @@ Pins and schematics are in [docs/hw/](docs/hw/README.md). The board has no 32 kH
 ## Quick start
 
 1. Open the folder in VS Code with PlatformIO installed.
-2. Copy `include/credentials.h copy.template` to `include/credentials.h` and fill it in. The file is mandatory for every firmware build and is gitignored. The build stops without it, without a `BLE_PASSPHRASE` of at least 12 characters, or without a valid `LORA_PSK_HEX`. In a git worktree, symlink the file from the main checkout.
+2. Copy `include/credentials.h.template` to `include/credentials.h` and fill it in. The file is mandatory for every firmware build and is gitignored. The build stops without it, without a `BLE_PASSPHRASE` of at least 12 characters, or without a valid `LORA_PSK_HEX`. In a git worktree, symlink the file from the main checkout.
 3. Generate the LoRa key with `openssl rand -hex 16` and set it in the same file. Sender and receiver must use the same key, so flash both after a change.
 
    ```cpp

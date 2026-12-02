@@ -5,7 +5,7 @@
 // stops when the file or the BLE passphrase is missing (in a git worktree: symlink the file from
 // the main checkout).
 #if !__has_include("credentials.h")
-#error "include/credentials.h is missing. Copy 'credentials.h copy.template' to include/credentials.h and fill it in (in a git worktree: ln -s <main checkout>/include/credentials.h include/credentials.h)."
+#error "include/credentials.h is missing. Copy 'credentials.h.template' to include/credentials.h and fill it in (in a git worktree: ln -s <main checkout>/include/credentials.h include/credentials.h)."
 #endif
 #include "credentials.h"
 
@@ -254,22 +254,6 @@ static_assert(sizeof(BLE_PASSPHRASE) - 1 >= 12, "include/credentials.h: BLE_PASS
 // With a sleeping receiver, the sender may need to retry a command until the receiver
 // wakes up and responds with a status update that includes lastCmdSeq.
 
-// Receiver: how long to keep LoRa in RX after waking (ms)
-#ifndef RX_IDLE_LISTEN_WINDOW_MS
-#define RX_IDLE_LISTEN_WINDOW_MS 3000
-#endif
-
-// Receiver: deep-sleep interval when heater is OFF/idle (ms)
-#ifndef RX_IDLE_SLEEP_MS
-#define RX_IDLE_SLEEP_MS 4000
-#endif
-
-// Receiver: extended wake period after heater turns OFF before returning to sleep (ms)
-// This allows final status updates and ensures clean shutdown communication
-#ifndef RX_OFF_EXTENDED_WAKE_MS
-#define RX_OFF_EXTENDED_WAKE_MS 60000  // 1 minute
-#endif
-
 // Sender: how long to retry a command waiting for correlated status ACK (ms)
 #ifndef SENDER_CMD_ACK_TIMEOUT_MS
 #define SENDER_CMD_ACK_TIMEOUT_MS 15000  // Increased from 10s to give more time
@@ -278,11 +262,6 @@ static_assert(sizeof(BLE_PASSPHRASE) - 1 >= 12, "include/credentials.h: BLE_PASS
 // Sender: resend interval while waiting for ACK (ms)
 #ifndef SENDER_CMD_RETRY_INTERVAL_MS
 #define SENDER_CMD_RETRY_INTERVAL_MS 1300  // lower bound; the sender derives a longer one from airtime (lora_airtime.h)
-#endif
-
-// Receiver: W-BUS polling interval when heater is running (ms)
-#ifndef RECEIVER_WBUS_POLL_INTERVAL_MS
-#define RECEIVER_WBUS_POLL_INTERVAL_MS 5000  // W-BUS poll period (the build uses the kPollMs constant in heater_wbus.cpp)
 #endif
 
 // LoRa addressing (simple point-to-point)
@@ -304,7 +283,7 @@ static_assert(sizeof(BLE_PASSPHRASE) - 1 >= 12, "include/credentials.h: BLE_PASS
 #ifdef ENABLE_MQTT_CONTROL
 
 // WiFi & MQTT credentials - Include from separate file (not in git)
-// Copy "include/credentials.h copy.template" to include/credentials.h and fill in your credentials
+// Copy include/credentials.h.template to include/credentials.h and fill in your credentials
 #include "credentials.h"
 
 // Two additional WPA2-PSK networks (for example a camper router and a phone hotspot).
@@ -324,9 +303,6 @@ static_assert(sizeof(BLE_PASSPHRASE) - 1 >= 12, "include/credentials.h: BLE_PASS
 #endif
 
 // WiFi connection parameters
-#ifndef MQTT_WIFI_TIMEOUT_MS
-#define MQTT_WIFI_TIMEOUT_MS 3000        // Max 3s to connect
-#endif
 #ifndef MQTT_WIFI_RETRY_INTERVAL_MS
 #define MQTT_WIFI_RETRY_INTERVAL_MS 5000 // Retry every 5s if failed
 #endif
@@ -339,16 +315,6 @@ static_assert(sizeof(BLE_PASSPHRASE) - 1 >= 12, "include/credentials.h: BLE_PASS
 #endif
 #ifndef MQTT_DISCOVERY_PREFIX
 #define MQTT_DISCOVERY_PREFIX "homeassistant"
-#endif
-
-// Command validation
-#ifndef MQTT_CMD_MAX_AGE_SEC
-#define MQTT_CMD_MAX_AGE_SEC 3600  // Reject commands older than 1 hour
-#endif
-
-// Status publishing interval
-#ifndef MQTT_STATUS_INTERVAL_MS
-#define MQTT_STATUS_INTERVAL_MS 30000  // Publish status every 30s
 #endif
 
 // ============================================================================
@@ -428,9 +394,6 @@ static_assert(sizeof(BLE_PASSPHRASE) - 1 >= 12, "include/credentials.h: BLE_PASS
 #endif
 #ifndef LORA_SENDER_ACTIVE_MS
 #define LORA_SENDER_ACTIVE_MS 1800000
-#endif
-#ifndef LORA_SENDER_KEEPALIVE_MS
-#define LORA_SENDER_KEEPALIVE_MS 600000
 #endif
 #ifndef LORA_STATUS_INTERVAL_RUNNING_MS
 #define LORA_STATUS_INTERVAL_RUNNING_MS 15000

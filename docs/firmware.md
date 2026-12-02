@@ -163,7 +163,7 @@ The serial console commands are listed in [radio.md](radio.md), section Sender c
 
 The sender runs one command job at a time. A second command while a job runs is rejected as busy (OLED text Beschaeftigt, BLE result Busy). A job repeats the packet with the same sequence number until the matching status arrives or `SENDER_JOB_TIMEOUT_MS` (20 s) passes. Retry timing, ACK matching and TX power escalation are in [protocol.md](protocol.md) and [radio.md](radio.md). The LED blinks every 200 ms during a job.
 
-Because the receiver stops transmitting 30 min after the last sender packet, the sender queries it. While the sender counts the user as active, no job or range test runs, and no status has arrived yet or the last status is older than `SENDER_KEEPALIVE_MS` (600000, 10 min), it starts a `QueryStatus` job. Without any status yet it retries once a minute. The sender counts the user as active for `SENDER_USER_ACTIVE_MS` (120 s) after boot, a button press, an open menu, a serial line or a BLE connect, authentication or command. The state also holds while a menu is open, a job, range test or result is shown, or a BLE client is connected. So the first query goes out at boot, and a sender that went idle stops asking and then sleeps. The `LORA_SENDER_KEEPALIVE_MS` entry in `include/project_config.h` is not used by any code.
+Because the receiver stops transmitting 30 min after the last sender packet, the sender queries it. While the sender counts the user as active, no job or range test runs, and no status has arrived yet or the last status is older than `SENDER_KEEPALIVE_MS` (600000, 10 min), it starts a `QueryStatus` job. Without any status yet it retries once a minute. The sender counts the user as active for `SENDER_USER_ACTIVE_MS` (120 s) after boot, a button press, an open menu, a serial line or a BLE connect, authentication or command. The state also holds while a menu is open, a job, range test or result is shown, or a BLE client is connected. So the first query goes out at boot, and a sender that went idle stops asking and then sleeps.
 
 ### OLED
 
@@ -242,7 +242,7 @@ The PWA has its own language switch, see [ble-pwa.md](ble-pwa.md), section PWA.
 
 Options are `-D` flags in `build_flags` of the environment, or `#define`s before `include/project_config.h` is read. `include/project_config.h` holds the defaults. `include/credentials.h` is mandatory for every role and holds `LORA_PSK_HEX`, `BLE_PASSPHRASE` (at least 12 characters, needed with `ENABLE_BLE`) and the WiFi and MQTT credentials. The build stops without it.
 
-`platformio.ini` ships no bench values. `DISABLE_SLEEP=1` in `[env]` is not read by any source file.
+`platformio.ini` ships no bench values.
 
 | Flag | Applies to | Default | Effect |
 |---|---|---|---|
