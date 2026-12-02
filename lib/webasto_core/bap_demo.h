@@ -4,7 +4,7 @@
 // Page 1 "menu":   menu items, check box, radio buttons and a sub menu, driven by the keys.
 // Page 2 "types":  one cell of each type, to see on the bench how the cluster draws them.
 // Keys: left/right change the page, up/down move the focus, OK activates, back returns to page 0.
-// EXPERIMENT, see docs/can-t5-komfort-can.md.
+// EXPERIMENT, see docs/can/komfort.md.
 #include <stdio.h>
 #include <string.h>
 

@@ -3,7 +3,7 @@
 // no Arduino includes. EXPERIMENT: every message is built from the BAP_RE documentation
 // (github.com/MIGINC/BAP_RE, docs/lsg/0x2b-secondary-display), which was tested on a Passat B7
 // cluster on a bench. Nothing here was ever run against a T5.2 cluster. Bench use only: see
-// docs/can-t5-komfort-can.md, "Experiment: display in the cluster through BAP".
+// docs/can/komfort.md, "Experiment: display in the cluster through BAP".
 //
 // The FSG owns the content (this class), the cluster draws it. CAN IDs (PQ): FSG -> cluster 0x66F,
 // cluster -> FSG 0x67C, steering wheel keys on plain CAN 0x5C1. All three are public members

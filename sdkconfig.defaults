@@ -1,11 +1,11 @@
-# ESP-IDF settings for [env:receiver_idf] (Arduino as an IDF component, docs/power-concept.md).
+# ESP-IDF settings for [env:receiver_idf] (Arduino as an IDF component, docs/power.md).
 # Other environments are pure Arduino builds and do not read this file.
 CONFIG_AUTOSTART_ARDUINO=y
 CONFIG_FREERTOS_HZ=1000
 CONFIG_ARDUINO_VARIANT="ttgo-lora32-v1"
 CONFIG_MBEDTLS_PSK_MODES=y
 CONFIG_MBEDTLS_KEY_EXCHANGE_PSK=y
-# CPU stays at 240 MHz (80 MHz was dropped, see docs/power-concept.md).
+# CPU stays at 240 MHz (80 MHz was dropped, see docs/power.md).
 CONFIG_ESP32_DEFAULT_CPU_FREQ_240=y
 # Automatic light sleep; active only once the firmware calls esp_pm_configure().
 CONFIG_PM_ENABLE=y
