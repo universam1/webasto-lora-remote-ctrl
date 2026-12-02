@@ -2,7 +2,7 @@
 
 Receiver and sender expose the same GATT profile (profile v2) through `BleServer` (`lib/ble_gatt`). The PWA in `pwa/` is the client. Both ends authenticate with a shared passphrase in the application; there is no BLE pairing and no bond slot per phone. Host logic is in `lib/webasto_core/ble_profile.h`, `ble_session.h`, `ble_name.h`, `sender_ble_map.h` and `lib/ble_gatt/ble_cmd.h`.
 
-Status: implemented. Handshake and connection work on the receiver (connect 2.8 s, handshake 0.35 s, measured with the `ble_auth` tool of `mcp-serial-debug` while BLE was kept on in Sleep, see [power](power.md)). The PWA against a device and two phones at once are not tested.
+Status: implemented. Handshake and connection work on the receiver (connect 2.8 s, handshake 0.35 s, measured with the `ble_auth` tool of `mcp-serial-debug` while BLE was kept on in Sleep, see [power](power.md)). The PWA has not been tested against a device, and two phones at once have not been tested either.
 
 ## Authentication design
 
@@ -22,7 +22,7 @@ Service `7e5a0001-4b1d-4c5e-9a3f-2f6d0c1b8a10`. The characteristic UUIDs differ 
 
 | UUID | Name | Properties | Content |
 | --- | --- | --- | --- |
-| `7e5a0002-...` | Info | read | one plain byte `02` (profile version). The real info arrives sealed inside OK. |
+| `7e5a0002-...` | Info | read | one plain byte `02` (profile version). The full Info frame arrives sealed inside OK. |
 | `7e5a0003-...` | Status | notify, sealed | 43 bytes, see below |
 | `7e5a0004-...` | Command | write with response, sealed | `[op u8][cmdId u8][args]` |
 | `7e5a0005-...` | Result | notify, sealed | `[cmdId][stage][result][detail]` |
@@ -110,7 +110,7 @@ Record age: tier 1 record j (0 = oldest) is `ageT1 + (n1 - 1 - j) * periodT1`; t
 | OK | S -> C | `04` followed by the sealed Info frame (AAD 2) |
 | FAIL | S -> C | `05`, then the server disconnects |
 
-The client checks the server MAC before it sends its proof, so it never answers a fake receiver. Session key `SK = HMAC(K, "WBK2" cn sn)[0..16]`, AES-128. cn and sn come from `esp_random()` and `crypto.getRandomValues()`. The server drops a connection that is not authenticated within 5 s and drops it at once after a failed proof. The PWA waits 4 s for each handshake message. After OK the server notifies the current Status once when the client is subscribed.
+The client checks the server MAC before it sends its proof, so a fake receiver gets no answer. Session key `SK = HMAC(K, "WBK2" cn sn)[0..16]`, AES-128. cn and sn come from `esp_random()` and `crypto.getRandomValues()`. The server drops a connection that is not authenticated within 5 s and drops it at once after a failed proof. The PWA waits 4 s for each handshake message. After OK the server notifies the current Status once when the client is subscribed.
 
 ## Sealed frames (Info, Status, Command, Result, History)
 
