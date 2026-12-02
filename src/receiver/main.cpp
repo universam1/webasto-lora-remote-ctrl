@@ -1,7 +1,7 @@
 // Webasto LoRa receiver, Phase D task architecture.
 //
-// setup() only initialises hardware and starts the tasks, then deletes the loopTask. Deep sleep is NOT
-// supported any more (DISABLE_SLEEP semantics: the receiver never sleeps), because the LoRa,
+// setup() only initialises hardware and starts the tasks, then deletes the loopTask. The receiver has no
+// deep sleep. It uses automatic light sleep (power_task.cpp, docs/power.md), because the LoRa,
 // CAN and BLE tasks have to run continuously.
 //
 // Task        Core Prio Stack  Owns
