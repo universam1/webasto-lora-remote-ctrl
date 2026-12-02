@@ -11,10 +11,6 @@
 // Forward declarations
 class WiFiManager;
 
-#ifdef MQTT_ENABLE_OTA
-class OTAUpdater;
-#endif
-
 // Parsed MQTT command (legacy view, kept for the callback API). The system receives rt::Command.
 struct MQTTCommand {
   enum Type {
@@ -60,10 +56,6 @@ public:
   // Target and duration as last set over MQTT (or the snapshot values if none yet).
   const mqttc::CommandMapper& commandMapper() const { return mapper_; }
 
-#ifdef MQTT_ENABLE_OTA
-  void setOTAUpdater(OTAUpdater* otaUpdater);
-#endif
-
   // One step of the connection state machine, then mqtt.loop(). May block up to the socket
   // timeout (2 s) during a connect attempt. No delay() and no waiting loops.
   void update();
@@ -97,10 +89,6 @@ public:
   // HomeAssistant discovery (all entities, table driven, see mqtt_discovery.h)
   bool publishDiscovery();
 
-#ifdef MQTT_ENABLE_OTA
-  bool publishOTAStatus(const char* status, const char* message = "");
-#endif
-
 private:
   WiFiManager& wifiMgr_;
   WiFiClient wifiClient_;
@@ -126,10 +114,6 @@ private:
   MQTTRtCommandCallback rtCallback_;
   mqttc::CommandMapper mapper_;
   mqttc::CommandMapper::Defaults defaults_;
-
-#ifdef MQTT_ENABLE_OTA
-  OTAUpdater* otaUpdater_;
-#endif
 
   void tryConnect();
   void subscribe();

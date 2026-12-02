@@ -1,6 +1,6 @@
 #pragma once
 
-// Local secrets (not in git): WiFi, MQTT, OTA and the BLE passphrase. Included for every role,
+// Local secrets (not in git): WiFi, MQTT, the LoRa key and the BLE passphrase. Included for every role,
 // so the sender (no MQTT) also gets BLE_PASSPHRASE. MANDATORY: there are no defaults, the build
 // stops when the file or the BLE passphrase is missing (in a git worktree: symlink the file from
 // the main checkout).
@@ -98,7 +98,7 @@ static_assert(sizeof(BLE_PASSPHRASE) - 1 >= 12, "include/credentials.h: BLE_PASS
 // Firmware version (SemVer), reported to Home Assistant as sw_version. Bump it with every change to
 // the firmware (CLAUDE.md, Rules).
 #ifndef FW_VERSION
-#define FW_VERSION "1.1.0"
+#define FW_VERSION "1.1.1"
 #endif
 
 // -------------------------
@@ -336,30 +336,6 @@ static_assert(sizeof(BLE_PASSPHRASE) - 1 >= 12, "include/credentials.h: BLE_PASS
 #define MQTT_DIAGNOSTIC_INTERVAL_MS 60000  // Publish diagnostics every 60s
 #endif
 #endif
-
-// ============================================================================
-// Phase 7: OTA Updates
-// ============================================================================
-
-// Enable/disable OTA updates (can be defined via build flags)
-// #define MQTT_ENABLE_OTA
-
-#ifdef MQTT_ENABLE_OTA
-// OTA check interval (check for updates every 6 hours)
-#ifndef OTA_CHECK_INTERVAL_MS
-#define OTA_CHECK_INTERVAL_MS 21600000  // 6 hours
-#endif
-
-// OTA topic for triggering updates
-#ifndef OTA_UPDATE_TOPIC
-#define OTA_UPDATE_TOPIC "webasto/receiver/ota/update"
-#endif
-
-// OTA status topic
-#ifndef OTA_STATUS_TOPIC
-#define OTA_STATUS_TOPIC "webasto/receiver/ota/status"
-#endif
-#endif // MQTT_ENABLE_OTA
 
 #endif // ENABLE_MQTT_CONTROL
 

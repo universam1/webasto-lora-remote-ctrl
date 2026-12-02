@@ -9,10 +9,6 @@
 
 #include "mqtt_discovery.h"
 
-#ifdef MQTT_ENABLE_OTA
-#include "ota_updater.h"
-#endif
-
 namespace {
 constexpr uint16_t kBufferSize = 1280;
 constexpr uint32_t kBackoffMinMs = 1000;
@@ -39,9 +35,6 @@ MQTTClient::MQTTClient(WiFiManager& wifiMgr)
     tagCounter_(0),
     cmdCallback_(nullptr),
     rtCallback_(nullptr)
-#ifdef MQTT_ENABLE_OTA
-    , otaUpdater_(nullptr)
-#endif
 {
   instance_ = this;
   mqtt_.setCallback(messageCallback);
@@ -73,13 +66,6 @@ void MQTTClient::setSystemView(const wh::SystemSnapshot& snap) {
   defaults_.durationMin = snap.climateDurationMin;
   defaults_.climateActive = snap.climateActive;
 }
-
-#ifdef MQTT_ENABLE_OTA
-void MQTTClient::setOTAUpdater(OTAUpdater* otaUpdater) {
-  otaUpdater_ = otaUpdater;
-  Serial.println("[MQTT] OTA updater registered");
-}
-#endif
 
 void MQTTClient::update() {
   if (!wifiMgr_.isConnected()) {
@@ -144,9 +130,6 @@ void MQTTClient::subscribe() {
   static const char* const kTopics[] = {
     MQTT_T_MODE_SET, MQTT_T_MINUTES_SET, MQTT_T_QUERY,
     MQTT_T_TARGET_SET, MQTT_T_DURATION_SET, MQTT_T_ENABLE_SET,
-#ifdef MQTT_ENABLE_OTA
-    OTA_UPDATE_TOPIC,
-#endif
   };
   for (const char* t : kTopics) {
     if (mqtt_.subscribe(t)) Serial.printf("[MQTT] Subscribed to: %s\n", t);
@@ -283,30 +266,6 @@ void MQTTClient::messageCallback(char* topic, byte* payload, unsigned int length
 }
 
 void MQTTClient::handleMessage(const char* topic, const byte* payload, unsigned int length) {
-#ifdef MQTT_ENABLE_OTA
-  if (strcmp(topic, OTA_UPDATE_TOPIC) == 0) {
-    Serial.println("[MQTT] OTA update command received");
-    if (otaUpdater_) {
-      JsonDocument doc;
-      DeserializationError error = deserializeJson(doc, payload, length);
-      if (!error) {
-        const char* url = doc["url"] | "";
-        if (strlen(url) > 0) {
-          otaUpdater_->requestUpdate(url);
-          publishOTAStatus("requested", "OTA update requested");
-        } else {
-          publishOTAStatus("error", "No URL provided");
-        }
-      } else {
-        publishOTAStatus("error", "Invalid JSON payload");
-      }
-    } else {
-      publishOTAStatus("error", "OTA updater not initialized");
-    }
-    return;
-  }
-#endif
-
   char payloadStr[64];
   const unsigned int n = length < sizeof(payloadStr) - 1 ? length : sizeof(payloadStr) - 1;
   memcpy(payloadStr, payload, n);
@@ -363,18 +322,5 @@ void MQTTClient::handleMessage(const char* topic, const byte* payload, unsigned 
     cmdCallback_(legacy);
   }
 }
-
-#ifdef MQTT_ENABLE_OTA
-bool MQTTClient::publishOTAStatus(const char* status, const char* message) {
-  if (!mqtt_.connected()) return false;
-  JsonDocument doc;
-  doc["status"] = status;
-  doc["timestamp"] = time(nullptr);
-  if (message && strlen(message) > 0) doc["message"] = message;
-  String payload;
-  serializeJson(doc, payload);
-  return mqtt_.publish(OTA_STATUS_TOPIC, payload.c_str(), true);
-}
-#endif
 
 #endif // ENABLE_MQTT_CONTROL
