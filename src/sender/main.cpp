@@ -58,6 +58,7 @@ static constexpr uint32_t kSenderKeepaliveMs = SENDER_KEEPALIVE_MS;
 static constexpr uint32_t kSenderStatusIntervalMs = SENDER_STATUS_INTERVAL_MS;
 static constexpr uint32_t kSenderUserActiveMs = SENDER_USER_ACTIVE_MS;
 static constexpr uint32_t kSenderDeepSleepMs = SENDER_DEEP_SLEEP_MS;
+static bool gForceSleep = false;  // serial "sleep" (bench): deep sleep now, not after kSenderDeepSleepMs
 static constexpr uint32_t kSenderInactiveHintMs = SENDER_INACTIVE_HINT_MS;
 
 // Job result reporting (values match the BLE result characteristic: ble::Stage and wh::CmdResult).
@@ -879,9 +880,13 @@ static void handleSerialLine(const String &line)
     else
       Serial.printf("Usage: txpower <2..20> | min | std | power | auto  (now: %s%d dBm)\n", gTxAuto ? "auto " : "", gTxDbm);
   }
+  else if (line.equalsIgnoreCase("sleep"))
+  {
+    gForceSleep = true;  // serviceDeepSleep() acts on it in the same pass
+  }
   else
   {
-    Serial.println("Unknown command. Use: start | stop | run <min> | climate <C> <min> | climateoff | query | ping [n] | pingstop | txpower <2..20>|min|std|power|auto");
+    Serial.println("Unknown command. Use: start | stop | run <min> | climate <C> <min> | climateoff | query | ping [n] | pingstop | txpower <2..20>|min|std|power|auto | sleep");
   }
 }
 
@@ -976,8 +981,28 @@ static void pumpLoRaRx(uint32_t now)
 // Deep sleep (battery): after kSenderDeepSleepMs without activity (button, menu, serial, BLE, a job or a
 // result on the display) the sender powers the OLED and the radio down and sleeps until the button
 // (GPIO0, low) is pressed. A wake is a normal boot (about 2 s). Activity: senderNoteUserActivity().
+static void enterDeepSleep()
+{
+  Serial.println("[sleep] idle: deep sleep, button wakes");
+  Serial.flush();
+  ui.setPowerSave(true);
+  loraLink.sleep();
+  statusLed.setOff();
+  esp_sleep_enable_ext0_wakeup((gpio_num_t)MENU_BUTTON_PIN, 0);
+  esp_deep_sleep_start();
+}
+
 static void serviceDeepSleep(uint32_t now)
 {
+  if (gForceSleep)
+  {
+    gForceSleep = false;
+    if (jobBusy() || gRange.active())
+      Serial.println("[sleep] refused: a command or the range test is running");
+    else
+      enterDeepSleep();
+    return;
+  }
   if (kSenderDeepSleepMs == 0)
     return;
   bool busy = jobBusy() || gRange.active() || menu.getState() == MenuState::Visible ||
@@ -993,13 +1018,7 @@ static void serviceDeepSleep(uint32_t now)
   }
   if ((uint32_t)(now - gUserActivityMs) < kSenderDeepSleepMs)
     return;
-  Serial.println("[sleep] idle: deep sleep, button wakes");
-  Serial.flush();
-  ui.setPowerSave(true);
-  loraLink.sleep();
-  statusLed.setOff();
-  esp_sleep_enable_ext0_wakeup((gpio_num_t)MENU_BUTTON_PIN, 0);
-  esp_deep_sleep_start();
+  enterDeepSleep();
 }
 
 // Keep-alive: the receiver transmits only while a sender is active (packet younger than 30 min).

@@ -230,7 +230,7 @@ Per 10 s the WiFi task ran 305 ms, the BLE task 237 ms, powerTask 141 ms (mostly
 
 ### Sender
 
-Bench timer `SENDER_DEEP_SLEEP_MS` 30 s (default 3 min = 180 s, `src/sender/main.cpp`), shunt in the sender's USB line. Plot: `docs/img/power/sender_cycle_suspend_90s.png`; recordings `~/h6022-recordings/2026-12-01-sender/`.
+Bench timer `SENDER_DEEP_SLEEP_MS` 30 s (default 3 min = 180 s, `src/sender/main.cpp`; the serial command `sleep` skips the wait), shunt in the sender's USB line. Plot: `docs/img/power/sender_cycle_suspend_90s.png`; recordings `~/h6022-recordings/2026-12-01-sender/`.
 
 | State | Current (5 V) | Notes |
 | --- | --- | --- |
