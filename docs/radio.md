@@ -71,7 +71,7 @@ Values derived from the profile at run time:
 | 20 dBm | 100 mW | 0x8F | 0x87 |
 
 - Legal limit: 10 mW ERP, which is 12.15 dBm EIRP. 10 dBm gives 6.1 to 9.7 mW ERP with a 0 to 2 dBi antenna. 20 dBm gives 61 to 97 mW ERP, six to ten times the limit. Levels above 10 dBm are for antenna tests, and the menu shows them with a trailing "!".
-- `LORA_TX_POWER_DBM` (10 in `platformio.ini`) is the base level after every reset.
+- `LORA_TX_POWER_DBM` (10 in `platformio.ini`) is the level the radio holds after reset until Auto sets one (see "TX power Auto"), and the receiver's fallback level when it has no sender to follow.
 - Current draw per level is in [power.md](power.md).
 
 Setting the level, on both devices:
@@ -146,7 +146,7 @@ Serial monitor at 115200 baud on the sender:
 | `pingstop` | stop the range test |
 | `txpower ...` | see TX power |
 
-The receiver console only has `txpower`.
+The receiver console has `txpower` (above) and `sleep`, which leaves Active at once, see [power.md](power.md), section Wake sources.
 
 ### Range test (ping-pong)
 

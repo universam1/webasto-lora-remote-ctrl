@@ -82,13 +82,19 @@ void handleMenu(MenuItem item) {
   }
 }
 
-// Serial console: "txpower <2..20>|min|std|power|auto". Non-blocking, one byte at a time into a small buffer.
-// Only a radio request: it goes into the same txPowerQueue as the menu, loraTask applies it.
+// Serial console: "txpower <2..20>|min|std|power|auto" and "sleep". Non-blocking, one byte at a time into a
+// small buffer. txpower is a radio request: it goes into the same txPowerQueue as the menu, loraTask applies it.
+// sleep asks powerTask to leave Active at once (bench: no wait for activeIdleMs).
 void handleSerialLine(char* line) {
   char* cmd = strtok(line, " \t");
   if (cmd == nullptr) return;
+  if (strcasecmp(cmd, "sleep") == 0) {
+    ctx().forceSleep.store(true);
+    Serial.println("[ctrl] sleep requested (refused while the heater runs; the console is dead in Sleep)");
+    return;
+  }
   if (strcasecmp(cmd, "txpower") != 0) {
-    Serial.println("Commands: txpower <2..20>|min|std|power|auto");
+    Serial.println("Commands: txpower <2..20>|min|std|power|auto | sleep");
     return;
   }
   const char* arg = strtok(nullptr, " \t");

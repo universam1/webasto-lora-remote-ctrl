@@ -205,7 +205,7 @@ Heater pages: while the heater phase is Heating, RunOn or Ventilating, full-scre
 
 A row of dots at the bottom marks the position.
 
-The display is on only in the Active power state and for 30 min after the last activity. A press that only lights the display does not step the page. See [power.md](power.md), section OLED rule. The receiver console accepts only `txpower`, see [radio.md](radio.md).
+The display is on only in the Active power state and for 30 min after the last activity. A press that only lights the display does not step the page. See [power.md](power.md), section OLED rule. The receiver console accepts `txpower` and `sleep`, see [radio.md](radio.md).
 
 ## Language
 

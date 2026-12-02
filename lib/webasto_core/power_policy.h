@@ -36,6 +36,7 @@ struct PowerInputs {
   bool wakeButton = false;
   bool wakeMqtt = false;    // MQTT command received
   bool wakeCanRx = false;   // another unit woke the bus
+  bool forceSleep = false;  // bench: leave Active now instead of after activeIdleMs (ignored while the heater is busy)
   // Levels.
   bool heaterBusy = false;  // Heating, RunOn or a pending start
   bool bleConnected = false;
@@ -80,6 +81,7 @@ class PowerPolicy {
     if (userWake || in.heaterBusy) lastActivity_ = in.now;
 
     if (userWake && state_ != PowerState::Active) state_ = PowerState::Active;
+    if (in.forceSleep && !userWake && !in.heaterBusy && state_ == PowerState::Active) state_ = PowerState::Sleep;
 
     switch (state_) {
       case PowerState::Active:
