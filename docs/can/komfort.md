@@ -87,6 +87,7 @@ The other captures have no running engine and no movement, so IDs sent only then
 | Overrun (coasting) | none | Not on this bus, see "Detecting overrun". |
 | Second battery (voltage, current), relay state | Engine running, relay closed, 50 A | 0x570, 0x578 and 0x392 never appear. |
 | Speed in 0x351 / 0x320, rpm in 0x353 (other VW models) | Drive | 0x320, 0x353 and 0x351 do not appear; speed is 0x359, rpm 0x35B. |
+| Engine messages 0x280 (Motor_1) and 0x1A0 | Drive with the engine running | 0x280 is not on this bus, it needs the Antrieb-CAN (see "Detecting overrun"). 0x1A0 is not among the 66 IDs seen. |
 
 ## Zuheizer (heater started by the engine side)
 

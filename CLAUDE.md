@@ -43,3 +43,4 @@ The code and `docs/` are the only sources of facts. This file holds rules and po
 - Plans and open questions go into `docs/ideas.md`, not into reference docs.
 - When a fact changes, edit the sentence that states it. Do not append a correction at the end.
 - Run the `humanizer` skill on prose before finishing a doc change.
+- `README.md` is the showcase. It keeps the images and the PWA link, and sends detail to `docs/`.

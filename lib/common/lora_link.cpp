@@ -320,8 +320,8 @@ bool LoRaLink::recv(proto::Packet& pkt, int& rssi, float& snr) {
     snr = LoRa.packetSnr();
   }
   
-  // Wire format (v5): header (6) + payload (by type) + crc (2). Accept only the exact length for the type:
-  // command 12 B, status 27 B, ack 8 B, ping 8 B, pong 12 B. Everything else is dropped.
+  // Wire format (v6): header (6) + payload (by type) + crc (2). Accept only the exact length for the type:
+  // command 13 B, status 27 B, ack 8 B, ping 8 B, pong 12 B. Everything else is dropped.
   const int kHeaderSize = sizeof(proto::PacketHeader);
   const int kCrcSize = sizeof(uint16_t);
   if (pktSize < kHeaderSize + kCrcSize) {

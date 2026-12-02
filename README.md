@@ -2,7 +2,7 @@
 
 ![Test setup](dev-setup.jpg)
 
-Start and stop the Webasto parking heater of a VW T5.2 from a phone or from a handheld remote, from across the street. A TTGO LoRa32 board in the van talks to the heater over the vehicle's CAN bus. A second board is the pocket remote with a one-button menu. The phone app talks to either board over Bluetooth.
+Start and stop the Webasto parking heater of a VW T5.2 from a phone or from a handheld remote. A TTGO LoRa32 board in the van talks to the heater over the vehicle's CAN bus. A second board is the pocket remote with a one-button menu, linked to the van over LoRa. The phone app talks to either board over Bluetooth.
 
 <img src="docs/img/pwa-demo.png" alt="PWA overview while heating, day theme" width="300"> <img src="docs/img/pwa-demo-night.png" alt="PWA overview while heating, Nachtlicht theme" width="300">
 
@@ -12,9 +12,9 @@ Open the app: **https://universam1.github.io/webasto-lora-remote-ctrl/** (Chrome
 
 ## What it does
 
-- Heat on, heat off and a timed run from the sender, the PWA, the receiver's button menu or Home Assistant.
+- Heat on and heat off from the sender, the PWA, the receiver's button menu or Home Assistant. Over CAN the heater's roof unit chooses the run time.
 - Climate sessions: set a target of 10 to 24 °C and a duration of up to 8 h, and the controller starts the heater whenever the interior temperature falls below the target. It keeps a minimum pause of 2 min, backs off after failed starts and stops below a voltage limit.
-- Live status over LoRa, BLE and MQTT: heater phase, power, fuel rate, coolant, interior and outside temperature, supply voltage, error code and, from the CAN bus, engine and vehicle values such as speed, pedals, doors and fuel level.
+- Live status over LoRa, BLE and MQTT: heater phase, power, fuel rate, coolant, interior and outside temperature, supply voltage and error code. BLE and MQTT also carry the vehicle values read from the CAN bus, such as engine speed, vehicle speed, pedals, doors and fuel level.
 - A phone app with history charts, a climate dial and a demo mode that works without hardware. It follows the browser language (German or English).
 - Home Assistant autodiscovery and a ready-made dashboard ([homeassistant/](homeassistant/README.md)).
 - AES-128-CTR encryption on every LoRa packet. BLE has no pairing; the app authenticates with a passphrase and every frame is sealed with AES-GCM.
@@ -23,7 +23,7 @@ Open the app: **https://universam1.github.io/webasto-lora-remote-ctrl/** (Chrome
 ## Hardware
 
 - Two TTGO LoRa32 SX1276 OLED boards, the 433 MHz variant (PlatformIO board `ttgo-lora32-v1`).
-- A CAN transceiver on the receiver: SN65HVD230 on a WCMCU-230 module, 100 kbit/s, tapped at the radio-remote connector.
+- A CAN transceiver on the receiver: SN65HVD230 on a WCMCU-230 module, 100 kbit/s, tapped at the radio's Quadlock connector (A9 CAN-H, A10 CAN-L, see [docs/can/webasto.md](docs/can/webasto.md)).
 - A DS18B20 interior sensor on the receiver.
 
 Pins and schematics are in [docs/hw/](docs/hw/README.md). The board has no 32 kHz crystal, which matters for BLE in light sleep ([docs/power.md](docs/power.md)).
@@ -46,7 +46,7 @@ Pins and schematics are in [docs/hw/](docs/hw/README.md). The board has no 32 kH
    pio run -e receiver -t upload
    ```
 
-   Both are ESP-IDF builds (Arduino as a component). A clean build takes 2 to 9 min. The protocol is v6, so a firmware update of one board means flashing both.
+   Both are ESP-IDF builds (Arduino as a component). A clean build takes 2 to 9 min. Flash both boards whenever the LoRa packet layout or the `LORA_PSK_HEX` changes (protocol v6, see [docs/protocol.md](docs/protocol.md)).
 
 5. For a first test on the vehicle, add `-D CAN_ALLOW_TX=0` to the receiver build flags. The receiver then listens only and transmits nothing on the bus.
 

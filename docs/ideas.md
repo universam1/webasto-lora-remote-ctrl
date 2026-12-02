@@ -81,7 +81,7 @@ Planned work, untested hypotheses and known gaps. The reference docs hold verifi
 - Confirm the regulation reference (Bundesnetzagentur Vfg. 91/2025, 10 mW ERP, 10 % duty cycle, band 433.05 to 434.79 MHz) against the published text. It was taken from the old README and could not be checked from the code.
 - Confirm the 868/915 MHz result (RSSI -157 dBm, antenna tuned for 433 MHz) on the current boards.
 - Confirm that mbedTLS uses the ESP32 hardware AES engine. `sdkconfig.defaults` does not set it explicitly.
-- Stale code comments: `lib/common/lora_link.cpp` says "Wire format (v5)" and "command 12 B" (a command is 13 bytes in v6). `lib/webasto_core/lora_airtime.h` and `test/test_lora_airtime` use 12 bytes for the command. `include/project_config.h` carries km range guesses for SF7/SF11/SF12 and a stale "Poll W-BUS ... every 2s" comment on a 5000 ms constant. The unused enums `MsgType::Ack` and `HeaterState` and the constant `SENDER_CMD_ACK_TIMEOUT_MS` can go.
+- Stale code comments: `lib/webasto_core/lora_airtime.h` and `test/test_lora_airtime` use 12 bytes for the command, which a command of 13 bytes in v6 contradicts. Change the airtime values and the test together. `include/project_config.h` carries km range guesses for SF7/SF11/SF12. The unused enums `MsgType::Ack` and `HeaterState` and the constant `SENDER_CMD_ACK_TIMEOUT_MS` can go.
 - `src/loratest/main.cpp` still lists 868E6, 866E6, 915E6 and 869.5 MHz and uses the old SF7 profile. Decide whether to keep it.
 
 ## W-BUS ([wbus.md](wbus.md))
