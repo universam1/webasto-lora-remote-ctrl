@@ -7,7 +7,7 @@ The receiver build publishes its state to an MQTT broker and accepts commands fr
 ### Build and setup
 
 - MQTT is compiled in with `-D ENABLE_MQTT_CONTROL=1` (set in `[env:receiver]`). `-D MQTT_ENABLE_DIAGNOSTIC_SENSORS=1` adds the diagnostic topics and entities and is set there too. `MQTT_ENABLE_OTA` is commented out.
-- Broker, WiFi and OTA values come from `include/credentials.h`. The exact defines are in `include/credentials.h.template`; the README owns the setup walkthrough.
+- Broker and WiFi values come from `include/credentials.h`. The exact defines are in `include/credentials.h.template`; the README owns the setup walkthrough.
 - The topic base is `MQTT_TOPIC_BASE` (default `webasto/receiver`) and the discovery prefix is `MQTT_DISCOVERY_PREFIX` (default `homeassistant`). All topics below are relative to the base.
 - The connection is plain TCP, no TLS. The template uses port 1883.
 - WiFi can join one WPA2-Enterprise (PEAP) network and two WPA2-PSK networks, strongest visible known network first. Connect timeouts, back-off and fast reconnect are in `docs/power.md`, section "WiFi connect and recovery".
@@ -23,7 +23,7 @@ The receiver build publishes its state to an MQTT broker and accepts commands fr
 - On every (re)connect the receiver subscribes to the command topics, republishes all discovery messages (retry every 5 s while one fails) and forces a state publish.
 - A command that arrives while the 8-entry command queue is full is dropped and logged.
 - There is no age check on commands.
-- OTA: with `MQTT_ENABLE_OTA` the receiver would subscribe to `ota/update` and publish `ota/status`, but no OTA updater is registered, so the topic only answers an `error` status. OTA is not available.
+- There is no OTA update. The receiver is flashed over USB.
 
 ### Topics published by the receiver
 
