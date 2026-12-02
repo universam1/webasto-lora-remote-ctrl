@@ -159,8 +159,12 @@ test('steps per role', async () => {
   assert.strictEqual(rx.skipped, false);
   assert.strictEqual(rx.steps[1].payload[0], 0); assert.strictEqual(rx.steps[2].payload[0], 2);
   const tx = S.buildSteps(f, 1, k);
-  assert.deepStrictEqual(tx.steps.map((s) => s.type), [1, 2]);
+  assert.deepStrictEqual(tx.steps.map((s) => s.type), [1, 3, 3, 2], 'the sender keeps the WLAN slots (firmware update), MQTT is skipped');
+  assert.strictEqual(tx.steps[1].payload[0], 0); assert.strictEqual(tx.steps[2].payload[0], 2);
   assert.strictEqual(tx.skipped, true);
+  const txNoMqtt = S.buildSteps(form({ wifi: [{}, { ssid: 'Home', password: 'secret12' }, {}] }), 1, null);
+  assert.deepStrictEqual(txNoMqtt.steps.map((s) => s.type), [3]);
+  assert.strictEqual(txNoMqtt.skipped, false, 'nothing was skipped without MQTT input');
   assert.deepStrictEqual(S.buildSteps(form({ passphrase: 'x' }), 0, null).steps, []);
 });
 
@@ -200,7 +204,7 @@ function fakeServer(k, role) {
 // opts.answer(cmd) decides the reply: undefined = DONE/Ok, a number = FAILED with that result, 'drop' = link drops without a result.
 function loadBle(opts) {
   const root = path.join(__dirname, '..');
-  const log = { storage: [], timers: 0, gattConnects: 0, subscribed: [], requestDevice: 0 };
+  const log = { storage: [], timers: 0, delays: [], gattConnects: 0, subscribed: [], requestDevice: 0 };
   const store = {};
   const server = fakeServer(opts.key, opts.role === undefined ? 0 : opts.role);
   const listeners = new Map();
@@ -228,7 +232,9 @@ function loadBle(opts) {
     if (!cmd) return Promise.resolve();
     server.commands.push(cmd);
     const a = opts.answer ? opts.answer(cmd) : undefined;
+    const script = opts.results ? opts.results(cmd) : null; // [[stage, result], ...] fired in order, replaces the default answer
     setImmediate(() => {
+      if (script) { script.forEach((x) => chr.result.fire(server.result(cmd[1], x[0], x[1]))); return; }
       if (a === 'drop') { gatt.connected = false; dev.fire('gattserverdisconnected'); return; }
       if (typeof a === 'number') chr.result.fire(server.result(cmd[1], 4, a));
       else {
@@ -250,7 +256,7 @@ function loadBle(opts) {
   const ctx = vm.createContext({
     console, Promise, Uint8Array, DataView, ArrayBuffer, Error, Math, Date, JSON, Array, Object, String, Number, RegExp, Map, Set, TextEncoder, TextDecoder,
     crypto: nodeCrypto.webcrypto, setImmediate,
-    setTimeout: (f, ms) => { log.timers++; return setTimeout(f, ms); }, clearTimeout,
+    setTimeout: (f, ms) => { log.timers++; log.delays.push(ms); return setTimeout(f, ms); }, clearTimeout,
     localStorage: {
       getItem: (k) => { log.storage.push(['get', k]); return k in store ? store[k] : null; },
       setItem: (k, v) => { log.storage.push(['set', k]); store[k] = String(v); },
@@ -330,14 +336,17 @@ test('runSetup sends the filled parts one by one, then COMMIT', async () => {
   assert.deepStrictEqual(h2.log.storage, [], 'the setup never touches the stored key itself');
 });
 
-test('sender: WiFi and MQTT are skipped, keys are sent', async () => {
+test('sender: WiFi is sent, MQTT is skipped, keys are sent', async () => {
   const kp = await B.deriveProvKey(CODE);
   const h = loadBle({ key: kp, role: 1 });
   const f = form({ lora: '00112233445566778899AABBCCDDEEFF', wifi: [{ ssid: 'x', user: 'u' }, {}, {}], mqtt: { broker: 'b', port: '1883' } });
   const res = await h.ctx.Setup.runSetup(h.ctx.Ble.create({}), f);
   assert.ok(res.ok, res.text);
   assert.strictEqual(res.role, 1); assert.strictEqual(res.skipped, true);
-  assert.deepStrictEqual(h.server.commands.map((c) => c[0] + ':' + c[2]), ['48:1', '50:undefined']);
+  assert.deepStrictEqual(h.server.commands.map((c) => c[0] + ':' + c[2]), ['48:1', '48:3', '50:undefined']);
+  const wifi = h.server.commands[1];
+  assert.deepStrictEqual(wifi.slice(3, 4), [0], 'slot 0');
+  assert.ok(/MQTT/.test(res.text) && /übersprungen/.test(res.text));
 });
 
 test('a failed SET stops the run: no COMMIT, no stored key', async () => {
@@ -391,4 +400,83 @@ test('a normal instance in back-off does not reconnect when the setup connection
   assert.strictEqual(h.log.gattConnects, 1, 'no reconnect by the normal instance');
   assert.ok(h.log.timers <= timers + 2, 'no back-off timer');
   assert.ok(!h.log.storage.some((x) => x[1] === 'bleKeyV2'));
+});
+
+// ---------- firmware update over the normal connection (op 0x33) ----------
+async function normalConnection(opts) {
+  const k = Uint8Array.from({ length: 32 }, (_, i) => i + 1);
+  const h = loadBle(Object.assign({ key: k }, opts));
+  h.ctx.Ble.storeKey(k);
+  const seen = { results: [], busy: [] };
+  const ble = h.ctx.Ble.create({ onResult: (r, t) => seen.results.push(t), onBusy: (b) => seen.busy.push(b) });
+  assert.strictEqual(await ble.connect(), true);
+  return { h, ble, seen };
+}
+
+test('update: command bytes, long timeout, queued then done', async () => {
+  const { h, ble, seen } = await normalConnection({ results: (c) => (c[0] === 0x33 ? [[0, 0], [3, 1]] : null) });
+  const p = ble.update();
+  assert.ok(h.log.delays.includes(300000), 'pending timer of 300 s');
+  assert.ok(!h.log.delays.includes(25000) || h.log.delays.lastIndexOf(300000) > h.log.delays.lastIndexOf(25000), 'not the 25 s timer');
+  const r = await p;
+  assert.deepStrictEqual(h.server.commands.map((c) => [c[0], c.length]), [[0x33, 2]]);
+  assert.ok(h.server.commands[0][1] >= 1, 'cmdId set');
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(r.text, 'Installiert. Das Gerät startet in etwa 2 s neu.');
+  assert.deepStrictEqual(seen.results, ['Läuft, das kann bis zu 5 Minuten dauern', 'Installiert. Das Gerät startet in etwa 2 s neu.']);
+  assert.deepStrictEqual(seen.busy, [true, false]);
+  assert.strictEqual(ble.isBusy(), false);
+  ble.disconnect();
+});
+
+test('update: a normal command keeps the 25 s timeout', async () => {
+  const { h, ble } = await normalConnection({});
+  const before = h.log.delays.length;
+  const r = await ble.send(h.ctx.Parser.OP.QUERY, null);
+  assert.strictEqual(r.ok, true);
+  assert.deepStrictEqual(h.log.delays.slice(before), [25000]);
+  assert.strictEqual(h.ctx.Ble.CMD_TIMEOUT_MS, 25000);
+  assert.strictEqual(h.ctx.Ble.UPDATE_TIMEOUT_MS, 300000);
+  ble.disconnect();
+});
+
+test('update: every failure code has its own text, others get the generic text', async () => {
+  const want = {
+    3: 'Schon auf dem neuesten Stand',
+    4: 'Kein WLAN auf dem Gerät eingerichtet (unter „Gerät einrichten“)',
+    5: 'Gerät beschäftigt (Heizung läuft, ein Befehl oder eine Einrichtung ist in Arbeit)',
+    8: 'WLAN oder Download: Zeitüberschreitung',
+    9: 'Download oder Installation fehlgeschlagen, das Gerät behält seine bisherige Firmware',
+    6: 'Fehlgeschlagen: Kein Bus',
+    42: 'Fehlgeschlagen: Ergebnis 42'
+  };
+  let code = 0;
+  const { ble } = await normalConnection({ results: () => [[0, 0], [4, code]] });
+  for (const c of Object.keys(want)) {
+    code = +c;
+    const r = await ble.update();
+    assert.strictEqual(r.ok, false, c);
+    assert.strictEqual(r.text, want[c], c);
+    assert.ok(r.result && r.result.result === code);
+  }
+  ble.disconnect();
+});
+
+test('update: DONE with another code than 1 is not the install text', async () => {
+  const { ble } = await normalConnection({ results: () => [[3, 2]] });
+  const r = await ble.update();
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(r.text, 'Fertig: OK, unbestätigt');
+  ble.disconnect();
+});
+
+test('update: a second command while it runs is refused', async () => {
+  const { h, ble } = await normalConnection({ results: (c) => (c[0] === 0x33 ? [[0, 0]] : null) });
+  const p = ble.update();
+  const again = await ble.send(h.ctx.Parser.OP.QUERY, null);
+  assert.strictEqual(again.ok, false);
+  assert.strictEqual(again.text, 'Befehl läuft noch');
+  assert.strictEqual(ble.isBusy(), true);
+  ble.disconnect();  // finishes the pending command and clears the 300 s timer
+  assert.strictEqual((await p).ok, false);
 });

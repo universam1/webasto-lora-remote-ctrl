@@ -272,16 +272,25 @@
         <h3 class="more-h">WLAN 3</h3>
         <label class="field" for="setupSsid2">SSID<input type="text" id="setupSsid2" class="txt" autocomplete="off" spellcheck="false"></label>
         <label class="field" for="setupWpass2">Passwort<input type="password" id="setupWpass2" class="txt" autocomplete="new-password"></label>
+      </div>
+      <div id="setupMqtt">
         <h3 class="more-h">MQTT</h3>
         <label class="field" for="setupBroker">Broker<input type="text" id="setupBroker" class="txt" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
         <label class="field" for="setupPort">Port<input type="text" id="setupPort" class="txt" inputmode="numeric" autocomplete="off" value="1883"></label>
         <label class="field" for="setupMuser">Benutzer<input type="text" id="setupMuser" class="txt" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
         <label class="field" for="setupMpass">Passwort<input type="password" id="setupMpass" class="txt" autocomplete="new-password"></label>
-        <p class="hint">WLAN und MQTT gelten nur für den Receiver. Leere Felder werden nicht gesendet und lassen den Wert auf dem Gerät unverändert.</p>
       </div>
+      <p class="hint" id="setupNetHint">Leere Felder werden nicht gesendet und lassen den Wert auf dem Gerät unverändert. MQTT gilt nur für den Receiver.</p>
       <div class="btns"><button type="button" id="setupRun" class="primary">Einrichten</button></div>
       <div class="btns"><button type="button" id="setupClear" class="danger-o">Alles auf dem Gerät löschen</button></div>
       <div class="cmdline" id="setupStatus" aria-live="polite"></div>
+    </div>
+    <div class="card" id="fwCard" hidden>
+      <h2>Firmware</h2>
+      <div class="sub" id="fwInfo"></div>
+      <div class="btns"><button type="button" id="fwRun" class="primary">Auf neueste Version aktualisieren</button></div>
+      <p class="hint">Das Gerät lädt die neueste Version von GitHub über ein eingerichtetes WLAN.</p>
+      <div class="cmdline" id="fwStatus" aria-live="polite"></div>
     </div>
     <div class="card" id="txCard">
       <h2>Sendeleistung (LoRa) dieses Geräts</h2>

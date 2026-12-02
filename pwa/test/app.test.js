@@ -148,3 +148,101 @@ test('setup with empty fields shows an error and never opens the chooser', () =>
   assert.match(els.setupStatus.textContent, /Nichts zum Einrichten/);
   assert.strictEqual(chooser, 0);
 });
+
+// ---------- firmware card ----------
+// Replaces Ble.create for the app's own instance (the one with the callbacks) by a connected fake.
+function withFakeBle(fake) {
+  let cb = null;
+  const out = load('', (w) => {
+    const orig = w.Ble.create;
+    w.Ble.create = (c) => { if (c && c.onState) { cb = c; return Object.assign(orig(c), fake); } return orig(c); };
+  });
+  assert.ok(cb, 'app.js did not create the device');
+  return Object.assign(out, { cb });
+}
+const tick = () => new Promise((r) => setImmediate(r));
+async function until(fn, what) {
+  const deadline = Date.now() + 5000;
+  while (!fn()) { if (Date.now() > deadline) assert.fail('timeout waiting for ' + what); await tick(); }
+}
+const INFO = { role: 0, roleText: 'Receiver', transport: 0, transportText: 'CAN', fw: '1.2.3' };
+
+test('firmware card: hidden in demo mode, also after the demo connected', () => {
+  const { els, cb } = withCallbacks();
+  assert.strictEqual(els.fwCard.hidden, true);
+  cb.onInfo(INFO, 'Webasto-RX-TEST');
+  cb.onState('Verbunden', 'ok');
+  assert.strictEqual(els.fwCard.hidden, true);
+  assert.strictEqual((els.fwRun._listeners.click || []).length, 0, 'no update handler in demo mode');
+});
+
+test('firmware card: hidden live until connected, then shows device, role and version', () => {
+  let connected = false;
+  const { els, cb } = withFakeBle({ isConnected: () => connected });
+  assert.strictEqual(els.fwCard.hidden, true);
+  assert.ok((els.fwRun._listeners.click || []).length > 0, 'fwRun has a click handler');
+  connected = true;
+  cb.onInfo(INFO, 'Webasto-RX-TEST'); cb.onState('Verbunden', 'ok');
+  assert.strictEqual(els.fwCard.hidden, false);
+  assert.match(els.fwInfo.textContent, /Webasto-RX-TEST/);
+  assert.match(els.fwInfo.textContent, /Firmware 1\.2\.3/);
+  assert.strictEqual(els.fwRun.disabled, false);
+  connected = false; cb.onState('Getrennt', 'off');
+  assert.strictEqual(els.fwCard.hidden, true);
+});
+
+test('firmware card: confirm, button disabled while it runs, result text shown', async () => {
+  let connected = true, release = null, calls = 0;
+  const { els, cb } = withFakeBle({
+    isConnected: () => connected,
+    update: () => { calls++; return new Promise((r) => { release = r; }); }
+  });
+  cb.onInfo(INFO, 'Webasto-RX-TEST'); cb.onState('Verbunden', 'ok');
+  els.fwRun._listeners.click[0]();
+  await until(() => els.sheetOk._listeners.click, 'confirm sheet');
+  assert.match(els.sheetText.textContent, /GitHub/);
+  assert.match(els.sheetText.textContent, /Heizung muss aus sein/);
+  els.sheetCancel._listeners.click[0]();
+  await tick(); await tick();
+  assert.strictEqual(calls, 0, 'cancel sends nothing');
+  assert.strictEqual(els.fwRun.disabled, false);
+
+  els.fwRun._listeners.click[0]();
+  await until(() => els.sheetOk._listeners.click.length > 1, 'second sheet');  // the stub never removes listeners: the last one is the new sheet's
+  const ok = els.sheetOk._listeners.click; ok[ok.length - 1]();
+  await until(() => calls === 1, 'update call');
+  assert.strictEqual(els.fwRun.disabled, true, 'disabled while the op runs');
+  cb.onResult({ stage: 0 }, 'Läuft, das kann bis zu 5 Minuten dauern');
+  assert.strictEqual(els.fwStatus.textContent, 'Läuft, das kann bis zu 5 Minuten dauern');
+  release({ ok: false, text: 'Schon auf dem neuesten Stand' });
+  await until(() => els.fwRun.disabled === false, 'button enabled again');
+  assert.strictEqual(els.fwStatus.textContent, 'Schon auf dem neuesten Stand');
+  assert.strictEqual(els.fwStatus.dataset.kind, 'err');
+  assert.strictEqual(calls, 1);
+});
+
+// ---------- setup form per role ----------
+test('setup form: the sender keeps the WLAN block and loses only MQTT', async () => {
+  let ran = 0;
+  const fakeDev = {
+    connectProv: () => Promise.resolve({ ok: true, info: { role: 1 } }),
+    provSend: () => { ran++; return Promise.resolve({ ok: true, text: 'ok', result: {} }); },
+    disconnect() {}
+  };
+  const { els } = load('', (w) => {
+    const orig = w.Ble.create;
+    w.Ble.create = (c) => (c && c.onState ? orig(c) : fakeDev);
+  });
+  assert.strictEqual(els.setupNet.hidden, false);
+  assert.strictEqual(els.setupMqtt.hidden, false);
+  els.setupCode.value = 'ABCDEFGHJK'; els.setupSsid1.value = 'Home'; els.setupWpass1.value = 'secret12';
+  els.setupRun._listeners.click[0]();
+  await until(() => els.setupStatus.dataset.kind === 'ok', 'setup result');
+  assert.ok(ran >= 2, 'WLAN slot and COMMIT were sent');
+  assert.strictEqual(els.setupNet.hidden, false, 'WLAN block stays for the sender');
+  assert.strictEqual(els.setupMqtt.hidden, true, 'MQTT block hidden for the sender');
+  assert.match(els.setupNetHint.textContent, /nur für Firmware-Updates/);
+  els.setupCode._listeners.input[0]();  // a new code: every field again
+  assert.strictEqual(els.setupMqtt.hidden, false);
+  assert.match(els.setupNetHint.textContent, /MQTT gilt nur für den Receiver/);
+});

@@ -14,6 +14,7 @@
   var KEY_STORE = 'bleKeyV2';
   var BACKOFF_S = [1, 2, 4, 8, 15];
   var CMD_TIMEOUT_MS = 25000;
+  var UPDATE_TIMEOUT_MS = 300000; // the device joins a WLAN, downloads and installs: up to 5 minutes
   var HIST_IDLE_MS = 6000; // after the result: the end marker must arrive within this time
 
   function supported() { return !!(root.navigator && root.navigator.bluetooth); }
@@ -57,7 +58,7 @@
     try { r = P.parseResult(dv); } catch (e) { return; }
     var p = this.pending;
     if (!p || r.cmdId !== p.id) return;
-    var text = r.stageText + (r.stage >= 3 ? ': ' + r.resultText : '');
+    var text = p.format ? p.format(r) : r.stageText + (r.stage >= 3 ? ': ' + r.resultText : '');
     if (this.cb.onResult && !p.quiet) this.cb.onResult(r, text);
     if (r.final) this._finish(r.stage === P.STAGE.DONE, text, r);
   };
@@ -352,6 +353,7 @@
   };
 
   // Resolves with {ok, text, result}. Only one command at a time. opts.quiet: no busy / result callbacks.
+  // opts.timeoutMs: wait this long for the final result (default CMD_TIMEOUT_MS). opts.format(result): text of a result.
   Ble.prototype.send = function (op, args, opts) {
     var self = this;
     if (!this.isConnected()) return Promise.resolve({ ok: false, text: _t('Nicht verbunden') });
@@ -360,13 +362,18 @@
     return this._sendRaw(this.cmdId, P.encodeCommand(op, this.cmdId, args), opts);
   };
 
+  // Firmware update from the newest GitHub release (op 0x33). Resolves like send(); ok means installed, the device restarts.
+  Ble.prototype.update = function () {
+    return this.send(P.OP.UPDATE, null, { timeoutMs: UPDATE_TIMEOUT_MS, format: P.updateText });
+  };
+
   // Sends ready command bytes (cmdId already inside) and waits for the final result.
   Ble.prototype._sendRaw = function (id, data, opts) {
     var self = this, sess = this.sess;
     return new Promise(function (resolve) {
       self.pending = {
-        id: id, resolve: resolve, quiet: !!(opts && opts.quiet),
-        timer: setTimeout(function () { self._finish(false, _t('Zeitüberschreitung'), null); }, CMD_TIMEOUT_MS)
+        id: id, resolve: resolve, quiet: !!(opts && opts.quiet), format: opts && opts.format,
+        timer: setTimeout(function () { self._finish(false, _t('Zeitüberschreitung'), null); }, (opts && opts.timeoutMs) || CMD_TIMEOUT_MS)
       };
       if (self.cb.onBusy && !(opts && opts.quiet)) self.cb.onBusy(true);
       sess.seal(BC.C.CHR.command, data).then(function (f) { return self.chr.command.writeValueWithResponse(f); }).catch(function (e) {
@@ -423,5 +430,5 @@
     return this._sendRaw(this.cmdId, data, { quiet: true });
   };
 
-  root.Ble = { UUID: UUID, supported: supported, setPassphrase: setPassphrase, storeKey: storeKey, hasKey: hasKey, forgetKey: forgetKey, canList: canList, WATCH_TIMEOUT_MS: WATCH_TIMEOUT_MS, create: function (cb) { return new Ble(cb); }, BACKOFF_S: BACKOFF_S, CMD_TIMEOUT_MS: CMD_TIMEOUT_MS };
+  root.Ble = { UUID: UUID, supported: supported, setPassphrase: setPassphrase, storeKey: storeKey, hasKey: hasKey, forgetKey: forgetKey, canList: canList, WATCH_TIMEOUT_MS: WATCH_TIMEOUT_MS, create: function (cb) { return new Ble(cb); }, BACKOFF_S: BACKOFF_S, CMD_TIMEOUT_MS: CMD_TIMEOUT_MS, UPDATE_TIMEOUT_MS: UPDATE_TIMEOUT_MS };
 }(typeof self !== 'undefined' ? self : this));

@@ -11,7 +11,7 @@
   var STATUS_LEN_VEHICLE = 41, STATUS_LEN_BODY = 43;
   var RPM_UNKNOWN = 0xFFFF, SPEED_UNKNOWN = 0xFFFF, FUEL_UNKNOWN = 0xFF, GEAR_UNKNOWN = 0xFF;
   var GEAR = { NONE: 0, HIGHER: 4 }; // derived in the firmware from rpm / speed: 0 none, 1..3, 4 = 4th or 5th
-  var OP = { HEAT: 1, STOP: 2, CLIMATE_SET: 3, CLIMATE_OFF: 4, QUERY: 5, TX_POWER: 6, HISTORY_GET: 7 };
+  var OP = { HEAT: 1, STOP: 2, CLIMATE_SET: 3, CLIMATE_OFF: 4, QUERY: 5, TX_POWER: 6, HISTORY_GET: 7, UPDATE: 0x33 };
   // LoRa TX power of the connected device in dBm (not stored on the device, 10 dBm after every reboot)
   var TX_DBM_MIN = 2, TX_DBM_MAX = 20, TX_DBM_DEFAULT = 10, TX_DBM_LEGAL = 10;
   var TX_QUICK = [2, 10, 20]; // quick chips: Min, Standard, Power
@@ -27,6 +27,16 @@
   var CLIMATE_TEXT = ['Aus', 'Bereit', 'Startet', 'Heizung läuft', 'Pause', 'Fühlerfehler', 'Spannung zu niedrig', 'Fehlgeschlagen'];
   var RESULT_TEXT = ['Ausstehend', 'OK', 'OK, unbestätigt', 'Nicht übernommen', 'Nicht unterstützt', 'Belegt', 'Kein Bus', 'Bus-Off', 'Zeitüberschreitung', 'Zu wenig Speicher'];
   var STAGE_TEXT = ['Eingereiht', 'Gesendet', 'Bestätigt', 'Fertig', 'Fehlgeschlagen'];
+  // Texts of the firmware update (op 0x33), by result code; the stage decides whether DONE or FAILED applies.
+  var UPDATE_FAILED_TEXT = {
+    3: 'Schon auf dem neuesten Stand',
+    4: 'Kein WLAN auf dem Gerät eingerichtet (unter „Gerät einrichten“)',
+    5: 'Gerät beschäftigt (Heizung läuft, ein Befehl oder eine Einrichtung ist in Arbeit)',
+    8: 'WLAN oder Download: Zeitüberschreitung',
+    9: 'Download oder Installation fehlgeschlagen, das Gerät behält seine bisherige Firmware'
+  };
+  var UPDATE_DONE_TEXT = { 1: 'Installiert. Das Gerät startet in etwa 2 s neu.' };
+  var UPDATE_QUEUED_TEXT = 'Läuft, das kann bis zu 5 Minuten dauern';
   var ROLE_TEXT = ['Receiver', 'Sender'];
   var TRANSPORT_TEXT = ['CAN', 'W-BUS', 'kein'];
 
@@ -137,10 +147,18 @@
     } else if (op === OP.HISTORY_GET) {
       var m = Math.max(0, Math.min(65535, Math.round(args.maxAgeMin || 0)));
       b = [op, cmdId, m & 255, m >> 8];
-    } else if (op >= OP.HEAT && op <= OP.QUERY) {
+    } else if ((op >= OP.HEAT && op <= OP.QUERY) || op === OP.UPDATE) {
       b = [op, cmdId];
     } else throw new Error(_t('Unbekannter Befehl {0}', op));
     return new Uint8Array(b);
+  }
+
+  // Text of a result of the firmware update (OP.UPDATE). Other codes get the generic text.
+  function updateText(r) {
+    var tbl = r.stage === STAGE.FAILED ? UPDATE_FAILED_TEXT : r.stage === STAGE.DONE ? UPDATE_DONE_TEXT : null;
+    if (r.stage === STAGE.QUEUED) return _t(UPDATE_QUEUED_TEXT);
+    if (tbl && Object.prototype.hasOwnProperty.call(tbl, r.result)) return _t(tbl[r.result]);
+    return r.stageText + (r.stage >= STAGE.DONE ? ': ' + r.resultText : '');
   }
 
   function isTxDbm(v) { return typeof v === 'number' && isFinite(v) && v === Math.floor(v) && v >= TX_DBM_MIN && v <= TX_DBM_MAX; }
@@ -254,7 +272,7 @@
   return {
     STATUS_LEN: STATUS_LEN, STATUS_LEN_VEHICLE: STATUS_LEN_VEHICLE, STATUS_LEN_BODY: STATUS_LEN_BODY, GEAR: GEAR, OP: OP, TX_DBM_MIN: TX_DBM_MIN, TX_DBM_MAX: TX_DBM_MAX, TX_DBM_DEFAULT: TX_DBM_DEFAULT, TX_DBM_LEGAL: TX_DBM_LEGAL,
     isTxDbm: isTxDbm, txMilliwatt: txMilliwatt, txMilliwattText: txMilliwattText, txNeedsConfirm: txNeedsConfirm, txSettingText: txSettingText, txControlState: txControlState, STAGE: STAGE, get PHASE_TEXT() { return PHASE_TEXT.map(_t); }, get CLIMATE_TEXT() { return CLIMATE_TEXT.map(_t); },
-    parseStatus: parseStatus, parseInfo: parseInfo, parseResult: parseResult, encodeCommand: encodeCommand,
+    parseStatus: parseStatus, parseInfo: parseInfo, parseResult: parseResult, encodeCommand: encodeCommand, updateText: updateText,
     createHistoryReader: createHistoryReader, parseHistoryRecord: parseHistoryRecord, nextCmdId: nextCmdId, errorText: errorText, resultText: resultText, formatDuration: formatDuration,
     hexToBytes: hexToBytes, bytesToHex: bytesToHex
   };

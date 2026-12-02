@@ -144,7 +144,7 @@
     return errs;
   }
 
-  // The steps for a validated input. role 1 (sender): WLAN and MQTT are skipped. bleKey: the derived K or null.
+  // The steps for a validated input. role 1 (sender): MQTT is skipped, WLAN is used for firmware updates. bleKey: the derived K or null.
   function buildSteps(f, role, bleKey) {
     var steps = [], skipped = false, i;
     var lora = f.lora ? parseLoraKey(f.lora) : null;
@@ -152,7 +152,6 @@
     var wifi = f.wifi || [];
     for (i = 0; i < 3; i++) {
       if (!filledWifi(wifi[i])) continue;
-      if (role === 1) { skipped = true; continue; }
       steps.push({ label: _t('WLAN {0}', i + 1), type: TYPE.WIFI, payload: encodeWifiSlot(i, wifi[i]) });
     }
     if (filledMqtt(f.mqtt)) {
@@ -201,7 +200,7 @@
     } catch (e) { dev.disconnect(); return { ok: false, role: role, text: e && e.message ? e.message : String(e) }; }
     if (!plan.steps.length) {
       dev.disconnect();
-      return { ok: false, role: role, text: _t('Nichts zu senden: WLAN und MQTT gelten nur für den Receiver.') };
+      return { ok: false, role: role, text: _t('Nichts zu senden: MQTT gilt nur für den Receiver.') };
     }
     for (var i = 0; i < plan.steps.length; i++) {
       var st = plan.steps[i];
@@ -212,7 +211,7 @@
     var cm = await commit(dev, progress);
     if (!cm.ok) { cm.role = role; if (cm.unconfirmed && bleKey) cm.text += ' ' + _t('Wurde ein BLE-Schlüssel gesendet, die Passphrase unter Zugang eingeben.'); return cm; }
     var text = _t('Fertig. Das Gerät startet neu.');
-    if (plan.skipped) text += ' ' + _t('WLAN und MQTT wurden übersprungen, sie gelten nur für den Receiver.');
+    if (plan.skipped) text += ' ' + _t('MQTT wurde übersprungen, es gilt nur für den Receiver.');
     return { ok: true, role: role, sent: plan.steps.map(function (s) { return s.label; }), skipped: plan.skipped, bleKey: bleKey, text: text };
   }
 
