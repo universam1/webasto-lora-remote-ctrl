@@ -32,6 +32,7 @@ struct HomeInput {
   uint16_t batt_mV = 0;
   bool rssiValid = false;    // RSSI of the last packet from the other device (sender: status, receiver: command)
   int16_t rssi_dBm = 0;
+  int8_t wifiRssi_dBm = 0;   // receiver: WiFi RSSI while associated, 0 unknown
 };
 
 // Icons in the status line (right aligned, in this order).
@@ -46,6 +47,7 @@ struct HomeText {
   char sub[40];      // one explaining sentence
   uint8_t icons;
   uint8_t radioBars;  // 0..4 filled bars of the radio icon, from rssi_dBm (0 = no RSSI known)
+  uint8_t wifiArcs;   // 1..3 arcs of the WiFi icon, from wifiRssi_dBm (3 when unknown)
   bool alert;        // full screen inverted
   char errTitle[16]; // alert: error name
   char errHint[40];  // alert: what to do
@@ -98,6 +100,13 @@ inline uint8_t radioBars(bool valid, int rssi_dBm) {
   return 1;
 }
 
+// Arcs of the WiFi icon: 3 at -67 dBm and above, 2 down to -75, 1 below. Unknown (0) shows 3, as before.
+inline uint8_t wifiArcs(int rssi_dBm) {
+  if (rssi_dBm == 0 || rssi_dBm >= -67) return 3;
+  if (rssi_dBm >= -75) return 2;
+  return 1;
+}
+
 // Home screen text: state, big value, side text, one sentence, icons.
 inline HomeText formatHome(const HomeInput& in) {
   using namespace home_detail;
@@ -110,6 +119,7 @@ inline HomeText formatHome(const HomeInput& in) {
   if (in.loraOk && !in.stale && in.haveData) t.icons |= kIconRadio;
   t.radioBars = radioBars(in.rssiValid, in.rssi_dBm);
   if (in.net == HomeNet::Up) t.icons |= kIconWifi;
+  t.wifiArcs = wifiArcs(in.wifiRssi_dBm);
   if (in.bleConnected) t.icons |= kIconBle;
   const bool err = oledErrorActive(p);
   if (err || !in.loraOk || in.busFault || in.stale) t.icons |= kIconWarn;

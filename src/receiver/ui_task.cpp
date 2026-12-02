@@ -198,6 +198,7 @@ wh::HomeInput makeHomeInput(const wh::SystemSnapshot& s, bool haveSnap) {
   const uint8_t st = netTaskLinkState();
   in.net = st == 2 ? wh::HomeNet::Up : (st == 1 ? wh::HomeNet::Connecting : wh::HomeNet::None);
   if (st == 0) in.net = wh::HomeNet::Connecting;  // configured but not connected yet
+  in.wifiRssi_dBm = netTaskWifiRssi();
 #endif
 #if defined(ENABLE_BLE) && ENABLE_BLE
   in.bleShown = ctx().bleOk.load();
