@@ -100,6 +100,24 @@ static void test_sentence_priority() {
   TEST_ASSERT_EQUAL_STRING(UI_TXT("Funkmodul defekt", "Radio module fault"), formatHome(in).sub);
 }
 
+static void test_radio_bars() {
+  TEST_ASSERT_EQUAL(0, radioBars(false, -40));
+  TEST_ASSERT_EQUAL(4, radioBars(true, -40));
+  TEST_ASSERT_EQUAL(4, radioBars(true, -100));
+  TEST_ASSERT_EQUAL(3, radioBars(true, -101));
+  TEST_ASSERT_EQUAL(3, radioBars(true, -115));
+  TEST_ASSERT_EQUAL(2, radioBars(true, -116));
+  TEST_ASSERT_EQUAL(2, radioBars(true, -125));
+  TEST_ASSERT_EQUAL(1, radioBars(true, -126));
+  TEST_ASSERT_EQUAL(1, radioBars(true, -140));
+  HomeInput in = base();
+  in.rssiValid = true;
+  in.rssi_dBm = -118;
+  TEST_ASSERT_EQUAL(2, formatHome(in).radioBars);
+  in.rssiValid = false;
+  TEST_ASSERT_EQUAL_MESSAGE(0, formatHome(in).radioBars, "no RSSI: empty bars, not full ones");
+}
+
 static void test_icons() {
   HomeInput in = base();
   in.net = HomeNet::Up;
@@ -232,6 +250,7 @@ int main() {
   RUN_TEST(test_heating_and_runon);
   RUN_TEST(test_error_alert);
   RUN_TEST(test_sentence_priority);
+  RUN_TEST(test_radio_bars);
   RUN_TEST(test_icons);
   RUN_TEST(test_pages_cycle);
   RUN_TEST(test_battery_page);
