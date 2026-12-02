@@ -134,6 +134,7 @@
     "Sende {0} ({1} von {2}) …": "Sending {0} ({1} of {2}) …",
     "Fertig. Das Gerät startet neu.": "Done. The device restarts.",
     "MQTT wurde übersprungen, es gilt nur für den Receiver.": "MQTT was skipped, it applies to the receiver only.",
+    "Achtung: keine Schlüssel gesendet, das Gerät behält seine bisherigen. Unter Zugang die Passphrase speichern und erneut einrichten.": "Note: no keys were sent, the device keeps its old ones. Save the passphrase under Access and set it up again.",
     "Der Sender nutzt das WLAN nur für Firmware-Updates. Leere Felder werden nicht gesendet und lassen den Wert auf dem Gerät unverändert.": "The sender uses the WiFi only for firmware updates. Empty fields are not sent and leave the value on the device unchanged.",
     "Lösche die Werte auf dem Gerät …": "Erasing the values on the device …",
     "Alles gelöscht. Das Gerät startet neu und nutzt die eingebauten Werte.": "All erased. The device restarts and uses the built-in values.",

@@ -488,3 +488,26 @@ test('update: a second command while it runs is refused', async () => {
   ble.disconnect();  // finishes the pending command and clears the 300 s timer
   assert.strictEqual((await p).ok, false);
 });
+
+test('names lose blanks at the edges, passwords keep them', async () => {
+  const f = S.cleanForm(form({
+    wifi: [{ ssid: ' Corp ', user: ' slang ', anonymousId: ' anon ', password: ' p w ' }, { ssid: 'Home ', password: 'secret12 ' }, {}],
+    mqtt: { broker: ' mq.example ', port: ' 1883 ', user: 'mobibluectrl ', password: ' pw ' }
+  }));
+  assert.deepStrictEqual([f.wifi[0].ssid, f.wifi[0].user, f.wifi[0].anonymousId, f.wifi[0].password], ['Corp', 'slang', 'anon', ' p w ']);
+  assert.deepStrictEqual([f.wifi[1].ssid, f.wifi[1].password], ['Home', 'secret12 ']);
+  assert.deepStrictEqual([f.mqtt.broker, f.mqtt.port, f.mqtt.user, f.mqtt.password], ['mq.example', '1883', 'mobibluectrl', ' pw ']);
+  const h = loadBle({ key: await B.deriveProvKey(CODE) });
+  const res = await h.ctx.Setup.runSetup(h.ctx.Ble.create({}), form({ mqtt: { broker: 'mq', port: '1883', user: 'ha ', password: 'pw' } }));
+  assert.ok(res.ok, res.text);
+  assert.deepStrictEqual(h.server.commands[0].slice(3), [0x5b, 0x07, ...str('mq'), ...str('ha'), ...str('pw')], 'the user goes out without the blank');
+  assert.match(res.text, /keine Schlüssel gesendet/, 'a setup without keys says so');
+});
+
+test('a blank at the edge of the passphrase does not change the keys', async () => {
+  const a = loadBle({ key: new Uint8Array(32) }), b = loadBle({ key: new Uint8Array(32) });
+  await a.ctx.Ble.setPassphrase('correct horse battery');
+  await b.ctx.Ble.setPassphrase(' correct horse battery ');
+  assert.strictEqual(hex(a.ctx.Ble.getKey()), hex(b.ctx.Ble.getKey()));
+  assert.strictEqual(hex(a.ctx.Ble.getLoraKey()), hex(b.ctx.Ble.getLoraKey()));
+});
