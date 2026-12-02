@@ -16,7 +16,7 @@ Parts
 Sources
 - Flange 32 x 27.2 x 4, plug 30 x 25.2 per slot, hook level: measured from the Printables STL "T5.1 dashboard 19mm".
 - Board 52 x 25.4 and feature positions: measured from docs/hw/TTGO-LoRa32V10.webp (52 mm = 663 px),
-  rotated by 180 degrees so that USB sits on the left. The OLED then needs U8G2_R2 in lib/common/oled_ui.cpp.
+  rotated by 180 degrees so that USB sits on the left. The firmware keeps U8G2_R0 in lib/common/oled_ui.cpp.
 - OLED module position (MOD_CX) corrected by +2 mm after a fit check on the real board.
 """
 import FreeCAD as App
