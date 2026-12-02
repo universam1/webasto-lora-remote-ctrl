@@ -81,6 +81,7 @@
 
   // Derives the BLE key K and the LoRa key from the passphrase and keeps only the two keys (hex) on this device.
   async function setPassphrase(p) {
+    p = String(p === undefined || p === null ? '' : p).trim(); // a keyboard blank at the edge would give other keys
     if (!p || p.length < BC.C.MIN_PASSPHRASE) throw new Error(_t('Mindestens {0} Zeichen', BC.C.MIN_PASSPHRASE));
     var k = await BC.deriveKey(p), l = await BC.deriveLoraKey(p);
     save(KEY_STORE, BC.hex(k));

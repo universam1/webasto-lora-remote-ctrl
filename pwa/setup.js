@@ -97,7 +97,19 @@
   function filledWifi(w) { return !!(w && w.ssid); }
   function filledMqtt(m) { return !!(m && m.broker); }
 
+  // Blanks at the edges of names (SSID, users, broker) come from phone keyboards and break the login (MQTT rc=5).
+  // Passwords stay as typed: a blank can be part of them.
+  function trim(s) { return String(s === undefined || s === null ? '' : s).trim(); }
+  function cleanForm(f) {
+    var o = Object.assign({}, f);
+    o.wifi = (f.wifi || []).map(function (w) { w = w || {}; return Object.assign({}, w, { ssid: trim(w.ssid), user: trim(w.user), anonymousId: trim(w.anonymousId) }); });
+    var m = f.mqtt || {};
+    o.mqtt = Object.assign({}, m, { broker: trim(m.broker), user: trim(m.user), port: trim(m.port) });
+    return o;
+  }
+
   function validate(f) {
+    f = cleanForm(f);
     var errs = [];
     function add(field, text) { errs.push({ field: field, text: text }); }
     function limit(field, where, key, value) {
@@ -176,6 +188,7 @@
   function failText(label, r) { return _t('{0}: {1}', label, r.text); }
 
   async function runSetup(dev, f, progress) {
+    f = cleanForm(f);
     var errs = validate(f);
     if (errs.length) return { ok: false, invalid: true, field: errs[0].field, text: errs[0].text };
     var c = await connect(dev, normalizeCode(f.code), progress);
@@ -198,6 +211,7 @@
     if (!cm.ok) { cm.role = role; return cm; }
     var text = _t('Fertig. Das Gerät startet neu.');
     if (plan.skipped) text += ' ' + _t('MQTT wurde übersprungen, es gilt nur für den Receiver.');
+    if (!f.bleKey && !f.loraKey) text += ' ' + _t('Achtung: keine Schlüssel gesendet, das Gerät behält seine bisherigen. Unter Zugang die Passphrase speichern und erneut einrichten.');
     return { ok: true, role: role, sent: plan.steps.map(function (s) { return s.label; }), skipped: plan.skipped, text: text };
   }
 
@@ -216,7 +230,7 @@
 
   return {
     OP: OP, TYPE: TYPE, ALPHABET: ALPHABET, CODE_LEN: CODE_LEN, MAX_CMD: MAX_CMD, LIM: LIM,
-    normalizeCode: normalizeCode, validCode: validCode, utf8Len: utf8Len,
+    normalizeCode: normalizeCode, validCode: validCode, utf8Len: utf8Len, cleanForm: cleanForm,
     parsePort: parsePort, encodeString: encodeString, encodeWifiSlot: encodeWifiSlot, encodeMqtt: encodeMqtt,
     encodeCommand: encodeCommand, setArgs: setArgs, buildSet: buildSet, buildClear: buildClear, buildCommit: buildCommit,
     validate: validate, codeErrors: codeErrors, buildSteps: buildSteps, runSetup: runSetup, runClear: runClear
