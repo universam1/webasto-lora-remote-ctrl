@@ -100,11 +100,9 @@ Planned work, untested hypotheses and known gaps. The reference docs hold verifi
 ## MQTT and Home Assistant ([mqtt-ha.md](mqtt-ha.md))
 
 - Add discovery entities for the climate status (`state.climate`: off, idle, starting, heater_running, pause, sensor_fault, low_voltage, failed) and the remaining session time (`state.remaining`, min). The JSON already carries both, so the dashboard cannot show "Klima pausiert" or "Klima bis ..." only for lack of entities.
-- OTA over MQTT is not usable: `MQTT_ENABLE_OTA` is commented out in `platformio.ini`, and `MQTTClient::setOTAUpdater` is never called, so `ota/update` only returns an error status. Either register an `OTAUpdater` in the receiver (and block OTA while the heater runs) or delete `lib/common/ota_updater.*` and the OTA code in `mqtt_client.cpp`.
-- sw_version and origin sw in `lib/common/mqtt_discovery.h` read "1.0.0". Decide on a firmware version string.
+- OTA from GitHub releases for the receiver. The sender has no WiFi. The receiver build has `ota_0` and `ota_1` (1.9 MB each, the image is 1.3 MB) and the certificate bundle for HTTPS (`CONFIG_MBEDTLS_CERTIFICATE_BUNDLE`). Open: `CONFIG_APP_ROLLBACK_ENABLE` is off, there is no signature check, and `lib/common/ota_updater.*` is not wired in. Blocker: the image carries `LORA_PSK_HEX`, the BLE key and the WiFi and MQTT credentials from `credentials.h`, so a release built in CI on a public repository would have dummy secrets, and one built with real secrets would publish them. Options: move the secrets to NVS so one public image fits every device, or use a private repository with a read-only token on the device. Then: trigger only on request, blocked while the heater is busy, version compare against `FW_VERSION`, redirect to `objects.githubusercontent.com` with a large enough request buffer.
 - The template documents only WPA2-Enterprise credentials (`MQTT_WIFI_*`). `MQTT_WIFI_IDENTITY` is defined there but not read by the code.
 - `MQTT_USERNAME` and `MQTT_PASSWORD` go over plain TCP. Add TLS (port 8883) if the broker is not on a trusted network.
-- The `state` topic is not retained, so Home Assistant shows unknown values for up to 60 s after its own restart. Consider publishing it retained.
 
 ## BLE and PWA ([ble-pwa.md](ble-pwa.md))
 

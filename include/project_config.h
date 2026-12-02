@@ -95,6 +95,12 @@ static_assert(sizeof(BLE_PASSPHRASE) - 1 >= 12, "include/credentials.h: BLE_PASS
 #define RX_SLEEP_FLOOR_MS 500
 #endif
 
+// Firmware version (SemVer), reported to Home Assistant as sw_version. Bump it with every change to
+// the firmware (CLAUDE.md, Rules).
+#ifndef FW_VERSION
+#define FW_VERSION "1.1.0"
+#endif
+
 // -------------------------
 // LoRa radio configuration
 // -------------------------

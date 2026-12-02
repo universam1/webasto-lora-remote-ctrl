@@ -1,6 +1,6 @@
 # MQTT and Home Assistant
 
-The receiver build publishes its state to an MQTT broker and accepts commands from it. Home Assistant finds the entities through MQTT discovery. The sender has no MQTT. The code is `lib/common/mqtt_client.*`, `mqtt_codec.h`, `mqtt_discovery.h` and `net_task.*`; the host tests are in `test/test_mqtt_codec/`. The Lovelace dashboard is described in `homeassistant/README.md`.
+The receiver build publishes its state to an MQTT broker and accepts commands from it. Home Assistant finds the entities through MQTT discovery and shows `FW_VERSION` as the device software version. The sender has no MQTT. The code is `lib/common/mqtt_client.*`, `mqtt_codec.h`, `mqtt_discovery.h` and `net_task.*`; the host tests are in `test/test_mqtt_codec/`. The Lovelace dashboard is described in `homeassistant/README.md`.
 
 ## Current facts
 
@@ -30,7 +30,7 @@ The receiver build publishes its state to an MQTT broker and accepts commands fr
 | Topic | Payload | Retained | When |
 | --- | --- | --- | --- |
 | `availability` | `online` or `offline` | yes | connect, last will |
-| `state` | JSON state document, below | no | see "State publishing" |
+| `state` | JSON state document, below | yes | see "State publishing" |
 | `last_cmd/state` | `{"src":"mqtt","result":"ok","tag":3}` | no | result of an MQTT command |
 | `mode/state` | `heat` when the phase is heating, else `off` | yes | with `state` |
 | `temperature/state` | interior temperature, else heater coolant, `21.0` (degC, one decimal) | yes | with `state`, when known |
@@ -50,7 +50,7 @@ The receiver build publishes its state to an MQTT broker and accepts commands fr
 - `state` is published on change at most every 10 s, and at least every 60 s. It is also published at once after a reconnect, after a command result, after a duration was stored while the climate was off, and when the power task asks for it.
 - Values that are unknown or stale are omitted from the JSON. Home Assistant shows them as unknown through the `is defined` check in each value template.
 - Freshness: outside temperature, voltage, ignition, engine running and engine coolant are omitted when older than 10 min. Engine speed, vehicle speed, clutch, brake and the door, low beam and reverse signals are omitted when older than 5 s. The cabin blower needs the ignition seen within the last 120 s and on. Odometer and fuel level stay after the last value, also while parked.
-- `state` is not retained, so after a Home Assistant restart the sensors stay unknown until the next publish, at most 60 s.
+- `state` is retained, so Home Assistant has the last document right after its own restart. The availability topic marks the entities unavailable while the receiver is offline.
 
 ### State JSON fields
 

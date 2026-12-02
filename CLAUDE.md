@@ -36,6 +36,7 @@ The code and `docs/` are the only sources of facts. This file holds rules and po
 - Keep loops non-blocking. No long `delay()` while the heater runs.
 - The boards are 433 MHz variants. Other bands give no reception (RSSI -157).
 - Never commit `include/credentials.h` or `include/ble_key.h`.
+- Bump `FW_VERSION` in `include/project_config.h` yourself, following SemVer, in every commit that changes the firmware: patch for a fix, minor for a new feature or a visible behaviour change, major for an incompatible change such as a new `kMagicVersion`. Commits that touch only docs, tests, tools or CI keep the version.
 
 ## Documentation
 

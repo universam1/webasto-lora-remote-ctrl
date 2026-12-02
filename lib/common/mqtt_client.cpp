@@ -191,7 +191,7 @@ bool MQTTClient::publishAvailability(bool available) {
 
 bool MQTTClient::publishSnapshot(const wh::SystemSnapshot& snap, const char* stateJson) {
   if (!mqtt_.connected()) return false;
-  const bool ok = mqtt_.publish(MQTT_T_STATE, stateJson, false);
+  const bool ok = mqtt_.publish(MQTT_T_STATE, stateJson, true);
 
   // Legacy topics, fed from the same snapshot.
   publishState(snap.heater.phase == wh::HeaterPhase::Heating ? "heat" : "off");
