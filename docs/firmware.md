@@ -242,7 +242,7 @@ The PWA has its own language switch, see [ble-pwa.md](ble-pwa.md), section PWA.
 
 Options are `-D` flags in `build_flags` of the environment, or `#define`s before `include/project_config.h` is read. `include/project_config.h` holds the defaults. `include/credentials.h` is mandatory for every role and holds `LORA_PSK_HEX`, `BLE_PASSPHRASE` (at least 12 characters, needed with `ENABLE_BLE`) and the WiFi and MQTT credentials. The build stops without it.
 
-`platformio.ini` ships bench values in `[env:receiver]` and `[env:sender]` (`RX_ACTIVE_IDLE_MS`, `RX_PASSIVE_INTERVAL_MS`, `RX_POWER_STATS`, `SENDER_DEEP_SLEEP_MS`). `DISABLE_SLEEP=1` in `[env]` is not read by any source file.
+`platformio.ini` ships no bench values. `DISABLE_SLEEP=1` in `[env]` is not read by any source file.
 
 | Flag | Applies to | Default | Effect |
 |---|---|---|---|
@@ -259,7 +259,7 @@ Options are `-D` flags in `build_flags` of the environment, or `#define`s before
 | `CLIMATE_MIN_PAUSE_MS` | receiver | 120000 | Pause after a run ends, see Climate controller. |
 | `LORA_SENDER_ACTIVE_MS`, `LORA_STATUS_INTERVAL_RUNNING_MS`, `LORA_STATUS_INTERVAL_CLIMATE_MS`, `LORA_STATUS_INTERVAL_IDLE_MS`, `LORA_STATUS_MIN_GAP_MS` | receiver | 1800000, 15000, 30000, 120000, 5000 | Send policy, see LoRa airtime behaviour. |
 | `SENDER_JOB_TIMEOUT_MS`, `SENDER_KEEPALIVE_MS`, `SENDER_USER_ACTIVE_MS`, `SENDER_INACTIVE_HINT_MS`, `SENDER_STATUS_INTERVAL_MS` | sender | 20000, 600000, 120000, 1800000, 10000 | Timing of jobs, keep-alive, activity, the weak-link hint and BLE staleness. Defined in `src/sender/main.cpp`. |
-| `SENDER_DEEP_SLEEP_MS` | sender | 180000, 30000 in `[env:sender]` | Idle time before deep sleep. 0 disables deep sleep. |
+| `SENDER_DEEP_SLEEP_MS` | sender | 180000 | Idle time before deep sleep. 0 disables deep sleep. |
 | `SENDER_DEFAULT_CLIMATE_C`, `SENDER_DEFAULT_CLIMATE_MIN` | sender | 20, 120 | Target and duration behind the menu item Klima starten. |
 | `DEFAULT_RUN_MINUTES` | sender | 30 | Run time of Heizen and `start` until `run <min>` changes it. |
 | `UI_LANG_EN` | sender, receiver | undefined (German) | English OLED texts and decimal point. |
