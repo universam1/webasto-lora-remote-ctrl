@@ -20,7 +20,7 @@ namespace ble {
 // chunk could be sent for 10 s). Chunks go to the requesting connection only, at most a few per 100 ms
 // service tick, and a chunk the stack cannot take is retried on the next tick (never blocks the host task).
 #define BLE_CHR_HISTORY_UUID "7e5a0006-4b1d-4c5e-9a3f-2f6d0c1b8a10"
-// Handshake (docs/ble-app-auth.md): write + notify, plain. There is no BLE pairing; every other
+// Handshake (docs/ble-pwa.md): write + notify, plain. There is no BLE pairing; every other
 // characteristic carries frames sealed with the session key (lib/webasto_core/ble_session.h).
 #define BLE_CHR_AUTH_UUID "7e5a0007-4b1d-4c5e-9a3f-2f6d0c1b8a10"
 

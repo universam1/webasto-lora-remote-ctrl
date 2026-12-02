@@ -191,7 +191,7 @@ receiver, key from the passphrase via PBKDF2 in WebCrypto, AES-GCM and a counter
 Cost: a recorded handshake allows offline guessing of a weak passphrase; LE Secure Connections
 "Just Works" without bonding underneath still gives ECDH against eavesdroppers (not tested with
 Chrome on Android). `watchAdvertisements()` exists only in Chrome. **Decided and implemented
-2026-11-30:** application-level authentication only, no BLE pairing; see `docs/ble-app-auth.md`.
+2026-11-30:** application-level authentication only, no BLE pairing; see `docs/ble-pwa.md`.
 
 **CAN transceiver Rs pin.** SN65HVD230 supply current is 10 mA typical (17 mA max) in normal
 mode and 370 uA (600 uA max) in standby, with the receiver still active

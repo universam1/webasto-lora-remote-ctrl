@@ -242,7 +242,7 @@
     }
   };
 
-  // Handshake on the Auth characteristic (docs/ble-app-auth.md). Resolves with the parsed info.
+  // Handshake on the Auth characteristic (docs/ble-pwa.md). Resolves with the parsed info.
   Ble.prototype._authenticate = async function (auth) {
     var self = this;
     var key = loadKey();

@@ -101,7 +101,7 @@ PWA is connected to stops advertising, so it will not show up in a scan.
 
 ### Authentication
 
-There is no BLE pairing (`docs/ble-app-auth.md`). Every call connects, runs HELLO, CHALLENGE, PROOF
+There is no BLE pairing (`docs/ble-pwa.md`). Every call connects, runs HELLO, CHALLENGE, PROOF
 and OK on the Auth characteristic and then exchanges only sealed frames (AES-128-GCM, one counter
 per direction, the characteristic number as AAD). `webasto_serial_debug/ble_auth.py` mirrors
 `lib/webasto_core/ble_session.h` and `pwa/blecrypto.js`; it checks the server MAC before it sends the

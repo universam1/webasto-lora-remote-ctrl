@@ -129,7 +129,7 @@ bool BleServer::startStack() {
 
   if (!NimBLEDevice::init(deviceName)) return false;
   NimBLEDevice::setMTU(kMtu);
-  NimBLEDevice::setSecurityAuth(false, false, false);  // no pairing: see docs/ble-app-auth.md
+  NimBLEDevice::setSecurityAuth(false, false, false);  // no pairing: see docs/ble-pwa.md
   NimBLEDevice::setSecurityIOCap(BLE_HS_IO_NO_INPUT_OUTPUT);
 
   server_ = NimBLEDevice::createServer();
