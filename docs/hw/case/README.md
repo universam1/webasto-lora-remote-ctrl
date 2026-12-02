@@ -77,14 +77,14 @@ FreeCAD's "Front" view only shows a thin side.
 | Board | `BW, BH = 52 × 25.4`, `PCB_T = 1.6`, `GAP = 0.1`, `OLED_H = 4`, `CLR = 0.6` | Measured from `../TTGO-LoRa32V10.webp` (52 mm ≈ 663 px). There are no ribs any more (solder joints): the OLED glass sits against the front skin and carries the board. `CLR` is the air around the board in y; in x the board is 1.0 mm from the clips. |
 | Board orientation | — | Rotated 180° against the photo so USB is on the left. **Display rotation in firmware (`U8G2_R0`) is already correct, do not change it.** |
 | OLED window | `OLED_WIN_W, OLED_WIN_H = 27 × 12.5`, `MOD_*` | Top edge flush with the top of the OLED glass. The lower part of the glass is not active area and stays hidden. `OLED_CY` is derived from the module, so the window follows when `MOD_*` changes. `MOD_CX = 31.8` (was 29.8): window moved 2 mm away from the buttons after the first print. |
-| Buttons (RST/PRG) | `BTN_X = 4.5`, `BTN_EDGE = 4.2`, `TAB_R = 2.2`, `SLOT_W = 0.6`, `BRIDGE_DEG = 28`, `PLUNGER_R = 0.9`, `PLUNGER_GAP = 0.4` | Round C-shaped flex tabs in the front skin with a plunger. Placed symmetric about the board centre line. The plunger ends 0.4 mm above the button cap, so the tab does not hold the button down. |
+| Buttons (RST/PRG) | `BTN_X = 4.5`, `BTN_EDGE = 4.2`, `TAB_R = 2.2`, `SLOT_W = 0.6`, `BEAM_L = 8`, `BEAM_W = 1.4`, `PLUNGER_R = 0.9`, `PLUNGER_GAP = 0.4` | Round keyhole flex tabs in the front skin: the disc with the plunger hangs on a straight cantilever arm (length `BEAM_L`, pointing towards the OLED window, fixed at its far end). The arm is 1.0 mm thick, so it bends out of the plane and its stress runs along the print layers. Placed symmetric about the board centre line. The plunger ends 0.4 mm above the button cap, so the tab does not hold the button down. |
 | USB | `USB_Y`, `USB_SLOT_W` | Slot through the left wall at the corner. |
 | Blende | `LID_T = 1.2`, `CABLE_W, CABLE_H = 10 × 5`, `CLIP_FLEX = 1.0` | Inside the walls, flush with `WALL_END`. Small cable opening. Notches at the clips give them room to flex. Two M2-ish screws into `BOSS_*` (`BOSS_X` follows the board end), two standoffs hold the board against the front skin. |
 
 ## Design decisions (from the user, keep them)
 
 - No solid block behind the board: the space is for cables.
-- Flex tabs small and round, not large rectangular ones.
+- Flex tabs small and round, not large rectangular ones. The arm length sets the stiffness (about 1/L³): lengthen `BEAM_L` for softer, shorten for stiffer.
 - Front edge rounded like the T5.2 original, not chamfered.
 - Side walls follow the outer contour; the Blende sits flush with their ends.
 - Clips stand free of the side walls, are longer than the walls and latch into the dash frame.

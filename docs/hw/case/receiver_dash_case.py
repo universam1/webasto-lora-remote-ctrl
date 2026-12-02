@@ -46,7 +46,8 @@ BTN_H = 2.5
 USB_Y, USB_SLOT_W = 12.3, 10.5
 
 # --- round button tabs ---
-TAB_R, SLOT_W, BRIDGE_DEG, PLUNGER_R, PLUNGER_GAP = 2.2, 0.6, 28.0, 0.9, 0.4
+TAB_R, SLOT_W, PLUNGER_R, PLUNGER_GAP = 2.2, 0.6, 0.9, 0.4
+BEAM_L, BEAM_W = 8.0, 1.4
 
 # --- snap clips: free tongues rooted on the front skin, inside the short walls ---
 CLIP_X, CLIP_T, CLIP_W = OPEN_W / 2 - 0.2, 0.8, 5.0
@@ -94,13 +95,12 @@ def retention_clips():
 
 
 def round_tab(body, bx, by):
-    h = SKIN + 0.02
-    n = 360.0 - BRIDGE_DEG
-    outer = Part.makeCylinder(TAB_R + SLOT_W, h + 1, V(bx, by, -1), V(0, 0, 1), n)
-    inner = Part.makeCylinder(TAB_R, h + 1, V(bx, by, -1), V(0, 0, 1), n)
-    ring = outer.cut(inner)
-    ring.rotate(V(bx, by, 0), V(0, 0, 1), BRIDGE_DEG / 2)
-    body = body.cut(ring)
+    h = SKIN + 1.02
+    hw = BEAM_W / 2
+    tab = Part.makeCylinder(TAB_R, h, V(bx, by, -1)).fuse(box(bx, bx + BEAM_L, by - hw, by + hw, -1, SKIN + 0.02))
+    out = Part.makeCylinder(TAB_R + SLOT_W, h, V(bx, by, -1)).fuse(
+        box(bx, bx + BEAM_L, by - hw - SLOT_W, by + hw + SLOT_W, -1, SKIN + 0.02))
+    body = body.cut(out.cut(tab))
     return body.fuse(Part.makeCylinder(PLUNGER_R, ZP - BTN_H - PLUNGER_GAP - SKIN + 0.02, V(bx, by, SKIN - 0.02)))
 
 
