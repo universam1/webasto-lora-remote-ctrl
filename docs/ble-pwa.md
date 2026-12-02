@@ -1,83 +1,187 @@
-# BLE application-level authentication (profile v2)
+# BLE and PWA
 
-Status 2026-11-30: implemented, builds and host tests pass; not yet tested on a device.
+Receiver and sender expose the same GATT profile (profile v2) through `BleServer` (`lib/ble_gatt`). The PWA in `pwa/` is the client. Both ends authenticate with a shared passphrase in the application; there is no BLE pairing and no bond slot per phone. Host logic is in `lib/webasto_core/ble_profile.h`, `ble_session.h`, `ble_name.h`, `sender_ble_map.h` and `lib/ble_gatt/ble_cmd.h`.
 
-## Why
+Status: implemented. Handshake and connection work on the receiver (connect 2.8 s, handshake 0.35 s, measured with the `ble_auth` tool of `mcp-serial-debug` while BLE was kept on in Sleep, see [power](power.md)). The PWA against a device and two phones at once are not tested.
 
-This replaces the earlier BLE passkey bonding, which needed a pairing dialog and a bond slot per
-phone. Decision 2026-11-30: no BLE pairing at all. The phone knows a
-long passphrase; authentication and encryption run in the application. Sender and receiver use
-the same `BleServer`, so both switch.
+## Authentication design
 
-Accepted trade-off: there is no ECDH underneath. Whoever records a handshake can guess the
-passphrase offline, so the passphrase must be long (build stops below 12 characters) and the key
-derivation slow (PBKDF2).
+BLE pairing is off (`setSecurityAuth(false, false, false)`). The phone holds a passphrase, and authentication and encryption run in the application. There is no ECDH underneath, so whoever records a handshake can guess the passphrase offline. The passphrase must therefore be at least 12 characters (the build stops below that, `static_assert` in `include/project_config.h`) and the key derivation is slow (PBKDF2, 20000 iterations).
 
-## Key
+Setup:
 
-`K = PBKDF2-HMAC-SHA256(passphrase, salt "webasto-ble-v2", 20000 iterations, 32 bytes)`.
-The firmware derives K once when BLE starts; the PWA derives it from the passphrase the user
-enters once and keeps only K (not the passphrase) in `localStorage`.
+- `BLE_PASSPHRASE` is defined in `include/credentials.h`, the same value on sender and receiver and in the PWA.
+- `tools/ble_key.py` (PlatformIO pre-script) derives K at build time and writes `include/ble_key.h` (`kBleKey`, gitignored). The device never runs PBKDF2 and the passphrase is not in the firmware image.
+- The PWA derives K with WebCrypto from the passphrase entered once under Einstellungen, Zugang. It stores only K (hex, `localStorage` key `bleKeyV2`), not the passphrase.
 
-## Handshake (characteristic Auth `7e5a0007-...`, write + notify, no BLE security)
+`K = PBKDF2-HMAC-SHA256(passphrase, salt "webasto-ble-v2", 20000 iterations, 32 bytes)`. Salt and iteration count come from `ble_session.h`; `ble_key.py` reads them from there.
+
+## GATT profile
+
+Service `7e5a0001-4b1d-4c5e-9a3f-2f6d0c1b8a10`. The characteristic UUIDs differ in the 4th hex digit of the first group.
+
+| UUID | Name | Properties | Content |
+| --- | --- | --- | --- |
+| `7e5a0002-...` | Info | read | one plain byte `02` (profile version). The real info arrives sealed inside OK. |
+| `7e5a0003-...` | Status | notify, sealed | 43 bytes, see below |
+| `7e5a0004-...` | Command | write with response, sealed | `[op u8][cmdId u8][args]` |
+| `7e5a0005-...` | Result | notify, sealed | `[cmdId][stage][result][detail]` |
+| `7e5a0006-...` | History | notify, sealed | receiver only, see below |
+| `7e5a0007-...` | Auth | write, notify, plain | handshake |
+
+The service UUID is in the advertisement, the name in the scan response. ATT MTU is 247. Advertising interval is 1600..1680 units of 0.625 ms (1.00 to 1.05 s). Connection interval is 30 to 50 ms, supervision timeout 4 s. UUIDs are fixed; changing them needs a change in `pwa/ble.js`.
+
+Info (sealed, inside OK): `[ver u8 = 1][role u8: 0 receiver, 1 sender][transport u8: 0 CAN, 1 W-BUS, 2 none][fw: ASCII, up to 16 bytes]`.
+
+### Status layout (little endian)
+
+Fields are only appended and the version byte stays 1. Readers accept 34, 35, 41 and 43 bytes (34 without S_TX_DBM, 35 without the vehicle block 35..40, 41 without the body block 41..42) and treat missing fields as unknown. Sentinels: temperatures INT16_MIN, voltage 0, odometer 0xFFFFFFFF, rpm and speed 0xFFFF, fuel level 0xFF, gear 0xFF.
+
+| Byte | Field | Format |
+| --- | --- | --- |
+| 0 | version | u8 = 1 |
+| 1 | flags | b0-2 phase, b3 bus awake, b4 climate active, b5 interior valid, b6 transport healthy, b7 ignition on |
+| 2 | error | b0-3 error code, b4 stored, b5 kl30 lost, b6 assumed, b7 stale |
+| 3 | climate state | `ClimateStatus` |
+| 4 | heating power | u16, W |
+| 6 | fuel used | u16, ml |
+| 8 | fuel rate | u16, ml/h |
+| 10 | interior | i16, 0.1 degC |
+| 12 | outside | i16, 0.1 degC |
+| 14 | heater coolant | i16, 0.1 degC |
+| 16 | engine coolant | i16, 0.1 degC (0x35B) |
+| 18 | supply voltage | u16, mV |
+| 20 | odometer | u32, km |
+| 24 | target | u8, degC |
+| 25 | duration (configured) | u16, min |
+| 27 | remaining | u16, min |
+| 29 | RSSI | i8, sender only (receiver 0) |
+| 30 | SNR | i8, sender only |
+| 31 | link age | u8, s, age of the last LoRa status on the sender, 255 saturates (receiver 0) |
+| 32 | last command id | u8 |
+| 33 | last command result | `CmdResult` |
+| 34 | TX power | u8, dBm of this device (2..20), other values unknown |
+| 35 | engine speed | u16, rpm (0x35B) |
+| 37 | vehicle speed | u16, 0.1 km/h (0x359) |
+| 39 | fuel level | u8, litres (0x621, scale unconfirmed) |
+| 40 | vehicle | b0 engine running, b1 clutch pressed, b2 brake pressed, b4 engine-running known, b5 pedals known |
+| 41 | body | b0 driver door open, b1 low beam on, b2 reverse gear, b3 cabin blower on, b4 auxiliary heater (Zuheizer) run, b5 door, low beam and reverse known (0x470), b6 blower known (0x5E1, ignition on), b7 TX power Auto is on |
+| 42 | gear | u8: 0 none (standing, clutch pressed, no match), 1..3, 4 higher (4th or 5th), 0xFF unknown |
+
+Phase values: 0 Unknown, 1 Off, 2 Heating, 3 RunOn, 4 Ventilating, 5 Error. Climate state values: 0 Off, 1 Idle, 2 Starting, 3 HeaterRunning, 4 Pause, 5 SensorFault, 6 LowVoltage, 7 Failed.
+
+The vehicle and body blocks exist only on the CAN receiver, not over LoRa. Gear is derived from rpm and speed (1st to 3rd measured, higher gears shown as "higher"). A heater run the vehicle started itself with the engine running (combustion bit without the control LED, roof unit off) stays phase Heating and sets body b4; the PWA and both OLEDs show it as "Zuheizer läuft". The same flag is in MQTT and in LoRa errClimate bit 6. LoRa packet layout: [protocol](protocol.md). MQTT topics and Home Assistant entities: [mqtt-ha](mqtt-ha.md).
+
+Status notification timing: a change of flags, error, climate state, target, last command id or result, engine start or stop, or any body byte goes out at once. Other changes go out at most every 1000 ms. A heartbeat goes out every 5000 ms while a client is subscribed.
+
+### Commands and results
+
+| Op | Name | Args |
+| --- | --- | --- |
+| 1 | Heat | none |
+| 2 | Stop | none |
+| 3 | ClimateSet | `[targetC u8 10..24][durationMin u16 LE 10..480]`, also enables the session |
+| 4 | ClimateOff | none |
+| 5 | Query | none |
+| 6 | TxPower | `[dbm u8 2..20, 0 = Auto]`, sets the radio of the device the PWA is connected to, nothing goes over the air |
+| 7 | HistoryGet | `[maxAgeMin u16 LE, 0 = everything]`, receiver only |
+
+`cmdId` is non-zero. Ops from 0x20 up are reserved. Result stages: 0 QUEUED, 1 SENT, 2 ACKED, 3 DONE, 4 FAILED. Result codes (`CmdResult`): 0 Pending, 1 Ok, 2 OkUnconfirmed, 3 NotAdopted, 4 Unsupported, 5 Busy, 6 NoBus, 7 BusOff, 8 Timeout, 9 LowMemory. The detail byte is 0. A command with an unknown op, bad length or out-of-range argument is answered FAILED with Unsupported when the cmdId is known. A full command queue answers Busy. Ventilation is not available over CAN.
+
+### History download (receiver)
+
+The PWA subscribes to History, then writes HistoryGet. Result shows QUEUED when the download starts and DONE with Ok at the end. FAILED reasons: Busy (a download runs), Unsupported (sender has no history), LowMemory (heap guard), Timeout (no chunk could be sent for 10 s). Chunks go only to the requesting connection. A chunk the stack cannot take is sealed again on the next tick with a new counter.
+
+Each History notification is `[kind u8][seq u8][payload]`. `seq` starts at 0 with the header and counts up per notification, oldest sample first.
+
+- kind 0 header: `[ver u8][cmdId u8][total u16][n1min u16][ageT1 u32][ageT2 u32][periodT1 u8 s][periodT2 u8 s][recBytes u8]`. `total` records follow, the first `n1min` are tier-2 buckets (120 s), the rest are 10 s samples. `ageT1` is the ms since the newest tier-1 sample, `ageT2` the ms since the start of the newest bucket.
+- kind 1 data: records of 8 bytes (`history_ring.h` `packRecord`), at most (MTU - 3 - 2) / 8 per notification.
+- kind 2 end: `[chunks u16][records u16][status u8: 0 ok, 1 cut short]`.
+
+Record age: tier 1 record j (0 = oldest) is `ageT1 + (n1 - 1 - j) * periodT1`; tier 2 record j is `ageT2 + (n2 - 1 - j) * periodT2` (start of the bucket). The PWA subtracts the age from its receive time.
+
+## Handshake (Auth characteristic, no BLE security)
 
 | Step | Direction | Bytes |
 | --- | --- | --- |
 | HELLO | C -> S | `01` `cn[16]` |
 | CHALLENGE | S -> C | `02` `sn[16]` `HMAC(K, "WBS2" cn sn)[0..16]` |
 | PROOF | C -> S | `03` `HMAC(K, "WBC2" cn sn)[0..16]` |
-| OK | S -> C | `04` |
-| FAIL | S -> C | `05` (then disconnect) |
+| OK | S -> C | `04` followed by the sealed Info frame (AAD 2) |
+| FAIL | S -> C | `05`, then the server disconnects |
 
-The client checks the server MAC before it sends its proof, so it never answers a fake receiver.
-Session key `SK = HMAC(K, "WBK2" cn sn)[0..16]`, AES-128. cn and sn come from `esp_random()` /
-`crypto.getRandomValues()`. A connection that is not authenticated within 5 s is dropped; a
-failed proof drops it at once.
+The client checks the server MAC before it sends its proof, so it never answers a fake receiver. Session key `SK = HMAC(K, "WBK2" cn sn)[0..16]`, AES-128. cn and sn come from `esp_random()` and `crypto.getRandomValues()`. The server drops a connection that is not authenticated within 5 s and drops it at once after a failed proof. The PWA waits 4 s for each handshake message. After OK the server notifies the current Status once when the client is subscribed.
 
 ## Sealed frames (Info, Status, Command, Result, History)
 
 `[ctr u32 LE][AES-128-GCM ciphertext][tag 16]`, 20 bytes overhead.
 
 - IV (12 bytes): `[dir][0 x 7][ctr u32 LE]`, dir `0x53` server to client, `0x43` client to server.
-- AAD: one byte, the characteristic number (2 Info, 3 Status, 4 Command, 5 Result, 6 History),
-  so a frame cannot be moved to another characteristic.
-- One counter per direction and connection, starting at 1, shared by all characteristics.
-  The receiver of a frame accepts only a counter above the last accepted one.
-- No characteristic is readable any more. After OK the server notifies Info and the current
-  Status once; the PWA no longer calls `readValue()`.
-- Notifications go to each authenticated connection separately (own SK and counter). History
-  chunks go only to the connection that asked; the usable chunk payload shrinks by 20 bytes.
+- AAD: one byte, the characteristic number (2 Info, 3 Status, 4 Command, 5 Result, 6 History), so a frame cannot be moved to another characteristic.
+- One counter per direction and connection, starting at 1, shared by all characteristics. The receiver of a frame accepts only a counter above the last accepted one. Gaps are allowed.
+- Notifications go to each authenticated connection separately (own SK and counter). Command frames from an unauthenticated, forged or replayed sender get no answer.
+- The usable History chunk payload is the MTU minus 3 minus 20 bytes.
 
 ## Threading
 
-NimBLE callbacks never notify and never do crypto. They claim or free a connection slot
-(atomic handle) and copy every incoming write (Auth, Command) and subscribe into one SPSC ring.
-`service()` (owner task) owns all session state: it picks up connects and disconnects, runs the
-handshake, opens commands, seals and notifies, and drops links after the 5 s auth timeout.
+NimBLE callbacks never notify and never do crypto. They claim or free a connection slot (atomic handle) and copy every incoming write (Auth, Command) and subscribe event into one single-producer ring of 8 entries; a full ring drops the write and the client times out. `service()` in `bleTask` (core 0, priority 2, 100 ms tick, 4096 byte stack) is the only caller of NimBLE notify. It owns all session state: it picks up connects and disconnects, runs the handshake, opens commands, seals and notifies, and applies the 5 s auth timeout. `CONFIG_BT_NIMBLE_MAX_CONNECTIONS` is 2; `BleServer` has 3 session slots. Advertising restarts after a connect while a connection is free, and after every disconnect.
 
-PBKDF2 runs once in `BleServer::begin()` (from `setup()`), at 240 MHz (not measured). Open: whether that is acceptable at boot, or whether K should be cached in
-NVS after the first derivation.
+## Device names and connecting
 
-## Checklist
+Each unit advertises a name from the last two bytes of its Bluetooth MAC (`lib/webasto_core/ble_name.h`): `Webasto-RX-XXXX` for the receiver and `Webasto-TX-XXXX` for the sender, XXXX in uppercase hex. The name is printed once in the serial log at start (`[setup] BLE name: ...`).
 
-- [x] `lib/webasto_core/ble_session.h`: layouts, counter check, frame build/parse (pure)
-- [x] `lib/ble_gatt/ble_crypto.{h,cpp}`: PBKDF2, HMAC, GCM via mbedtls
-- [x] `BleServer`: Auth characteristic, slots with session, per-connection notify, timeout,
-      BLE security off, bonding and the "clear bonds" menu item removed
-- [x] sender + receiver: `BLE_PASSPHRASE`, config checks, template
-- [x] native tests (`test/test_ble_session`)
-- [x] PWA: passphrase entry, `blecrypto.js` (WebCrypto), handshake in `ble.js`, tests
-- [x] README / power: pairing text updated
-- [x] build sender + receiver (espressif32 6.12.0): sender flash 53.8 %, receiver flash 67.9 %,
-      RAM 18.5 %
-- [ ] device test: handshake time (PBKDF2 at boot on the ESP32), free heap, PWA on
-      Android, wrong passphrase, two phones at once, history download
+"Verbinden" opens the browser chooser, filtered on the service UUID, so it lists receiver and sender. The first connection needs the chooser once. The PWA stores the device id and name and the role, and reconnects without the chooser where the browser provides `navigator.bluetooth.getDevices()` and `watchAdvertisements()` (Chrome on Android; possibly behind the flag `enable-web-bluetooth-new-permissions-backend`, not verified). Otherwise the button stays. To switch units: Trennen, then Verbinden.
+
+Auto-connect behavior:
+
+- It runs only while the page is visible and continues on the next visibility change or with "Erneut suchen".
+- It waits up to 8 s for one advertisement of the stored device. If none arrives (Chrome on Linux and macOS often delivers none for known devices), it tries one direct connect.
+- After a failed connect or a link drop it retries with back-off 1, 2, 4, 8 and then 15 s, up to 8 attempts, then waits for a visibility change or the button.
+- A wrong passphrase or an incompatible firmware stops the retries.
+
+## Sender over BLE
+
+`-D ENABLE_BLE=1` is set in `[env:sender]` and `[env:receiver]`; remove it to build without BLE. The sender uses the same GATT profile with role 1 and transport 2 (none) in Info. It has no heater transport and relays over LoRa. Authentication works as on the receiver with the same `BLE_PASSPHRASE`. In the chooser pick `Webasto-TX-XXXX`.
+
+- Status: the last status the sender received over LoRa, with the sender's own RSSI and SNR and the age of that status in the link-age byte. Before the first LoRa status all values are unknown, the stale flag is set and the link age is 255. The stale flag is also set when the status is older than 3 receiver status intervals (30 s, `SENDER_STATUS_INTERVAL_MS` 10000). Vehicle and body blocks other than b4 come only from the receiver and are unknown on the sender.
+- Commands: Heat becomes LoRa `Start` (with the sender's last run time), Stop `Stop`, ClimateSet `ClimateSet` (10..24 degC, 10..480 min), ClimateOff `ClimateOff`, Query `QueryStatus`. Each goes over LoRa with the existing retry and ACK job. Result stages: queued, sent, acked, then done or failed (NotAdopted, Unsupported, NoBus and Timeout come from the receiver or the job timeout). While a job runs further commands get Busy. Commands without a LoRa equivalent (HistoryGet) get Unsupported; TxPower sets the sender's own radio.
+- `bleTask` shares data with the main loop only through a snapshot buffer and two queues (`src/sender/sender_ble.h`), so LoRa timing is unaffected. BLE activity counts as user activity for the keep-alive. Host logic: `lib/webasto_core/sender_ble_map.h`.
+
+## PWA
+
+Files in `pwa/`: `index.html`, `app.js` (UI), `ble.js` (connection and handshake), `blecrypto.js` (WebCrypto), `parser.js` (status, info, result, history), `history.js`, `charts.js`, `demo.js`, `i18n.js`, `util.js`, `styles.css`, `sw.js`, `manifest.webmanifest`. Tests: `node --test pwa/test/`.
+
+The PWA shows status, history charts (temperatures, power, voltage, fuel), a climate dial and the control buttons. Tabs: Übersicht, Klima (target dial, presets, duration of the next session), Verlauf (charts with units) and Einstellungen (device details, theme, clock, demo mode, passphrase). The overview has a connection card, the interior temperature with the last 30 minutes as a curve, the heater state in one sentence with the Heizen and Aus buttons, outside temperature, board voltage, heating power and fuel of the current or last run, and the result of the last command. Notes such as "Daten veraltet" stay visible.
+
+Themes: Hell, Dunkel and Nachtlicht (dim amber without white, to keep eyes dark-adapted at night). Language follows the browser (German for `de*`, English otherwise); `?lang=en` or `?lang=de` in the URL or `localStorage.lang` override it. The German text is the lookup key in `pwa/i18n.js`, and `pwa/test/i18n.test.js` fails when a text has no English entry.
+
+Demo mode works without a device: `?demo=1` (or the toggle in Einstellungen). Scenarios: `&scn=heat`, `vent`, `err`, `nosensor`, `stale`, `sender`, `aux`. Screenshots in `docs/img/pwa-demo.png` and `docs/img/pwa-demo-night.png` are taken in demo mode, so all values are sample data.
+
+### Local test
+
+`python3 -m http.server --directory pwa 8000`, then open `http://localhost:8000`. Web Bluetooth needs HTTPS or localhost.
+
+### Browser support
+
+Web Bluetooth is needed; Chrome on Android is the supported browser. Elsewhere the PWA shows a banner that Web Bluetooth is unavailable and disables "Verbinden".
+
+### On the phone (GitHub Pages)
+
+The workflow `.github/workflows/pages.yml` publishes `pwa/` (tests left out) to https://universam1.github.io/webasto-lora-remote-ctrl/ after every push to `main` that touches `pwa/` or the workflow, once `node --test pwa/test/` passes. It can also be started by hand. Pages provides HTTPS.
+
+- One-time setup: GitHub, Settings, Pages, Source = "GitHub Actions" (or `gh api -X POST repos/universam1/webasto-lora-remote-ctrl/pages -f build_type=workflow`).
+- On the phone: open the address in Chrome on Android, then menu, "Add to Home screen" or "Install app". After the first load the app shell works offline.
+- First connection: enter `BLE_PASSPHRASE` once under Einstellungen, Zugang, then tap "Verbinden" and pick the unit. There is no Android pairing dialog. The guide under the connect card opens when connecting fails. A phone that was once paired with a code can remove the old pairing in the Android Bluetooth settings.
+- The page is public like the repository and contains no secret. The phone stores only K, in its own browser storage.
+- A new version reaches the phone after the next visit. The cache name `CACHE` in `pwa/sw.js` must be bumped when a shell file changes.
+
+## Compatibility
+
+The Info characteristic holds the profile version. The PWA requires `02` and the Auth characteristic, otherwise it reports "Firmware inkompatibel" and stops retrying. An old PWA reads version 1 in the same way and rejects new firmware. Update phone and both devices together.
 
 ## Verification
 
-The same reference vector is checked in three implementations: Python `hashlib` (K, MACs),
-mbedtls (`ble_crypto.cpp` compiled on the host against libmbedtls 2.28) and WebCrypto
-(`pwa/test/blecrypto.test.js`). Passphrase `correct horse battery`, cn = 01..10, sn = a0..af:
+The reference vector is checked in `pwa/test/blecrypto.test.js` (WebCrypto against values from Python `hashlib`). Passphrase `correct horse battery`, cn = 01..10, sn = a0..af:
 
 | Value | Hex |
 | --- | --- |
@@ -87,8 +191,6 @@ mbedtls (`ble_crypto.cpp` compiled on the host against libmbedtls 2.28) and WebC
 | SK | `b56d4be6e014f52587193d7cc8dd89c4` |
 | command `01 07`, counter 1 | `01000000dcb9380023ee0b32df63ba7c6190dceeac9d` |
 
-## Compatibility
+Host tests for the firmware logic: `test/test_ble_session`, `test_ble_cmd`, `test_ble_name`, `test_sender_ble_map` (run with `tools/run_native_tests.sh`).
 
-Old PWAs read Info version 1 and report "Firmware inkompatibel"; the new PWA (2.6.0) reports the
-same for old firmware (Info version 1, no Auth characteristic). Update phone and both devices
-together.
+Open items: see [ideas](ideas.md).
