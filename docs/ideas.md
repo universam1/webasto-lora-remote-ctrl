@@ -84,6 +84,18 @@ Planned work, untested hypotheses and known gaps. The reference docs hold verifi
 - Stale code comments: `lib/webasto_core/lora_airtime.h` and `test/test_lora_airtime` use 12 bytes for the command, which a command of 13 bytes in v6 contradicts. Change the airtime values and the test together. `include/project_config.h` carries km range guesses for SF7/SF11/SF12. The unused enums `MsgType::Ack` and `HeaterState` and the constant `SENDER_CMD_ACK_TIMEOUT_MS` can go.
 - `src/loratest/main.cpp` still lists 868E6, 866E6, 915E6 and 869.5 MHz and uses the old SF7 profile. Decide whether to keep it.
 
+## Firmware behaviour ([firmware.md](firmware.md))
+
+- Two constants for the sender keep-alive: `SENDER_KEEPALIVE_MS` (600000, used, defined in `src/sender/main.cpp`) and `LORA_SENDER_KEEPALIVE_MS` (600000, in `include/project_config.h`, read by no code). Remove one. The comment in `src/sender/main.cpp` says the sender constants may move into `project_config.h`.
+- `backoffMs[2]` (10 min) in `ClimateParams` is never reached, because `maxFailures` 3 latches `Failed` on the third failed start. Drop the entry or raise `maxFailures`. `Failed` clears only with a new session. Decide whether a latched session should retry after a longer pause.
+- The menu item Klima starten on the sender uses the sender's own remembered target and duration (20 degC, 120 min after every reset). A `ClimateSet` from the PWA does not update them, and only the serial command `climate <C> <min>` does. Decide whether the sender should adopt the values of the last BLE `ClimateSet` or the receiver's stored session.
+- The receiver menu sends commands without reporting their result. The overlay reads Gesendet whenever the command was queued, also when the heater later refuses it.
+- With `UI_LANG_EN` these texts stay German or mixed: the failure reasons of a sender job (nicht uebernommen, nicht unterstuetzt, kein Bus), and the range test screen (Ping, ok, RTT). Route them through `UI_TXT`.
+- A Query from the menu, BLE or MQTT before any sender packet has arrived since boot transmits one status (`shouldSendStatus` with `forceNow` and `everRequested` false, covered by `test_force_without_any_request_sends_ack`). Decide whether the receiver should stay silent until a sender has spoken.
+- The header comment of `src/receiver/main.cpp` lists seven tasks and omits `powerTask` (core 0, priority 2, 3072 bytes, `src/receiver/power_task.cpp`).
+- Core, priority and stack of the sender `loopTask` are not set in the repository. Read them from the running firmware (`uxTaskPriorityGet`, `rt::logStackWatermarks`) and record them.
+- Run `tools/run_native_tests.sh` once (the writer environment had no `pio`) and note the suite count.
+
 ## W-BUS ([wbus.md](wbus.md))
 
 - QueryStatus over W-BUS does not poll the bus. `CommandRouter::route` (`src/receiver/command_router.cpp`) only forces a LoRa status and reports Ok. To make Query useful in the `receiver_wbus` build, submit a heater request that triggers one `pollOnce` and opens a short poll window, so the answer reflects the heater and not the last poll.

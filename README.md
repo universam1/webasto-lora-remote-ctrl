@@ -58,6 +58,7 @@ Host unit tests need no hardware: `tools/run_native_tests.sh`. The app tests run
 
 | Topic | Where |
 |---|---|
+| Task architecture, climate controller, sender and receiver UI, build flags | [docs/firmware.md](docs/firmware.md) |
 | LoRa packet format (protocol v6) | [docs/protocol.md](docs/protocol.md) |
 | Frequency, TX power, encryption | [docs/radio.md](docs/radio.md) |
 | Sleep states, WiFi, current measurements, battery life | [docs/power.md](docs/power.md) |

@@ -8,6 +8,7 @@ The code and `docs/` are the only sources of facts. This file holds rules and po
 
 | Touching | Read |
 |---|---|
+| Tasks, climate controller, sender and receiver UI, build flags | `docs/firmware.md` |
 | LoRa packets, `lib/common/protocol.h` | `docs/protocol.md` |
 | Frequency, TX power, encryption, PSK | `docs/radio.md` |
 | Sleep, wake, WiFi, current measurements, battery life | `docs/power.md` |
