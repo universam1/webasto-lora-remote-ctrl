@@ -143,9 +143,13 @@ test('setup with empty fields shows an error and never opens the chooser', () =>
   els.setupRun._listeners.click[0]();
   assert.strictEqual(chooser, 0);
   assert.strictEqual(els.setupStatus.dataset.kind, 'err');
-  assert.match(els.setupStatus.textContent, /Einrichtungscode/);
-  els.setupCode.value = 'ABCDEFGHJK'; els.setupRun._listeners.click[0]();
-  assert.match(els.setupStatus.textContent, /Nichts zum Einrichten/);
+  assert.match(els.setupStatus.textContent, /Nichts zum Einrichten/, 'the code is checked last');
+  els.setupLora.value = '00112233445566778899aabbccddeeff'; els.setupRun._listeners.click[0]();
+  assert.match(els.setupStatus.textContent, /Einrichtungscode fehlt/);
+  els.setupCode.value = 'abc-DE'; els.setupRun._listeners.click[0]();
+  assert.match(els.setupStatus.textContent, /Einrichtungscode: 5 von 10 Zeichen/);
+  els.setupCode.value = 'ABCDEFGHJ0'; els.setupRun._listeners.click[0]();
+  assert.match(els.setupStatus.textContent, /ungültig sind 0/);
   assert.strictEqual(chooser, 0);
 });
 

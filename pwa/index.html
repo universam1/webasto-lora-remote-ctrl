@@ -240,21 +240,15 @@
       <h2>Zugang</h2>
       <p class="hint" id="authState">Keine Passphrase gespeichert.</p>
       <label class="field" for="passphrase">Passphrase (BLE_PASSPHRASE, mindestens 12 Zeichen)
-        <input type="password" id="passphrase" autocomplete="current-password" minlength="12">
+        <input type="text" id="passphrase" class="txt" autocomplete="off" autocapitalize="off" spellcheck="false" minlength="12">
       </label>
       <div class="btns"><button type="button" id="authSave" class="primary">Speichern</button><button type="button" id="authForget">Vergessen</button></div>
       <p class="hint">Gespeichert wird nur ein daraus abgeleiteter Schlüssel, nicht die Passphrase selbst. Sie gilt für Fahrzeug und Fernbedienung.</p>
     </div>
     <div class="card" id="setupCard">
       <h2>Gerät einrichten</h2>
-      <p class="hint" id="setupIntro">Am Gerät im Menü die Einrichtung starten (2 Minuten). Der Code steht dann auf dem Display. Schlüssel, WLAN und MQTT werden verschlüsselt auf das Gerät geschrieben.</p>
-      <label class="field" for="setupCode">Einrichtungscode (10 Zeichen vom Display)
-        <input type="text" id="setupCode" class="txt mono" maxlength="14" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCDEFGHJK">
-      </label>
-      <label class="field" for="setupPass">Passphrase (mindestens 12 Zeichen)
-        <input type="password" id="setupPass" class="txt" autocomplete="new-password">
-      </label>
-      <p class="hint">Daraus wird der BLE-Schlüssel abgeleitet. Das Gerät erhält nur den Schlüssel, nicht die Passphrase. Leer lassen, um den BLE-Schlüssel nicht zu ändern.</p>
+      <p class="hint" id="setupIntro">Erst alles ausfüllen, dann am Gerät im Menü „Einrichten“ wählen und den Code vom Display unten eintragen. Das Fenster ist 2 Minuten offen. Schlüssel, WLAN und MQTT werden verschlüsselt auf das Gerät geschrieben.</p>
+      <p class="hint" id="setupKeyState">Keine Passphrase gespeichert.</p>
       <label class="field" for="setupLora">LoRa-Schlüssel (32 Hexzeichen)
         <input type="text" id="setupLora" class="txt mono" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false">
       </label>
@@ -265,22 +259,25 @@
         <label class="field" for="setupSsid0">SSID<input type="text" id="setupSsid0" class="txt" autocomplete="off" spellcheck="false"></label>
         <label class="field" for="setupUser0">Benutzer<input type="text" id="setupUser0" class="txt" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
         <label class="field" for="setupAnon0">Anonyme Identität<input type="text" id="setupAnon0" class="txt" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-        <label class="field" for="setupWpass0">Passwort<input type="password" id="setupWpass0" class="txt" autocomplete="new-password"></label>
+        <label class="field" for="setupWpass0">Passwort<input type="text" id="setupWpass0" class="txt" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
         <h3 class="more-h">WLAN 2</h3>
         <label class="field" for="setupSsid1">SSID<input type="text" id="setupSsid1" class="txt" autocomplete="off" spellcheck="false"></label>
-        <label class="field" for="setupWpass1">Passwort<input type="password" id="setupWpass1" class="txt" autocomplete="new-password"></label>
+        <label class="field" for="setupWpass1">Passwort<input type="text" id="setupWpass1" class="txt" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
         <h3 class="more-h">WLAN 3</h3>
         <label class="field" for="setupSsid2">SSID<input type="text" id="setupSsid2" class="txt" autocomplete="off" spellcheck="false"></label>
-        <label class="field" for="setupWpass2">Passwort<input type="password" id="setupWpass2" class="txt" autocomplete="new-password"></label>
+        <label class="field" for="setupWpass2">Passwort<input type="text" id="setupWpass2" class="txt" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
       </div>
       <div id="setupMqtt">
         <h3 class="more-h">MQTT</h3>
         <label class="field" for="setupBroker">Broker<input type="text" id="setupBroker" class="txt" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
         <label class="field" for="setupPort">Port<input type="text" id="setupPort" class="txt" inputmode="numeric" autocomplete="off" value="1883"></label>
         <label class="field" for="setupMuser">Benutzer<input type="text" id="setupMuser" class="txt" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-        <label class="field" for="setupMpass">Passwort<input type="password" id="setupMpass" class="txt" autocomplete="new-password"></label>
+        <label class="field" for="setupMpass">Passwort<input type="text" id="setupMpass" class="txt" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
       </div>
       <p class="hint" id="setupNetHint">Leere Felder werden nicht gesendet und lassen den Wert auf dem Gerät unverändert. MQTT gilt nur für den Receiver.</p>
+      <label class="field" for="setupCode">Einrichtungscode (10 Zeichen vom Display, Groß- und Kleinschreibung egal)
+        <input type="text" id="setupCode" class="txt mono" maxlength="14" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCDEFGHJK">
+      </label>
       <div class="btns"><button type="button" id="setupRun" class="primary">Einrichten</button></div>
       <div class="btns"><button type="button" id="setupClear" class="danger-o">Alles auf dem Gerät löschen</button></div>
       <div class="cmdline" id="setupStatus" aria-live="polite"></div>
