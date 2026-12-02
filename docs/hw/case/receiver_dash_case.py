@@ -27,7 +27,7 @@ from FreeCAD import Vector as V
 FL_W, FL_H, FLANGE_T = 66.5, 28.7, 4.0
 OPEN_W = 62.0
 SKIN = 1.0
-FRONT_R, CORNER_R, INNER_R, SKIN_R = 2.0, 3.0, 1.0, 0.5
+FRONT_R, CORNER_R = 3.0, 3.0
 WALL_END = 12.0
 END = 13.5
 HOOK_Z = 12.3
@@ -46,7 +46,7 @@ BTN_H = 2.5
 USB_Y, USB_SLOT_W = 12.3, 10.5
 
 # --- round button tabs ---
-TAB_R, SLOT_W, BRIDGE_DEG, PLUNGER_R, PLUNGER_GAP = 2.2, 0.5, 40.0, 0.9, 0.4
+TAB_R, SLOT_W, BRIDGE_DEG, PLUNGER_R, PLUNGER_GAP = 2.2, 0.6, 28.0, 0.9, 0.4
 
 # --- snap clips: free tongues rooted on the front skin, inside the short walls ---
 CLIP_X, CLIP_T, CLIP_W = OPEN_W / 2 - 0.2, 0.8, 5.0
@@ -57,6 +57,8 @@ CABLE_W, CABLE_H = 10.0, 5.0
 # --- walls: as thick as the board and the clips allow ---
 WALL_L = FL_H / 2 - BH / 2 - CLR
 WALL_S = FL_W / 2 - CLIP_X - 0.4
+INNER_R = CORNER_R - WALL_L
+SKIN_R = FRONT_R - SKIN - 0.1
 
 ZP = SKIN + GAP + OLED_H
 PCB_BACK = ZP + PCB_T
@@ -127,7 +129,7 @@ def build():
         body = body.fuse(c)
 
     lx, ly = iw - 0.15, ih - 0.15
-    blende = rounded_box(lx, ly, INNER_R, LID_Z0, WALL_END)
+    blende = rounded_box(lx, ly, INNER_R - 0.15, LID_Z0, WALL_END)
     blende = blende.cut(box(-CABLE_W / 2, CABLE_W / 2, -CABLE_H / 2, CABLE_H / 2, LID_Z0 - 1, WALL_END + 1))
     for sx in (-1, 1):
         xa, xb = sorted((sx * (CLIP_X - CLIP_T - CLIP_FLEX), sx * (FL_W / 2)))
