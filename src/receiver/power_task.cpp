@@ -26,6 +26,14 @@ constexpr uint32_t kPeriodMs = 200;
 constexpr uint32_t kSleepFloorMs = 500;
 constexpr uint32_t kStack = 3072;
 
+// OLED timeout inside Active: the display goes dark this long after the last button press, routed
+// command, LoRa request or the start of Active. A lit SSD1306 costs about 35 mA, a quarter of Active
+// (docs/power-concept.md, current measurement 2026-12-01). A button press lights it again.
+#ifndef RX_OLED_IDLE_MS
+#define RX_OLED_IDLE_MS (30UL * 60UL * 1000UL)
+#endif
+constexpr uint32_t kOledIdleMs = RX_OLED_IDLE_MS;
+
 const char* stateName(wh::PowerState s) {
   switch (s) {
     case wh::PowerState::Sleep: return "sleep";
@@ -126,6 +134,8 @@ void powerTaskFn(void*) {
   uint32_t lastPub = netTaskPublishCount();
   uint32_t pubAtRequest = lastPub;
   wh::PowerState lastState = wh::PowerState::Active;
+  uint32_t lastDisplayActivity = now;
+  bool lastDisplayOn = true;
   uint32_t nextTimerSeen = now + params.passiveIntervalMs;  // only for the log reason
   wh::SystemSnapshot snap;
 
@@ -177,7 +187,18 @@ void powerTaskFn(void*) {
 
     const bool sleep = out.state == wh::PowerState::Sleep;
     c.bleWanted.store(out.bleOn);
-    c.displayOn.store(out.state == wh::PowerState::Active);  // the OLED follows the power state
+    // The OLED is on in Active only, and only for kOledIdleMs after the last activity. lastState still
+    // holds the previous state here, so the first pass in Active counts as activity.
+    if (in.wakeLora || in.wakeButton || in.wakeMqtt ||
+        (out.state == wh::PowerState::Active && lastState != wh::PowerState::Active))
+      lastDisplayActivity = now;
+    const bool displayOn =
+        out.state == wh::PowerState::Active && (uint32_t)(now - lastDisplayActivity) < kOledIdleMs;
+    c.displayOn.store(displayOn);
+    if (displayOn != lastDisplayOn) {
+      Serial.printf("[power] display %s\n", displayOn ? "on" : "off");
+      lastDisplayOn = displayOn;
+    }
     h.setSuspended(sleep);
     rt::setLoopFloorMs(sleep ? kSleepFloorMs : 0);
     nextTimerSeen = out.nextTimerMs;

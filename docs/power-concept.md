@@ -490,3 +490,41 @@ recordings `~/h6022-recordings/2026-12-01-sender/`.
   GPIO0, the wake pin).
 - For a battery-powered sender the active phase dominates: 34 s at about 155 mA per use. Shorter
   idle-to-sleep and the OLED (about 35 mA lit, see the receiver) are the levers.
+
+### Battery life: 18650 (2.5 Ah) and vehicle battery, 2026-12-02
+
+Basis: the measurements above, car values (CP2102 suspended): Sleep 20 mA, Active 140 mA with the OLED
+lit, 105 mA with the OLED off, all at 5 V. "Direct": the cell feeds the 5 V board through the linear
+regulator, so cell current = board current. "Boost": a 5 V step-up converter at 85 %, cell current
+about 1.6 x. 85 % of 2.5 Ah (9.25 Wh nominal) is usable. CAN transceiver and DS18B20 are not connected on
+the bench and not included; expect at most about 1 mA more in Sleep. An active climate session holds
+the receiver in Active the whole time (`heaterBusy`), so the 8 h are Active.
+
+**Receiver**
+
+| Scenario | Per day (5 V) | 18650 direct | 18650 with boost |
+| --- | --- | --- | --- |
+| Car parked, not used (Sleep) | 480 mAh | 4.4 days (nominal 5.2) | 2.8 days (nominal 3.3) |
+| Climate mode 8 h per night, OLED lit (before 2026-12-02) | 1440 mAh | 1.5 days (1.7) | 0.9 days (1.1) |
+| Climate mode 8 h per night, OLED off after 30 min | 1160 mAh | 1.8 days (2.2) | 1.1 days (1.35) |
+| Climate mode, receiver sleeping between events (estimate, ~35 mA, not built) | about 600 mAh | 3.5 days (4.2) | 2.2 days (2.6) |
+
+Vehicle battery (12 V, buck converter 85 %): parked 0.235 Ah per day (about 10 mA), one climate night
+0.57 Ah with the OLED timeout (0.71 Ah without). A cheap buck module draws 3-10 mA itself (general figure,
+not measured) and would double the parked figure; a converter with a low quiescent current matters most.
+Heater and its fan draw far more than the receiver at night; not measured here.
+
+**Sender** (not a 8 h device: about 34 s Active per use, about 1.5 mAh at 5 V): the life depends only on
+the deep sleep current, which the 8-bit scope cannot resolve. 5 uses per day on a 2.5 Ah cell: about
+250 days at 0.05 mA, 68 days at 1 mA, 17 days at 5 mA (a board with an AMS1117 regulator draws about 5 mA,
+general figure, not checked on this board). To measure: multimeter in series with the cell, no USB.
+
+**Receiver levers, biggest first:** (1) Active in climate mode (78 % of the day); (2) the LoRa receiver
+in continuous RX (about 11 mA of the 20 mA Sleep, duty-cycled RX estimated to halve it, not measured);
+(3) OLED in Active.
+
+**OLED timeout in Active (2026-12-02).** The OLED goes dark 30 min after the last button press, routed
+command, LoRa request or the start of Active (`RX_OLED_IDLE_MS`, `src/receiver/power_task.cpp`), and
+lights up on the next of these. Active falls from about 140 to about 105 mA after that. Checked on the
+bench with a 20 s timeout: `[power] display off`, then a sender query lights it again. A running climate
+session or heater does not by itself keep the display lit.
