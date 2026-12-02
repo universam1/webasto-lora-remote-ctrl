@@ -250,7 +250,7 @@ function loadBle(opts) {
       if (typeof a === 'number') chr.result.fire(server.result(cmd[1], 4, a));
       else {
         chr.result.fire(server.result(cmd[1], 3, 1));
-        if (cmd[0] === 0x32) setTimeout(() => { gatt.connected = false; dev.fire('gattserverdisconnected'); }, 40); // reboot 1.5 s later on the device
+        if (cmd[0] === 0x32 || cmd[0] === 0x35) setTimeout(() => { gatt.connected = false; dev.fire('gattserverdisconnected'); }, 40); // reboot 1.5 s later on the device
       }
     });
     return Promise.resolve();
@@ -510,4 +510,103 @@ test('a blank at the edge of the passphrase does not change the keys', async () 
   await b.ctx.Ble.setPassphrase(' correct horse battery ');
   assert.strictEqual(hex(a.ctx.Ble.getKey()), hex(b.ctx.Ble.getKey()));
   assert.strictEqual(hex(a.ctx.Ble.getLoraKey()), hex(b.ctx.Ble.getLoraKey()));
+});
+
+// ---------- WLAN and MQTT over the normal connection (ops 0x34, 0x35) ----------
+const NET = { wifi: [{ ssid: 'Corp', user: 'u', password: 'p', anonymousId: 'a' }, {}, { ssid: 'Van', password: 'pppppppp' }], mqtt: { broker: 'mq', port: '1883', user: 'ha', password: 'pw' } };
+
+test('validateNet: no code needed, keys do not count, nothing filled is an error', () => {
+  const nf = (o) => S.validateNet(form(Object.assign({ code: '' }, o))).map((e) => e.field);
+  assert.deepStrictEqual(nf({}), ['none']);
+  assert.deepStrictEqual(nf({ loraKey: LORA_KEY, bleKey: new Uint8Array(32).fill(1) }), ['none'], 'keys are not sent by this path');
+  assert.deepStrictEqual(nf({ wifi: [{}, { ssid: 'Home', password: 'secret12' }, {}] }), []);
+  assert.deepStrictEqual(nf({ mqtt: { broker: 'b', port: '1883' } }), []);
+  assert.deepStrictEqual(nf({ mqtt: { broker: 'b', port: '0' } }), ['port']);
+  assert.deepStrictEqual(nf({ wifi: [{}, { password: 'x' }, {}] }), ['ssid1']);
+  assert.deepStrictEqual(fields(form({ code: '' })), ['none', 'code'], 'validate() of the setup is unchanged');
+});
+
+test('runNetChange on the receiver: WLAN slots, MQTT, then NET_COMMIT; the link drop starts the reconnect', async () => {
+  const { h, ble } = await normalConnection({});
+  const progress = [];
+  const res = await h.ctx.Setup.runNetChange(ble, form(Object.assign({ code: '', loraKey: LORA_KEY, bleKey: new Uint8Array(32).fill(9) }, NET)), 0, (t) => progress.push(t));
+  assert.ok(res.ok, res.text);
+  assert.strictEqual(res.text, 'Übernommen. Das Gerät startet neu.');
+  const cmds = h.server.commands;
+  assert.deepStrictEqual(cmds.map((c) => [c[0], c[2]]), [[0x34, 3], [0x34, 3], [0x34, 4], [0x35, undefined]]);
+  assert.deepStrictEqual(cmds[0].slice(3), Array.from(S.encodeWifiSlot(0, NET.wifi[0])));
+  assert.deepStrictEqual(cmds[1].slice(3), Array.from(S.encodeWifiSlot(2, NET.wifi[2])));
+  assert.deepStrictEqual(cmds[2].slice(3), Array.from(S.encodeMqtt(NET.mqtt)));
+  assert.ok(!cmds.some((c) => c[0] === 0x30 || c[2] === 1 || c[2] === 2), 'no keys');
+  assert.ok(progress.length >= 4);
+  await new Promise((r) => setTimeout(r, 120));  // the device restarts
+  assert.strictEqual(h.gatt.connected, false);
+  assert.strictEqual(ble.userDisconnect, false, 'not a user disconnect');
+  assert.ok(h.log.delays.includes(1000), 'reconnect back-off scheduled');
+  ble.disconnect();
+});
+
+test('runNetChange on the sender: MQTT is skipped', async () => {
+  const { h, ble } = await normalConnection({ role: 1 });
+  const res = await h.ctx.Setup.runNetChange(ble, form(Object.assign({ code: '' }, NET)), 1);
+  assert.ok(res.ok, res.text);
+  assert.strictEqual(res.skipped, true);
+  assert.match(res.text, /MQTT wurde übersprungen/);
+  assert.deepStrictEqual(h.server.commands.map((c) => [c[0], c[2]]), [[0x34, 3], [0x34, 3], [0x35, undefined]]);
+  ble.disconnect();
+});
+
+test('runNetChange: only MQTT on the sender sends nothing', async () => {
+  const { h, ble } = await normalConnection({ role: 1 });
+  const res = await h.ctx.Setup.runNetChange(ble, form({ mqtt: NET.mqtt }), 1);
+  assert.strictEqual(res.ok, false);
+  assert.deepStrictEqual(h.server.commands, []);
+  ble.disconnect();
+});
+
+test('runNetChange: a failed NET_SET stops without COMMIT, Busy has its own text', async () => {
+  const a = await normalConnection({ answer: (c) => (c[0] === 0x34 && c[2] === 4 ? 4 : undefined) });
+  const r = await a.h.ctx.Setup.runNetChange(a.ble, form(NET), 0);
+  assert.strictEqual(r.ok, false);
+  assert.match(r.text, /^MQTT: .*Nicht unterstützt/);
+  assert.deepStrictEqual(a.h.server.commands.map((c) => c[0]), [0x34, 0x34, 0x34]);
+  a.ble.disconnect();
+  const b = await normalConnection({ answer: (c) => (c[0] === 0x34 ? 5 : undefined) });
+  const rb = await b.h.ctx.Setup.runNetChange(b.ble, form(NET), 0);
+  assert.strictEqual(rb.busy, true);
+  assert.strictEqual(rb.text, 'Gerät beschäftigt (Heizung läuft oder Einrichtung offen). Später erneut versuchen.');
+  assert.deepStrictEqual(b.h.server.commands.map((c) => c[0]), [0x34]);
+  b.ble.disconnect();
+});
+
+test('runNetChange: COMMIT refused with Busy, or the link drops without a result', async () => {
+  const a = await normalConnection({ answer: (c) => (c[0] === 0x35 ? 5 : undefined) });
+  const r = await a.h.ctx.Setup.runNetChange(a.ble, form({ wifi: [{}, { ssid: 'Home', password: 'secret12' }, {}] }), 0);
+  assert.deepStrictEqual([r.ok, r.busy], [false, true]);
+  a.ble.disconnect();
+  const b = await normalConnection({ answer: (c) => (c[0] === 0x35 ? 'drop' : undefined) });
+  const rb = await b.h.ctx.Setup.runNetChange(b.ble, form({ wifi: [{}, { ssid: 'Home', password: 'secret12' }, {}] }), 0);
+  assert.deepStrictEqual([rb.ok, rb.unconfirmed], [false, true]);
+  assert.strictEqual(rb.text, 'Keine Bestätigung vom Gerät. Es hat möglicherweise neu gestartet.');
+  b.ble.disconnect();
+});
+
+test('runNetChange: nothing filled sends nothing and is invalid', async () => {
+  const { h, ble } = await normalConnection({});
+  const res = await h.ctx.Setup.runNetChange(ble, form({ code: '', loraKey: LORA_KEY }), 0);
+  assert.deepStrictEqual([res.ok, res.invalid, res.field], [false, true, 'none']);
+  assert.deepStrictEqual(h.server.commands, []);
+  assert.strictEqual(h.log.requestDevice, 1, 'only the chooser of the normal connect');
+  ble.disconnect();
+});
+
+test('setPassphrase stores the trimmed passphrase, forgetKey removes it', async () => {
+  const h = loadBle({ key: new Uint8Array(32) });
+  assert.strictEqual(h.ctx.Ble.getPassphrase(), null);
+  await h.ctx.Ble.setPassphrase('  correct horse battery ');
+  assert.strictEqual(h.store.passphraseV1, 'correct horse battery');
+  assert.strictEqual(h.ctx.Ble.getPassphrase(), 'correct horse battery');
+  h.ctx.Ble.forgetKey();
+  assert.strictEqual(h.ctx.Ble.getPassphrase(), null);
+  assert.ok(!('passphraseV1' in h.store) && !('bleKeyV2' in h.store) && !('loraKeyV1' in h.store));
 });

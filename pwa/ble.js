@@ -13,6 +13,7 @@
   var AUTH_TIMEOUT_MS = 4000;
   var KEY_STORE = 'bleKeyV2';
   var LORA_STORE = 'loraKeyV1';
+  var PASS_STORE = 'passphraseV1';
   var BACKOFF_S = [1, 2, 4, 8, 15];
   var CMD_TIMEOUT_MS = 25000;
   var UPDATE_TIMEOUT_MS = 300000; // the device joins a WLAN, downloads and installs: up to 5 minutes
@@ -79,20 +80,24 @@
   function load(k) { try { return root.localStorage.getItem(k); } catch (e) { return null; } }
   function loadKey() { var h = load(KEY_STORE); return h && h.length === 64 ? BC.unhex(h) : null; }
 
-  // Derives the BLE key K and the LoRa key from the passphrase and keeps only the two keys (hex) on this device.
+  // Derives the BLE key K and the LoRa key from the passphrase and stores both keys (hex) and the passphrase on
+  // this phone. The stored K already gives full control of the devices, so keeping the passphrase next to it adds
+  // no new risk; it lets the user read it back and set up a second phone.
   async function setPassphrase(p) {
     p = String(p === undefined || p === null ? '' : p).trim(); // a keyboard blank at the edge would give other keys
     if (!p || p.length < BC.C.MIN_PASSPHRASE) throw new Error(_t('Mindestens {0} Zeichen', BC.C.MIN_PASSPHRASE));
     var k = await BC.deriveKey(p), l = await BC.deriveLoraKey(p);
     save(KEY_STORE, BC.hex(k));
     save(LORA_STORE, BC.hex(l));
+    save(PASS_STORE, p);
   }
   // Stores an already derived K (after a setup that wrote the same K into the device).
   function storeKey(k) { save(KEY_STORE, BC.hex(k)); }
   function hasKey() { return !!loadKey(); }
   function getKey() { return loadKey(); }
+  function getPassphrase() { var p = load(PASS_STORE); return p ? p : null; }
   function getLoraKey() { var h = load(LORA_STORE); return h && h.length === 32 ? BC.unhex(h) : null; }
-  function forgetKey() { try { root.localStorage.removeItem(KEY_STORE); root.localStorage.removeItem(LORA_STORE); } catch (e) { /* no storage */ } }
+  function forgetKey() { try { root.localStorage.removeItem(KEY_STORE); root.localStorage.removeItem(LORA_STORE); root.localStorage.removeItem(PASS_STORE); } catch (e) { /* no storage */ } }
   function visible() { return !root.document || root.document.visibilityState !== 'hidden'; }
   function canList() { return supported() && typeof root.navigator.bluetooth.getDevices === 'function'; }
 
@@ -436,5 +441,5 @@
     return this._sendRaw(this.cmdId, data, { quiet: true });
   };
 
-  root.Ble = { UUID: UUID, supported: supported, setPassphrase: setPassphrase, storeKey: storeKey, hasKey: hasKey, getKey: getKey, getLoraKey: getLoraKey, forgetKey: forgetKey, canList: canList, WATCH_TIMEOUT_MS: WATCH_TIMEOUT_MS, create: function (cb) { return new Ble(cb); }, BACKOFF_S: BACKOFF_S, CMD_TIMEOUT_MS: CMD_TIMEOUT_MS, UPDATE_TIMEOUT_MS: UPDATE_TIMEOUT_MS };
+  root.Ble = { UUID: UUID, supported: supported, setPassphrase: setPassphrase, storeKey: storeKey, hasKey: hasKey, getKey: getKey, getLoraKey: getLoraKey, getPassphrase: getPassphrase, forgetKey: forgetKey, canList: canList, WATCH_TIMEOUT_MS: WATCH_TIMEOUT_MS, create: function (cb) { return new Ble(cb); }, BACKOFF_S: BACKOFF_S, CMD_TIMEOUT_MS: CMD_TIMEOUT_MS, UPDATE_TIMEOUT_MS: UPDATE_TIMEOUT_MS };
 }(typeof self !== 'undefined' ? self : this));

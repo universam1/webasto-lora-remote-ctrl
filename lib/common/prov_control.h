@@ -21,6 +21,9 @@ bool displayText(char code[wprov::kCodeLen + 1], uint32_t& remainingMs);
 void service(BleServer& ble, uint32_t now);
 // BleServer::ProvHandler: runs in the BLE owner task. Returns a wh::CmdResult value, 1 = Ok.
 uint8_t handle(uint8_t op, const uint8_t* args, size_t n);
+// BleServer net handler (OP_NET_SET / OP_NET_COMMIT on a normal connection). Only WiFi slots and MQTT; the
+// keys can only change inside the setup window. Staged values are dropped after 60 s without a COMMIT.
+uint8_t handleNet(uint8_t op, const uint8_t* args, size_t n);
 
 }  // namespace prov
 

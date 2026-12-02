@@ -140,6 +140,7 @@ void startBleTask() {
   g_ble.setStatusProvider(provideStatus);
   g_ble.setProvHandler(prov::handle);
   g_ble.setUpdateHandler(fwu::requestBle);
+  g_ble.setNetHandler(prov::handleNet);
   g_ble.setHistorySource(historySource());
   ctx().bleOk.store(true);
   rt::TaskSpec spec = {"bleTask", bleTaskFn, rt::kStackBle, 2, 0, nullptr};

@@ -243,11 +243,11 @@
         <input type="text" id="passphrase" class="txt" autocomplete="off" autocapitalize="off" spellcheck="false" minlength="12">
       </label>
       <div class="btns"><button type="button" id="authSave" class="primary">Speichern</button><button type="button" id="authGen">Passphrase erzeugen</button><button type="button" id="authForget">Vergessen</button></div>
-      <p class="hint">Aus der Passphrase werden zwei Schlüssel abgeleitet: der BLE-Schlüssel für die Verbindung und der LoRa-Schlüssel für die Funkstrecke. Gespeichert werden nur diese Schlüssel, nicht die Passphrase. Notiere sie dir, ein zweites Telefon und jedes neue Gerät braucht dieselbe.</p>
+      <p class="hint">Die Passphrase und die beiden daraus abgeleiteten Schlüssel (BLE und LoRa) bleiben auf diesem Telefon gespeichert. Ein zweites Telefon und jedes neue Gerät braucht dieselbe Passphrase.</p>
     </div>
     <div class="card" id="setupCard">
       <h2>Gerät einrichten</h2>
-      <p class="hint" id="setupIntro">Erst alles ausfüllen, dann am Gerät im Menü „Einrichten“ wählen und den Code vom Display unten eintragen. Das Fenster ist 2 Minuten offen. Schlüssel, WLAN und MQTT werden verschlüsselt auf das Gerät geschrieben.</p>
+      <p class="hint" id="setupIntro">Neues Gerät: alles ausfüllen, am Gerät im Menü „Einrichten“ wählen und den Code unten eintragen (2 Minuten). WLAN und MQTT eines verbundenen, eingerichteten Geräts änderst du ohne Code mit „WLAN und MQTT übernehmen“.</p>
       <h3 class="more-h">Schlüssel</h3>
       <p class="hint" id="setupKeyState">Keine Passphrase gespeichert.</p>
       <div id="setupNet">
@@ -276,6 +276,7 @@
         <input type="text" id="setupCode" class="txt mono" maxlength="14" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCDEFGHJK">
       </label>
       <div class="btns"><button type="button" id="setupRun" class="primary">Einrichten</button></div>
+      <div class="btns"><button type="button" id="netApply" class="primary">WLAN und MQTT übernehmen</button></div>
       <div class="btns"><button type="button" id="setupClear" class="danger-o">Alles auf dem Gerät löschen</button></div>
       <div class="cmdline" id="setupStatus" aria-live="polite"></div>
     </div>

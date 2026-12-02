@@ -18,6 +18,8 @@ void begin(BusyCheck blocked, rt::CommandQueue<rt::CmdEvent, 8>* sink);
 // wh::CmdResult value: Ok = started, otherwise the reason (Busy, Unsupported = no WLAN stored).
 uint8_t requestBle(uint8_t tag);
 uint8_t requestMenu();
+// true while the busy check given to begin() says the device must not restart now.
+bool blocked();
 
 bool active();
 Stage stage();

@@ -7,7 +7,7 @@
   'use strict';
   var _t = I.t;
 
-  var OP = { SET: 0x30, CLEAR: 0x31, COMMIT: 0x32 };
+  var OP = { SET: 0x30, CLEAR: 0x31, COMMIT: 0x32, NET_SET: 0x34, NET_COMMIT: 0x35 };  // NET_*: normal connection, WiFi and MQTT only
   var TYPE = { LORA: 1, BLE: 2, WIFI: 3, MQTT: 4 };
   var ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   var CODE_LEN = 10;
@@ -108,8 +108,8 @@
     return o;
   }
 
-  function validate(f) {
-    f = cleanForm(f);
+  // Errors of the WLAN and MQTT fields only (f already cleaned).
+  function netErrors(f) {
     var errs = [];
     function add(field, text) { errs.push({ field: field, text: text }); }
     function limit(field, where, key, value) {
@@ -140,8 +140,23 @@
       if (!parsePort(m.port)) add('port', _t('MQTT: Port 1 bis 65535'));
     }
 
-    if (!errs.length && !(f.loraKey || f.bleKey || filledMqtt(m) || wifi.some(filledWifi))) add('none', _t('Nichts zum Einrichten eingetragen.'));
+    return errs;
+  }
+  function filledNet(f) { return filledMqtt(f.mqtt) || (f.wifi || []).some(filledWifi); }
+
+  function validate(f) {
+    f = cleanForm(f);
+    var errs = netErrors(f);
+    if (!errs.length && !(f.loraKey || f.bleKey || filledNet(f))) errs.push({ field: 'none', text: _t('Nichts zum Einrichten eingetragen.') });
     return errs.concat(codeErrors(f.code));
+  }
+
+  // WLAN and MQTT change on a connected device: no code, no keys.
+  function validateNet(f) {
+    f = cleanForm(f);
+    var errs = netErrors(f);
+    if (!errs.length && !filledNet(f)) errs.push({ field: 'none', text: _t('Nichts zum Einrichten eingetragen.') });
+    return errs;
   }
 
   // The steps for a validated input. role 1 (sender): MQTT is skipped, WLAN is used for firmware updates. bleKey: the derived K or null.
@@ -215,6 +230,38 @@
     return { ok: true, role: role, sent: plan.steps.map(function (s) { return s.label; }), skipped: plan.skipped, text: text };
   }
 
+  var BUSY = 5;  // CmdResult Busy
+
+  // WLAN and MQTT over the normal connection (ops 0x34 and 0x35). dev: the connected Ble instance with provSend().
+  // role 1 (sender): MQTT is skipped. Keys are never sent. After an Ok NET_COMMIT the device restarts and the link
+  // drops; dev is not disconnected here, so its normal reconnect runs.
+  async function runNetChange(dev, f, role, progress) {
+    f = cleanForm(f);
+    var errs = validateNet(f);
+    if (errs.length) return { ok: false, invalid: true, field: errs[0].field, text: errs[0].text };
+    var plan;
+    try { plan = buildSteps({ wifi: f.wifi, mqtt: f.mqtt }, role, null); }
+    catch (e) { return { ok: false, role: role, text: e && e.message ? e.message : String(e) }; }
+    if (!plan.steps.length) return { ok: false, role: role, text: _t('Nichts zu senden: MQTT gilt nur für den Receiver.') };
+    var busyText = _t('Gerät beschäftigt (Heizung läuft oder Einrichtung offen). Später erneut versuchen.');
+    function isBusy(r) { return !!(r.result && r.result.result === BUSY); }
+    for (var i = 0; i < plan.steps.length; i++) {
+      var st = plan.steps[i];
+      say(progress, _t('Sende {0} ({1} von {2}) …', st.label, i + 1, plan.steps.length));
+      var r = await dev.provSend(OP.NET_SET, setArgs(st.type, st.payload));
+      if (!r.ok) return { ok: false, role: role, busy: isBusy(r), text: isBusy(r) ? busyText : failText(st.label, r) };
+    }
+    say(progress, _t('Übernehme und starte das Gerät neu …'));
+    var c = await dev.provSend(OP.NET_COMMIT, new Uint8Array(0));
+    if (!c.ok) {
+      if (!c.result) return { ok: false, role: role, unconfirmed: true, text: _t('Keine Bestätigung vom Gerät. Es hat möglicherweise neu gestartet.') };
+      return { ok: false, role: role, busy: isBusy(c), text: isBusy(c) ? busyText : _t('Übernehmen fehlgeschlagen: {0}', c.text) };
+    }
+    var text = _t('Übernommen. Das Gerät startet neu.');
+    if (plan.skipped) text += ' ' + _t('MQTT wurde übersprungen, es gilt nur für den Receiver.');
+    return { ok: true, role: role, sent: plan.steps.map(function (s) { return s.label; }), skipped: plan.skipped, text: text };
+  }
+
   async function runClear(dev, f, progress) {
     var errs = codeErrors(f.code);
     if (errs.length) return { ok: false, invalid: true, field: errs[0].field, text: errs[0].text };
@@ -233,6 +280,7 @@
     normalizeCode: normalizeCode, validCode: validCode, utf8Len: utf8Len, cleanForm: cleanForm,
     parsePort: parsePort, encodeString: encodeString, encodeWifiSlot: encodeWifiSlot, encodeMqtt: encodeMqtt,
     encodeCommand: encodeCommand, setArgs: setArgs, buildSet: buildSet, buildClear: buildClear, buildCommit: buildCommit,
-    validate: validate, codeErrors: codeErrors, buildSteps: buildSteps, runSetup: runSetup, runClear: runClear
+    validate: validate, validateNet: validateNet, codeErrors: codeErrors, buildSteps: buildSteps, runSetup: runSetup, runClear: runClear,
+    runNetChange: runNetChange
   };
 }));

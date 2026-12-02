@@ -84,6 +84,7 @@ bool start(uint32_t staleAfterMs) {
   g_ble.setStatusProvider(provideStatus);
   g_ble.setProvHandler(prov::handle);
   g_ble.setUpdateHandler(fwu::requestBle);
+  g_ble.setNetHandler(prov::handleNet);
   rt::TaskSpec spec = {"bleTask", bleTaskFn, rt::kStackBleSender, 2, 0, nullptr};
   if (!rt::startTask(spec)) return false;
   c.ok.store(true);
