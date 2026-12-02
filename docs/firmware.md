@@ -229,7 +229,7 @@ The PWA has its own language switch, see [ble-pwa.md](ble-pwa.md), section PWA.
 | `test_can_codec`, `test_can_fsm`, `test_can_monitor` | CAN frame decoding, the heat and off command FSM for 0x5D3, bus state, staleness and signals |
 | `test_climate`, `test_command_router` | Climate controller states, back-off and bus wake; parking and priority rules of the router |
 | `test_protocol`, `test_psk_hex`, `test_lora_ack`, `test_lora_airtime`, `test_send_policy`, `test_tx_power`, `test_tx_auto`, `test_range_test` | Packet layout and CRC, key parsing, ACK tracking and the menu mask helpers, airtime and retry interval, status send policy, TX power steps and Auto, range test statistics |
-| `test_ble_cmd`, `test_ble_name`, `test_ble_session`, `test_sender_ble_map` | BLE command and result codecs, names, authentication and sealed frames, sender command and status mapping |
+| `test_ble_cmd`, `test_ble_name`, `test_ble_session`, `test_sender_ble_map`, `test_secrets_codec` | BLE command and result codecs, names, authentication and sealed frames, sender command and status mapping, NVS secret records |
 | `test_mqtt_codec`, `test_wifi_select` | MQTT state JSON and command parsing, WiFi network choice, back-off and AP cache |
 | `test_oled_home`, `test_oled_pages` | Home screen texts and page navigation, heater page selection and formatting |
 | `test_power_policy` | Power states and wake rules |
@@ -266,7 +266,7 @@ Options are `-D` flags in `build_flags` of the environment, or `#define`s before
 | `SENDER_CMD_RETRY_INTERVAL_MS` | sender | 1300 | Lower bound of the command retry interval, see [protocol.md](protocol.md). |
 | `LORA_FREQUENCY_HZ`, `LORA_RANGE_*`, `LORA_TX_POWER_DBM`, `LORA_TX_POWER_AUTO_MAX`, `LORA_SYNC_WORD` | sender, receiver | see [radio.md](radio.md) | Frequency, radio profile and TX power. `LORA_FREQUENCY_HZ` has no default and stops the build when missing. |
 | `RX_ACTIVE_IDLE_MS`, `RX_PASSIVE_INTERVAL_MS`, `RX_OLED_IDLE_MS`, `RX_SLEEP_CAN_WAKE`, `RX_POWER_STATS` | receiver | see [power.md](power.md) | Sleep timing and statistics. |
-| `FW_VERSION` | receiver | see `include/project_config.h` | SemVer string, shown in Home Assistant as `sw_version`. |
+| `FW_VERSION` | receiver and sender | see `include/project_config.h` | SemVer string, shown in Home Assistant as `sw_version`. |
 | `RX_LORA_CAD`, `RX_SLEEP_FLOOR_MS` | receiver and sender | 1, 500 | CAD scan in Sleep and the long sender preamble that goes with it, scan period. Both boards need the same values ([power.md](power.md), section LoRa scan in Sleep). |
 | `VBAT_ADC_PIN`, `VBAT_DIVIDER_RATIO`, `VBAT_CALIBRATION`, `LORA_*` and `OLED_*` pins, `MENU_BUTTON_PIN`, `STATUS_LED_PIN` | sender, receiver | see [hw/README.md](hw/README.md) | Pin and battery divider overrides. |
 | `SNIFFER_BAP` | cansniffer_bap | 1 there | Adds the BAP test FSG to the sniffer. |

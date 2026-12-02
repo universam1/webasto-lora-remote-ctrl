@@ -12,14 +12,12 @@
 #include "can_monitor.h"
 #include "history_store.h"
 #include "ble_key.h"
+#include "secrets.h"
 #include "project_config.h"
 #include "status_codec.h"
 #include "task_stacks.h"
 #include "task_utils.h"
 
-#ifndef FW_VERSION
-#define FW_VERSION "phase-d"
-#endif
 // kBleKey is derived from BLE_PASSPHRASE of include/credentials.h at build time (tools/ble_key.py).
 
 namespace rx {
@@ -128,8 +126,11 @@ void startBleTask() {
     return;
   }
   Serial.printf("[setup] BLE name: %s\n", name);
-  if (!g_ble.begin(ctx().cmdQueue, ble::RoleReceiver, transport, FW_VERSION, name,
-                   kBleKey)) {
+  uint8_t bleKey[wsec::kBleKeyLen];
+  secrets::bleKey(kBleKey, bleKey);
+  const bool bleBegun = g_ble.begin(ctx().cmdQueue, ble::RoleReceiver, transport, FW_VERSION, name, bleKey);
+  memset(bleKey, 0, sizeof bleKey);
+  if (!bleBegun) {
     Serial.println("[setup] BLE begin failed");
     return;  // bleOk stays false
   }

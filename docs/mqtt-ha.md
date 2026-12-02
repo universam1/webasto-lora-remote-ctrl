@@ -7,7 +7,7 @@ The receiver build publishes its state to an MQTT broker and accepts commands fr
 ### Build and setup
 
 - MQTT is compiled in with `-D ENABLE_MQTT_CONTROL=1` (set in `[env:receiver]`). `-D MQTT_ENABLE_DIAGNOSTIC_SENSORS=1` adds the diagnostic topics and entities and is set there too. `MQTT_ENABLE_OTA` is commented out.
-- Broker and WiFi values come from `include/credentials.h`. The exact defines are in `include/credentials.h.template`; the README owns the setup walkthrough.
+- Broker and WiFi values come from a valid NVS record (namespace `sec`, key `net`, read by `secrets::net()`) or else from `include/credentials.h`. Nothing writes the NVS record yet. The exact defines are in `include/credentials.h.template`; the README owns the setup walkthrough.
 - The topic base is `MQTT_TOPIC_BASE` (default `webasto/receiver`) and the discovery prefix is `MQTT_DISCOVERY_PREFIX` (default `homeassistant`). All topics below are relative to the base.
 - The connection is plain TCP, no TLS. The template uses port 1883.
 - WiFi can join one WPA2-Enterprise (PEAP) network and two WPA2-PSK networks, strongest visible known network first. Connect timeouts, back-off and fast reconnect are in `docs/power.md`, section "WiFi connect and recovery".

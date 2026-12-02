@@ -106,7 +106,7 @@ Log lines: `[LORA] auto: TX 5->10 dBm (retry 2)`, `[LORA] auto: job ok at 10 dBm
 ### Encryption
 
 - AES-128-CTR (mbedTLS `mbedtls_aes_crypt_ctr`, `lib/common/encryption.cpp`) over the payload. The 6 byte header is plaintext. mbedTLS uses the ESP32 hardware AES engine (`CONFIG_MBEDTLS_HARDWARE_AES=y`, the IDF default, in both `sdkconfig.*`).
-- Key: 16 byte pre-shared key from `LORA_PSK_HEX`.
+- Key: 16 byte pre-shared key. At boot `secrets::loraKey()` (`lib/common/secrets.cpp`) takes it from NVS (namespace `sec`, key `lora`) when a valid record is stored, otherwise from `LORA_PSK_HEX`. Nothing writes the NVS record yet ([ideas.md](ideas.md), section Secrets in NVS).
 - Nonce: 16 bytes, implicit and not transmitted: seq as 32 bit little endian (bytes 0 to 3, the upper two are 0), src (byte 4), dst (byte 5), 10 zero bytes. Counter blocks follow the mbedTLS CTR increment. The cipher always processes the full 32 byte payload span; only the real payload bytes go on air, so the packet size is the same as without encryption.
 - Order on send: encrypt, then CRC over the ciphertext. On receive: length, magic, CRC, then decrypt.
 - CRC-16 detects bit errors only. It is unkeyed, so it gives no integrity against an attacker. There is no signature or authentication and no replay check: a command that is recorded and replayed is executed when its seq differs from the receiver's pending and last finished seq.
@@ -126,7 +126,7 @@ openssl rand -hex 16
 ```
 
 - Sender and receiver must use the same key. Flash both after a change.
-- The build stops when `LORA_PSK_HEX` is missing or is not exactly 32 hex characters (0 to 9, a to f), via `static_assert` in `include/project_config.h`. At boot an invalid value logs "LORA_PSK_HEX invalid" and leaves the key all zero.
+- The build stops when `LORA_PSK_HEX` is missing or is not exactly 32 hex characters (0 to 9, a to f), via `static_assert` in `include/project_config.h`. At boot an invalid value logs "LORA_PSK_HEX invalid" and leaves the key all zero. The log says `[secrets] LoRa key from NVS` or `from the build`.
 - The former built-in key was public in the repository and must not be used.
 - `include/credentials.h` also holds the BLE passphrase, see [ble-pwa.md](ble-pwa.md).
 
