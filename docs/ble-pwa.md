@@ -86,7 +86,7 @@ Status notification timing: a change of flags, error, climate state, target, las
 | 6 | TxPower | `[dbm u8 2..20, 0 = Auto]`, sets the radio of the device the PWA is connected to, nothing goes over the air |
 | 7 | HistoryGet | `[maxAgeMin u16 LE, 0 = everything]`, receiver only |
 
-`cmdId` is non-zero. Ops from 0x20 up are reserved. Result stages: 0 QUEUED, 1 SENT, 2 ACKED, 3 DONE, 4 FAILED. Result codes (`CmdResult`): 0 Pending, 1 Ok, 2 OkUnconfirmed, 3 NotAdopted, 4 Unsupported, 5 Busy, 6 NoBus, 7 BusOff, 8 Timeout, 9 LowMemory. The detail byte is 0. A command with an unknown op, bad length or out-of-range argument is answered FAILED with Unsupported when the cmdId is known. A full command queue answers Busy. Ventilation is not available over CAN.
+`cmdId` is non-zero. Ops 0x30 to 0x32 are the provisioning ops (section Provisioning), the others from 0x20 up are reserved. Result stages: 0 QUEUED, 1 SENT, 2 ACKED, 3 DONE, 4 FAILED. Result codes (`CmdResult`): 0 Pending, 1 Ok, 2 OkUnconfirmed, 3 NotAdopted, 4 Unsupported, 5 Busy, 6 NoBus, 7 BusOff, 8 Timeout, 9 LowMemory. The detail byte is 0. A command with an unknown op, bad length or out-of-range argument is answered FAILED with Unsupported when the cmdId is known. A full command queue answers Busy. Ventilation is not available over CAN.
 
 ### History download (receiver)
 
@@ -141,6 +141,8 @@ A device takes new secrets (LoRa key, BLE key K, WiFi slots, MQTT) only inside a
 - ProvSet types: 1 LoRa key (16 bytes), 2 BLE key K (32 bytes, derived by the PWA from the passphrase, the device never sees it), 3 WiFi slot `[slot u8 0..2][ssid][user][password][anonymousId]`, 4 MQTT `[port u16 LE][broker][user][password]`. Strings are `[len u8][bytes]` (ssid 32, user 64, password 64, anonymousId 32, broker 64). A slot with an empty ssid is unused. Slot 0 is the WPA2-Enterprise (PEAP) network. Layout and checks: `lib/webasto_core/prov.h`, native tests in `test/test_prov/`.
 - Nothing is written before COMMIT. A rejected value leaves the pending state unchanged. A key of all zeros is refused. A COMMIT without a value answers FAILED. The sender stores WiFi and MQTT values but does not use them yet.
 - A wrong LoRa key stops the radio link. The way back is ProvClear (new window) or USB.
+- PWA: the section "Gerät einrichten" under the settings takes the code, the passphrase, a LoRa key (32 hex characters, with a button for a random one) and, for the receiver, three WiFi slots and the MQTT block. It connects with `Ble.connectProv(code)`, which never touches the stored key or starts the reconnect loop, sends the filled parts as ProvSet, then ProvCommit. After a COMMIT result of Ok the link drop counts as success and the derived K becomes the normal key of the phone. Fields left empty are not sent. Passphrase and LoRa key stay in the page (not in `localStorage`), so a second device gets the same values. "Alles auf dem Gerät löschen" sends ProvClear and ProvCommit after a confirmation.
+- Unverified: the whole PWA flow in a real browser and against a device (the tests use a fake device). A largest WiFi command of 220 bytes sealed assumes ATT MTU 247. Whether the firmware discards uncommitted values when the link drops: the pending state is dropped when the window closes.
 
 ## Threading
 
@@ -169,7 +171,7 @@ Auto-connect behavior:
 
 ## PWA
 
-Files in `pwa/`: `index.html`, `app.js` (UI), `ble.js` (connection and handshake), `blecrypto.js` (WebCrypto), `parser.js` (status, info, result, history), `history.js`, `charts.js`, `demo.js`, `i18n.js`, `util.js`, `styles.css`, `sw.js`, `manifest.webmanifest`. Tests: `node --test pwa/test/`.
+Files in `pwa/`: `index.html`, `app.js` (UI), `ble.js` (connection and handshake), `blecrypto.js` (WebCrypto), `setup.js` (device setup: payload encoders, validation, the setup flow), `parser.js` (status, info, result, history), `history.js`, `charts.js`, `demo.js`, `i18n.js`, `util.js`, `styles.css`, `sw.js`, `manifest.webmanifest`. Tests: `node --test pwa/test/`.
 
 The PWA shows status, history charts (temperatures, power, voltage, fuel), a climate dial and the control buttons. Tabs: Übersicht, Klima (target dial, presets, duration of the next session), Verlauf (charts with units) and Einstellungen (device details, theme, clock, demo mode, passphrase). The overview has a connection card, the interior temperature with the last 30 minutes as a curve, the heater state in one sentence with the Heizen and Aus buttons, outside temperature, board voltage, heating power and fuel of the current or last run, and the result of the last command. Notes such as "Daten veraltet" stay visible.
 

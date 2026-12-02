@@ -591,9 +591,75 @@
     $('authForget').addEventListener('click', function () { window.Ble.forgetKey(); ble.disconnect(); renderAuth(); });
   }
 
+  // ---------- device setup (provisioning over BLE) ----------
+  // Passphrase and LoRa key stay in the input fields (memory only) so a second device gets the same values.
+  // The passwords of WLAN and MQTT are cleared after a success.
+  var S = window.Setup, setupRunning = false;
+  function setupVal(id) { return $(id).value; }
+  function setupForm() {
+    return {
+      code: setupVal('setupCode'), passphrase: setupVal('setupPass'), lora: setupVal('setupLora').trim(),
+      wifi: [0, 1, 2].map(function (i) {
+        return { ssid: setupVal('setupSsid' + i), user: i === 0 ? setupVal('setupUser0') : '', anonymousId: i === 0 ? setupVal('setupAnon0') : '', password: setupVal('setupWpass' + i) };
+      }),
+      mqtt: { broker: setupVal('setupBroker').trim(), port: setupVal('setupPort'), user: setupVal('setupMuser'), password: setupVal('setupMpass') }
+    };
+  }
+  var SETUP_FIELD = { code: 'setupCode', pass: 'setupPass', lora: 'setupLora', ssid0: 'setupSsid0', ssid1: 'setupSsid1', ssid2: 'setupSsid2', user0: 'setupUser0', anon0: 'setupAnon0',
+    pass0: 'setupWpass0', pass1: 'setupWpass1', pass2: 'setupWpass2', broker: 'setupBroker', port: 'setupPort', muser: 'setupMuser', mpass: 'setupMpass' };
+  function setupStatus(t, kind) { var e = $('setupStatus'); e.textContent = t; e.dataset.kind = kind || ''; }
+  function setupMarkField(field) {
+    Object.keys(SETUP_FIELD).forEach(function (k) { $(SETUP_FIELD[k]).setAttribute('aria-invalid', k === field ? 'true' : 'false'); });
+    if (field && SETUP_FIELD[field]) $(SETUP_FIELD[field]).focus();
+  }
+  function setupBusy(b) {
+    setupRunning = b; $('setupRun').disabled = b; $('setupClear').disabled = b; $('setupLoraGen').disabled = b;
+  }
+  function setupRole(role) { $('setupNet').hidden = role === 1; }  // WLAN and MQTT: receiver only for now
+  function setupClearSecrets() { ['setupWpass0', 'setupWpass1', 'setupWpass2', 'setupMpass'].forEach(function (id) { $(id).value = ''; }); }
+
+  async function setupFinish(res) {
+    setupBusy(false);
+    if (res.role === 0 || res.role === 1) setupRole(res.role);
+    if (res.invalid) { setupMarkField(res.field); setupStatus(res.text, 'err'); return; }
+    if (res.cancelled) { setupStatus('', ''); return; }
+    setupMarkField(null);
+    if (res.ok) {
+      setupClearSecrets(); $('setupCode').value = '';  // the code is single-use
+      var text = res.text;
+      if (res.bleKey) {
+        try { window.Ble.storeKey(res.bleKey); renderAuth(); text += ' ' + _t('Der BLE-Schlüssel ist auf diesem Telefon gespeichert.'); } catch (e) { /* no storage */ }
+      }
+      setupStatus(text, 'ok'); toast(_t('Einrichtung abgeschlossen'), 'ok'); haptic(25);
+      return;
+    }
+    setupStatus(res.text, 'err'); toast(res.text, 'err'); haptic([40, 60, 40]);
+  }
+
+  function bindSetup() {
+    $('setupLoraGen').addEventListener('click', function () { $('setupLora').value = S.randomLoraKeyHex(); setupMarkField(null); });
+    $('setupCode').addEventListener('input', function () { setupMarkField(null); setupRole(null); });  // a new code means a new device: show every field again
+    async function go(clearAll) {
+      if (setupRunning) return;
+      var f = setupForm();
+      var errs = clearAll ? S.codeErrors(f.code) : S.validate(f);
+      if (errs.length) { setupMarkField(errs[0].field); setupStatus(errs[0].text, 'err'); return; }
+      if (clearAll && !(await confirmSheet({ title: _t('Alles auf dem Gerät löschen?'), text: _t('Alle gespeicherten Schlüssel, WLAN- und MQTT-Daten werden vom Gerät gelöscht. Danach gelten die in die Firmware eingebauten Werte. Das Gerät startet neu.'), ok: _t('Löschen') }))) return;
+      setupMarkField(null); setupBusy(true); setupStatus(_t('Wähle das Gerät im Auswahlfenster …'), '');
+      if (ble && ble.disconnect) ble.disconnect();  // always: stops a pending reconnect of the normal link, which must not compete
+      var dev = window.Ble.create({});
+      var res;
+      try { res = clearAll ? await S.runClear(dev, f, function (t) { setupStatus(t, ''); }) : await S.runSetup(dev, f, function (t) { setupStatus(t, ''); }); }
+      catch (e) { try { dev.disconnect(); } catch (x) { /* ignore */ } res = { ok: false, text: _t('Einrichtung fehlgeschlagen: {0}', e && e.message ? e.message : e) }; }
+      setupFinish(res);
+    }
+    $('setupRun').addEventListener('click', function () { go(false); });
+    $('setupClear').addEventListener('click', function () { go(true); });
+  }
+
   function bind() {
     bindTx();
-    if (!demo) bindAuth(); else $('authCard').hidden = true;
+    if (!demo) { bindAuth(); bindSetup(); } else { $('authCard').hidden = true; $('setupCard').hidden = true; }
     $('btnRetry').addEventListener('click', function () { retryable = false; autoConnect(true); });
 
     $('btnConnect').addEventListener('click', function () {
