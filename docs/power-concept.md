@@ -528,3 +528,25 @@ command, LoRa request or the start of Active (`RX_OLED_IDLE_MS`, `src/receiver/p
 lights up on the next of these. Active falls from about 140 to about 105 mA after that. Checked on the
 bench with a 20 s timeout: `[power] display off`, then a sender query lights it again. A running climate
 session or heater does not by itself keep the display lit.
+
+### Climate mode in Sleep (2026-12-02, built and unit-tested, not yet flashed or tried in the car)
+
+Decision of 2026-11-30 ("an active climate session holds Active") is reversed, because it kept the receiver
+at about 140 mA for the whole session (8 h = 1120 mAh per night) instead of about 20 mA.
+
+- `heaterBusy()` in `power_task.cpp` no longer includes `climateActive`. ctrlTask keeps running in Sleep
+  (loop floor 500 ms), the DS18B20 is read every 5 s as before and the controller runs on each pass.
+  Heating, RunOn, Ventilating and any heater request in flight (`h.busy()`) still hold Active.
+- The controller only started with a trusted phase (`phaseTrusted` = a 0x3E5 status younger than 3 s). With the
+  bus asleep that is never true, and nothing woke the bus before a start (`wantWake` only runs while the heater
+  is already Heating or RunOn). New output `ClimateOutput::requestBusWake`: too cold, nothing blocks, phase
+  unknown or assumed -> one heater `Wake` request (source Climate, result ignored by the router), then the
+  next passes see the fresh status and start. Retried no sooner than 15 min (`busWakeRetryMs`), at once if
+  the mailbox was busy.
+- `Ctx::climateWakeCount` wakes powerTask like a command, without counting as user activity (OLED stays
+  dark).
+- Tests: 7 new cases in `test/test_climate` (wake when cold and untrusted, one-shot with retry pause, start
+  follows a trusted phase, no wake when warm/disabled/error/busy/unhealthy/running/in pause, immediate retry
+  when not sent, Unknown phase). All 330 native tests pass.
+- Not verified, needs the car: that a Heat request on a sleeping bus works after our own Wake (the 3 s
+  "request waits for our own wake" path in `HeaterCan::startPending`), and the real current over a night.

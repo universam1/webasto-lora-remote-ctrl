@@ -42,11 +42,14 @@ const char* stateName(wh::PowerState s) {
   }
 }
 
-// Keeps the receiver Active. An active climate session counts too: the receiver stays awake and
-// measures as usual, only the CAN bus is left to sleep.
+// Keeps the receiver Active while the heater runs or a request is in flight. An active climate session
+// does NOT: ctrlTask keeps running in Sleep (at the sleep floor of 500 ms), the DS18B20 is read every
+// 5 s and the controller decides. A start request (or the bus wake before it) makes h.busy() true,
+// which brings the receiver to Active, and Heating then keeps it there (2026-12-02; before, the whole
+// session of up to 8 h held Active at about 140 mA instead of 20 mA).
 bool heaterBusy(const wh::SystemSnapshot& s, heater::IHeater& h) {
   const wh::HeaterPhase p = s.heater.phase;
-  return h.busy() || s.climateActive || p == wh::HeaterPhase::Heating || p == wh::HeaterPhase::RunOn ||
+  return h.busy() || p == wh::HeaterPhase::Heating || p == wh::HeaterPhase::RunOn ||
          p == wh::HeaterPhase::Ventilating;
 }
 
@@ -130,6 +133,7 @@ void powerTaskFn(void*) {
   bool everPassive = false;
   uint32_t lastLora = c.lastSenderRequestMs.load();
   uint32_t lastCmd = c.cmdCount.load();
+  uint32_t lastClimateWake = c.climateWakeCount.load();
   uint32_t lastButton = c.buttonCount.load();
   uint32_t lastPub = netTaskPublishCount();
   uint32_t pubAtRequest = lastPub;
@@ -149,8 +153,12 @@ void powerTaskFn(void*) {
     in.wakeLora = c.everRequested.load() && lora != lastLora;
     lastLora = lora;
     const uint32_t cmds = c.cmdCount.load();
-    in.wakeMqtt = cmds != lastCmd;  // any routed command (MQTT, BLE, LoRa, menu)
+    const bool userCmd = cmds != lastCmd;  // any routed command (MQTT, BLE, LoRa, menu)
     lastCmd = cmds;
+    const uint32_t cw = c.climateWakeCount.load();
+    const bool climateWake = cw != lastClimateWake;  // the climate controller wants the heater
+    lastClimateWake = cw;
+    in.wakeMqtt = userCmd || climateWake;
     const uint32_t presses = c.buttonCount.load();
     in.wakeButton = c.menuOpen.load() || presses != lastButton;  // any press wakes, not only the menu
     lastButton = presses;
@@ -189,7 +197,7 @@ void powerTaskFn(void*) {
     c.bleWanted.store(out.bleOn);
     // The OLED is on in Active only, and only for kOledIdleMs after the last activity. lastState still
     // holds the previous state here, so the first pass in Active counts as activity.
-    if (in.wakeLora || in.wakeButton || in.wakeMqtt ||
+    if (in.wakeLora || in.wakeButton || userCmd ||
         (out.state == wh::PowerState::Active && lastState != wh::PowerState::Active))
       lastDisplayActivity = now;
     const bool displayOn =

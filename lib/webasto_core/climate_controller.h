@@ -21,6 +21,9 @@ struct ClimateParams {
   uint32_t externalOffPauseMs = 60UL * 60 * 1000;   // roof unit / user stopped the heater early
   uint32_t externalOffMinRunMs = 25UL * 60 * 1000;  // shorter run that we did not stop = early stop
   uint32_t startConfirmMs = 90UL * 1000;            // after Ok the heater must report Heating
+  // Cold, but the heater phase is not trusted (bus asleep, status older than 3 s): ask for one bus
+  // wake, then retry no sooner than this. A wake that does not bring a status must not repeat every step.
+  uint32_t busWakeRetryMs = 15UL * 60 * 1000;  // longer than activeIdleMs (10 min): a wake that fails does not pin Active
   uint8_t maxFailures = 3;
   uint32_t backoffMs[3] = {2 * 60000UL, 5 * 60000UL, 10 * 60000UL};
   uint32_t sensorInvalidGraceMs = 5 * 60000UL;
@@ -43,6 +46,9 @@ struct ClimateInputs {
 
 struct ClimateOutput {
   bool requestStart = false;  // true for exactly one step per start attempt
+  // true for one step: a start is wanted but the heater phase is unknown or only assumed. The owner
+  // wakes the bus (heater Wake request); with the fresh 0x3E5 the next steps can start.
+  bool requestBusWake = false;
   ClimateStatus status = ClimateStatus::Off;
   uint16_t remainingMin = 0;
 };
@@ -54,6 +60,8 @@ class ClimateController {
   void enable(uint32_t now);
   void disable();
   void notifyStartResult(uint32_t now, CmdResult r);
+  // The owner could not send the requested bus wake (mailbox busy): allow the next one at once.
+  void notifyBusWakeNotSent() { haveBusWake_ = false; }
   void notifyUserStop(uint32_t now);
   ClimateOutput step(const ClimateInputs& in);
   bool enabled() const { return enabled_; }
@@ -93,6 +101,8 @@ class ClimateController {
   bool sensorBad_ = false;
   uint32_t sensorBadSince_ = 0;
   bool lowVolt_ = false;
+  bool haveBusWake_ = false;
+  uint32_t busWakeAt_ = 0;
 };
 
 }  // namespace wh

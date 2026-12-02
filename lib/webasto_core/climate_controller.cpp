@@ -170,6 +170,15 @@ ClimateOutput ClimateController::step(const ClimateInputs& in) {
     out.status = ClimateStatus::Starting;
   } else {
     out.status = ClimateStatus::Idle;
+    // Too cold and nothing blocks, but the phase is unknown or only assumed (the bus sleeps, the last
+    // 0x3E5 is older than 3 s): a start needs a confirmed Off, so ask for a bus wake first.
+    if ((ph == HeaterPhase::Off || ph == HeaterPhase::Unknown) && !in.phaseTrusted && in.errorCode == 0 &&
+        !in.heaterBusy && in.transportHealthy &&
+        (!haveBusWake_ || (uint32_t)(now - busWakeAt_) >= p_.busWakeRetryMs)) {
+      haveBusWake_ = true;
+      busWakeAt_ = now;
+      out.requestBusWake = true;
+    }
   }
   return out;
 }

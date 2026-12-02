@@ -80,6 +80,77 @@ void test_target_clamps() {
   TEST_ASSERT_TRUE(c->step(in(0, 239)).requestStart);
 }
 
+static ClimateInputs untrusted(uint32_t now, int16_t t_dC = 100, HeaterPhase ph = HeaterPhase::Off) {
+  ClimateInputs i = in(now, t_dC, ph);
+  i.phaseTrusted = false;  // bus asleep: the phase is only assumed
+  return i;
+}
+
+void test_bus_wake_requested_when_cold_and_phase_not_trusted() {
+  c->enable(0);
+  ClimateOutput o = c->step(untrusted(1000, 150));
+  TEST_ASSERT_FALSE(o.requestStart);
+  TEST_ASSERT_TRUE(o.requestBusWake);
+  TEST_ASSERT_EQUAL((int)ClimateStatus::Idle, (int)o.status);
+}
+
+void test_bus_wake_is_a_one_shot_with_retry_pause() {
+  c->enable(0);
+  TEST_ASSERT_TRUE(c->step(untrusted(0, 150)).requestBusWake);
+  TEST_ASSERT_FALSE(c->step(untrusted(100, 150)).requestBusWake);
+  TEST_ASSERT_FALSE(c->step(untrusted(14 * MIN, 150)).requestBusWake);
+  TEST_ASSERT_TRUE(c->step(untrusted(15 * MIN, 150)).requestBusWake);
+}
+
+void test_start_follows_the_wake_once_the_phase_is_trusted() {
+  c->enable(0);
+  TEST_ASSERT_TRUE(c->step(untrusted(0, 150)).requestBusWake);
+  ClimateOutput o = c->step(in(2000, 150));  // fresh 0x3E5 after the wake
+  TEST_ASSERT_TRUE(o.requestStart);
+  TEST_ASSERT_FALSE(o.requestBusWake);
+}
+
+void test_no_bus_wake_when_warm_disabled_or_blocked() {
+  c->enable(0);
+  TEST_ASSERT_FALSE(c->step(untrusted(0, 200)).requestBusWake);   // at target
+  TEST_ASSERT_FALSE(c->step(untrusted(100, 230)).requestBusWake); // warm
+  ClimateInputs e = untrusted(200, 150);
+  e.errorCode = 5;
+  TEST_ASSERT_FALSE(c->step(e).requestBusWake);                   // heater error
+  ClimateInputs b = untrusted(300, 150);
+  b.heaterBusy = true;
+  TEST_ASSERT_FALSE(c->step(b).requestBusWake);                   // request in flight
+  ClimateInputs h = untrusted(400, 150);
+  h.transportHealthy = false;
+  TEST_ASSERT_FALSE(c->step(h).requestBusWake);                   // CAN driver unhealthy
+  c->disable();
+  TEST_ASSERT_FALSE(c->step(untrusted(500, 150)).requestBusWake);
+}
+
+void test_no_bus_wake_during_pause_or_while_running() {
+  c->enable(0);
+  c->step(in(0, 100, HeaterPhase::Heating));
+  TEST_ASSERT_FALSE(c->step(untrusted(1000, 100, HeaterPhase::Heating)).requestBusWake);  // running
+  ClimateOutput o = c->step(in(30 * MIN, 100, HeaterPhase::Off));  // off after a long run
+  (void)o;
+  TEST_ASSERT_FALSE(c->step(untrusted(30 * MIN + 1000, 100)).requestBusWake);  // 2 min pause after off
+  TEST_ASSERT_TRUE(c->step(untrusted(30 * MIN + 2 * MIN, 100)).requestBusWake);
+}
+
+void test_bus_wake_not_sent_allows_an_immediate_retry() {
+  c->enable(0);
+  TEST_ASSERT_TRUE(c->step(untrusted(0, 150)).requestBusWake);
+  c->notifyBusWakeNotSent();
+  TEST_ASSERT_TRUE(c->step(untrusted(100, 150)).requestBusWake);
+}
+
+void test_unknown_phase_also_asks_for_a_wake() {
+  c->enable(0);
+  ClimateInputs i = untrusted(0, 150);
+  i.phase = HeaterPhase::Unknown;
+  TEST_ASSERT_TRUE(c->step(i).requestBusWake);
+}
+
 void test_duration_clamps() {
   ClimateSettings s;
   s.targetC = 20;
@@ -466,6 +537,13 @@ int main(int, char**) {
   RUN_TEST(test_disabled_never_starts);
   RUN_TEST(test_hysteresis);
   RUN_TEST(test_target_clamps);
+  RUN_TEST(test_bus_wake_requested_when_cold_and_phase_not_trusted);
+  RUN_TEST(test_bus_wake_is_a_one_shot_with_retry_pause);
+  RUN_TEST(test_start_follows_the_wake_once_the_phase_is_trusted);
+  RUN_TEST(test_no_bus_wake_when_warm_disabled_or_blocked);
+  RUN_TEST(test_no_bus_wake_during_pause_or_while_running);
+  RUN_TEST(test_bus_wake_not_sent_allows_an_immediate_retry);
+  RUN_TEST(test_unknown_phase_also_asks_for_a_wake);
   RUN_TEST(test_duration_clamps);
   RUN_TEST(test_requestStart_exactly_once);
   RUN_TEST(test_min_pause_after_off);
