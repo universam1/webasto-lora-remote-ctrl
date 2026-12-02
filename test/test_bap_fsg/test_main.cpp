@@ -100,7 +100,7 @@ void test_asg_properties_echoed_and_frame_status_not() {
   TEST_ASSERT_EQUAL_UINT8_ARRAY(want, fs->data, 6);
 }
 
-// Frame status table from the car log (README, "FrameStatus" table)
+// Frame status table from the car log (docs/can/komfort.md, "FrameStatus" table)
 void test_frame_status_transitions() {
   BapFsg f;
   uint8_t out[6];

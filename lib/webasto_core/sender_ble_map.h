@@ -1,7 +1,7 @@
 #pragma once
 // Host-testable logic of the sender's BLE bridge (no Arduino, no NimBLE):
 //  * BLE command (rt::Command, already decoded by decodeBleCommand) -> LoRa proto::CommandPayload
-//  * last LoRa status (wh::DecodedStatus) + age -> BLE status characteristic (35 bytes)
+//  * last LoRa status (wh::DecodedStatus) + age -> BLE status characteristic (ble::kStatusLen bytes)
 //  * job result mapping and result events for the BLE result characteristic
 //
 // BLE op            rt::CmdType    proto::CommandKind

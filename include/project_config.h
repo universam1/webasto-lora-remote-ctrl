@@ -3,7 +3,7 @@
 // Local secrets (not in git): WiFi, MQTT, OTA and the BLE passphrase. Included for every role,
 // so the sender (no MQTT) also gets BLE_PASSPHRASE. MANDATORY: there are no defaults, the build
 // stops when the file or the BLE passphrase is missing (in a git worktree: symlink the file from
-// the main checkout, see README).
+// the main checkout).
 #if !__has_include("credentials.h")
 #error "include/credentials.h is missing. Copy 'credentials.h copy.template' to include/credentials.h and fill it in (in a git worktree: ln -s <main checkout>/include/credentials.h include/credentials.h)."
 #endif
