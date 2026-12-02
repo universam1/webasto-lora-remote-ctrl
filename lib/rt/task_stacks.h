@@ -5,7 +5,7 @@
 namespace rt {
 
 // Receiver sizes from the "[rt] stack" watermarks (min free of the stack, logged every 60 s) after boot, WiFi/MQTT,
-// a BLE query and a LoRa query (incl. a TX power auto step), measured on 2026-11-29. Every cut keeps about 2 KB
+// a BLE query and a LoRa query (incl. a TX power auto step). Every cut keeps about 2 KB
 // above the highest peak seen.
 constexpr uint32_t kStackLora = 5120;  // peak 2936 (two proto::Packet locals, crypto, Serial.printf with floats)
 constexpr uint32_t kStackCtrl = 6144;  // peak 2744; DS18B20, NVS, history allocation: not cut

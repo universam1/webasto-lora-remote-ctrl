@@ -1,7 +1,7 @@
 #pragma once
 // Unique, role-aware BLE device name: "Webasto-RX-AB12" (receiver) or "Webasto-TX-AB12" (sender).
 // AB12 = last two bytes of the base MAC, uppercase hex. Pure function, no ESP includes: the caller
-// reads the MAC (e.g. esp_read_mac(mac, ESP_MAC_BT)). The PWA filters on the "Webasto-RX" / "Webasto-TX" prefix.
+// reads the MAC (e.g. esp_read_mac(mac, ESP_MAC_BT)). The PWA filters on the GATT service UUID, the name only labels the device.
 #include <stddef.h>
 #include <stdint.h>
 

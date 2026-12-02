@@ -28,7 +28,7 @@ constexpr uint32_t kStack = 3072;
 
 // OLED timeout inside Active: the display goes dark this long after the last button press, routed
 // command, LoRa request or the start of Active. A lit SSD1306 costs about 35 mA, a quarter of Active
-// (docs/power.md, current measurement 2026-12-01). A button press lights it again.
+// (docs/power.md, Current measurement). A button press lights it again.
 #ifndef RX_OLED_IDLE_MS
 #define RX_OLED_IDLE_MS (30UL * 60UL * 1000UL)
 #endif
@@ -45,8 +45,8 @@ const char* stateName(wh::PowerState s) {
 // Keeps the receiver Active while the heater runs or a request is in flight. An active climate session
 // does NOT: ctrlTask keeps running in Sleep (at the sleep floor of 500 ms), the DS18B20 is read every
 // 5 s and the controller decides. A start request (or the bus wake before it) makes h.busy() true,
-// which brings the receiver to Active, and Heating then keeps it there (2026-12-02; before, the whole
-// session of up to 8 h held Active at about 140 mA instead of 20 mA).
+// which brings the receiver to Active, and Heating then keeps it there. Holding Active for the whole
+// session of up to 8 h would cost about 140 mA instead of 20 mA.
 bool heaterBusy(const wh::SystemSnapshot& s, heater::IHeater& h) {
   const wh::HeaterPhase p = s.heater.phase;
   return h.busy() || p == wh::HeaterPhase::Heating || p == wh::HeaterPhase::RunOn ||
