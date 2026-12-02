@@ -86,6 +86,7 @@
   // Stores an already derived K (after a setup that wrote the same K into the device).
   function storeKey(k) { save(KEY_STORE, BC.hex(k)); }
   function hasKey() { return !!loadKey(); }
+  function getKey() { return loadKey(); }
   function forgetKey() { try { root.localStorage.removeItem(KEY_STORE); } catch (e) { /* no storage */ } }
   function visible() { return !root.document || root.document.visibilityState !== 'hidden'; }
   function canList() { return supported() && typeof root.navigator.bluetooth.getDevices === 'function'; }
@@ -430,5 +431,5 @@
     return this._sendRaw(this.cmdId, data, { quiet: true });
   };
 
-  root.Ble = { UUID: UUID, supported: supported, setPassphrase: setPassphrase, storeKey: storeKey, hasKey: hasKey, forgetKey: forgetKey, canList: canList, WATCH_TIMEOUT_MS: WATCH_TIMEOUT_MS, create: function (cb) { return new Ble(cb); }, BACKOFF_S: BACKOFF_S, CMD_TIMEOUT_MS: CMD_TIMEOUT_MS, UPDATE_TIMEOUT_MS: UPDATE_TIMEOUT_MS };
+  root.Ble = { UUID: UUID, supported: supported, setPassphrase: setPassphrase, storeKey: storeKey, hasKey: hasKey, getKey: getKey, forgetKey: forgetKey, canList: canList, WATCH_TIMEOUT_MS: WATCH_TIMEOUT_MS, create: function (cb) { return new Ble(cb); }, BACKOFF_S: BACKOFF_S, CMD_TIMEOUT_MS: CMD_TIMEOUT_MS, UPDATE_TIMEOUT_MS: UPDATE_TIMEOUT_MS };
 }(typeof self !== 'undefined' ? self : this));

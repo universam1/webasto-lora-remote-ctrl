@@ -119,7 +119,7 @@ test('MQTT encoding, exact bytes', () => {
   assert.throws(() => S.encodeMqtt({ port: 1883, broker: 'b', password: 'p'.repeat(65) }));
 });
 
-const form = (o) => Object.assign({ code: CODE, passphrase: '', lora: '', wifi: [{}, {}, {}], mqtt: {} }, o);
+const form = (o) => Object.assign({ code: CODE, bleKey: null, lora: '', wifi: [{}, {}, {}], mqtt: {} }, o);
 const fields = (f) => S.validate(f).map((e) => e.field);
 
 test('validation of the whole form', () => {
@@ -128,9 +128,12 @@ test('validation of the whole form', () => {
   assert.deepStrictEqual(fields(form({ lora: '00112233445566778899aabbccddeeff' })), []);
   assert.deepStrictEqual(fields(form({ lora: '0011' })), ['lora']);
   assert.deepStrictEqual(fields(form({ lora: '0'.repeat(32) })), ['lora'], 'the device rejects an all-zero key');
-  assert.deepStrictEqual(fields(form({ passphrase: 'short' })), ['pass']);
-  assert.deepStrictEqual(fields(form({ passphrase: 'correct horse battery' })), []);
-  assert.deepStrictEqual(fields(form({ passphrase: 'ä'.repeat(12) })), [], 'length counts characters like the existing rule');
+  assert.deepStrictEqual(fields(form({ bleKey: new Uint8Array(32).fill(1) })), [], 'a stored key alone is something to send');
+  assert.deepStrictEqual(fields(form({ code: '', lora: '00112233445566778899aabbccddeeff' })), ['code'], 'everything else can be valid without the code');
+  assert.deepStrictEqual(fields(form({ code: '' })), ['none', 'code'], 'the code is reported last');
+  assert.match(S.codeErrors('abc')[0].text, /3 von 10/);
+  assert.match(S.codeErrors('ABCDEFGHJ1')[0].text, /ungültig sind 1/);
+  assert.deepStrictEqual(S.codeErrors('abcde-fghjk'), [], 'case and a dash do not matter');
   // WiFi
   assert.deepStrictEqual(fields(form({ wifi: [{}, { password: 'x' }, {}] })), ['ssid1']);
   assert.deepStrictEqual(fields(form({ wifi: [{ ssid: 'Corp', user: 'u', password: 'p' }, {}, {}] })), []);
@@ -165,7 +168,7 @@ test('steps per role', async () => {
   const txNoMqtt = S.buildSteps(form({ wifi: [{}, { ssid: 'Home', password: 'secret12' }, {}] }), 1, null);
   assert.deepStrictEqual(txNoMqtt.steps.map((s) => s.type), [3]);
   assert.strictEqual(txNoMqtt.skipped, false, 'nothing was skipped without MQTT input');
-  assert.deepStrictEqual(S.buildSteps(form({ passphrase: 'x' }), 0, null).steps, []);
+  assert.deepStrictEqual(S.buildSteps(form({}), 0, null).steps, []);
 });
 
 // ---------- the flow against a fake device (server end on node:crypto) ----------
@@ -316,7 +319,7 @@ test('runSetup sends the filled parts one by one, then COMMIT', async () => {
   const kp = await B.deriveProvKey(CODE);
   const progress = [];
   const f = form({
-    code: 'abcde fghjk', passphrase: 'correct horse battery', lora: '00112233445566778899AABBCCDDEEFF',
+    code: 'abcde fghjk', bleKey: await B.deriveKey('correct horse battery'), lora: '00112233445566778899AABBCCDDEEFF',
     wifi: [{}, { ssid: 'Home', password: 'secret12' }, {}], mqtt: { broker: 'mq', port: '1883', user: 'ha', password: 'pw' }
   });
   const h2 = loadBle({ key: kp });
@@ -325,7 +328,6 @@ test('runSetup sends the filled parts one by one, then COMMIT', async () => {
   assert.ok(res2.ok, res2.text);
   assert.ok(progress.length >= 5);
   assert.strictEqual(res2.role, 0);
-  assert.strictEqual(hex(res2.bleKey), B.hex(await B.deriveKey('correct horse battery')));
   const cmds = h2.server.commands;
   assert.deepStrictEqual(cmds.map((c) => [c[0], c[2]]), [[0x30, 1], [0x30, 3], [0x30, 4], [0x30, 2], [0x32, undefined]]);
   assert.strictEqual(hex(cmds[0].slice(3)), '00112233445566778899aabbccddeeff');
@@ -352,11 +354,10 @@ test('sender: WiFi is sent, MQTT is skipped, keys are sent', async () => {
 test('a failed SET stops the run: no COMMIT, no stored key', async () => {
   const kp = await B.deriveProvKey(CODE);
   const h = loadBle({ key: kp, answer: (c) => (c[2] === 3 ? 4 : undefined) }); // WiFi: Unsupported
-  const f = form({ passphrase: 'correct horse battery', lora: '00112233445566778899AABBCCDDEEFF', wifi: [{}, { ssid: 'Home', password: 'secret12' }, {}] });
+  const f = form({ bleKey: await B.deriveKey('correct horse battery'), lora: '00112233445566778899AABBCCDDEEFF', wifi: [{}, { ssid: 'Home', password: 'secret12' }, {}] });
   const res = await h.ctx.Setup.runSetup(h.ctx.Ble.create({}), f);
   assert.strictEqual(res.ok, false);
   assert.match(res.text, /Nicht unterstützt/);
-  assert.ok(!res.bleKey);
   assert.ok(!h.server.commands.some((c) => c[0] === 0x32), 'COMMIT must not follow a failure');
   assert.strictEqual(h.gatt.connected, false);
 });
@@ -364,11 +365,10 @@ test('a failed SET stops the run: no COMMIT, no stored key', async () => {
 test('COMMIT without a result is unconfirmed, with Ok it is success', async () => {
   const kp = await B.deriveProvKey(CODE);
   const h = loadBle({ key: kp, answer: (c) => (c[0] === 0x32 ? 'drop' : undefined) });
-  const res = await h.ctx.Setup.runSetup(h.ctx.Ble.create({}), form({ passphrase: 'correct horse battery' }));
+  const res = await h.ctx.Setup.runSetup(h.ctx.Ble.create({}), form({ lora: '00112233445566778899AABBCCDDEEFF' }));
   assert.strictEqual(res.ok, false);
   assert.strictEqual(res.unconfirmed, true);
-  assert.ok(!res.bleKey, 'the key is not stored when the device did not confirm');
-  assert.match(res.text, /Zugang/);
+  assert.deepStrictEqual(h.log.storage, [], 'the setup never writes the stored key');
 });
 
 test('runClear sends CLEAR then COMMIT', async () => {

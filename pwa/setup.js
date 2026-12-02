@@ -17,7 +17,7 @@
   var CODE_RE = new RegExp('^[' + ALPHABET + ']{' + CODE_LEN + '}$');
   var enc = function (s) { return new TextEncoder().encode(s); };
 
-  function normalizeCode(s) { return String(s === undefined || s === null ? '' : s).replace(/\s+/g, '').toUpperCase(); }
+  function normalizeCode(s) { return String(s === undefined || s === null ? '' : s).replace(/[\s-]+/g, '').toUpperCase(); }
   function validCode(s) { return CODE_RE.test(normalizeCode(s)); }
 
   function utf8Len(s) { return enc(String(s === undefined || s === null ? '' : s)).length; }
@@ -94,24 +94,28 @@
   function buildCommit(cmdId) { return encodeCommand(OP.COMMIT, cmdId); }
 
   // ---------- validation ----------
-  // f = { code, passphrase, lora, wifi: [{ssid, user, password, anonymousId} x3], mqtt: {broker, port, user, password} }
-  // Returns a list of { field, text }; empty = valid. Field keys: code, pass, lora, ssid0..2, user0, anon0, pass0..2, broker, port, muser, mpass, none.
+  // f = { code, bleKey (K stored on the phone or null), lora, wifi: [{ssid, user, password, anonymousId} x3], mqtt: {broker, port, user, password} }
+  // Returns a list of { field, text }; empty = valid. The code comes last: everything else can be filled in before the device window opens.
+  // Field keys: lora, ssid0..2, user0, anon0, pass0..2, broker, port, muser, mpass, none, code.
   function codeErrors(code) {
-    return validCode(code) ? [] : [{ field: 'code', text: _t('Einrichtungscode: 10 Zeichen aus A–Z (ohne I und O) und 2–9') }];
+    var c = normalizeCode(code), bad = '', i;
+    if (!c) return [{ field: 'code', text: _t('Einrichtungscode fehlt: am Gerät im Menü Einrichten starten und den Code vom Display eintragen') }];
+    for (i = 0; i < c.length; i++) if (ALPHABET.indexOf(c.charAt(i)) < 0 && bad.indexOf(c.charAt(i)) < 0) bad += c.charAt(i);
+    if (bad) return [{ field: 'code', text: _t('Einrichtungscode: ungültig sind {0} (erlaubt: A–Z ohne I und O, 2–9)', bad) }];
+    if (c.length !== CODE_LEN) return [{ field: 'code', text: _t('Einrichtungscode: {0} von {1} Zeichen', c.length, CODE_LEN) }];
+    return [];
   }
 
   function filledWifi(w) { return !!(w && w.ssid); }
   function filledMqtt(m) { return !!(m && m.broker); }
 
   function validate(f) {
-    var errs = codeErrors(f.code);
+    var errs = [];
     function add(field, text) { errs.push({ field: field, text: text }); }
     function limit(field, where, key, value) {
       if (utf8Len(value) > LIM[key]) add(field, _t('{0}: {1} ist länger als {2} Byte', where, _t(NAME[key]), LIM[key]));
     }
-    var pass = f.passphrase || '';
-    if (pass && pass.length < BC.C.MIN_PASSPHRASE) add('pass', _t('Passphrase: mindestens {0} Zeichen', BC.C.MIN_PASSPHRASE));
-    var lk = f.lora ? parseLoraKey(f.lora) : null;
+    var lk =f.lora ? parseLoraKey(f.lora) : null;
     if (f.lora && !lk) add('lora', _t('LoRa-Schlüssel: genau 32 Hexzeichen'));
     else if (lk && !lk.some(function (b) { return b !== 0; })) add('lora', _t('LoRa-Schlüssel: nicht nur Nullen'));
 
@@ -140,8 +144,8 @@
       if (!parsePort(m.port)) add('port', _t('MQTT: Port 1 bis 65535'));
     }
 
-    if (!errs.length && !(f.lora || pass || filledMqtt(m) || wifi.some(filledWifi))) add('none', _t('Nichts zum Einrichten eingetragen.'));
-    return errs;
+    if (!errs.length && !(f.lora || f.bleKey || filledMqtt(m) || wifi.some(filledWifi))) add('none', _t('Nichts zum Einrichten eingetragen.'));
+    return errs.concat(codeErrors(f.code));
   }
 
   // The steps for a validated input. role 1 (sender): MQTT is skipped, WLAN is used for firmware updates. bleKey: the derived K or null.
@@ -193,10 +197,9 @@
     if (errs.length) return { ok: false, invalid: true, field: errs[0].field, text: errs[0].text };
     var c = await connect(dev, normalizeCode(f.code), progress);
     if (!c.ok) return c;
-    var role = c.info.role, plan, bleKey = null;
+    var role = c.info.role, plan;
     try {
-      if (f.passphrase) bleKey = await BC.deriveKey(f.passphrase);
-      plan = buildSteps(f, role, bleKey);
+      plan = buildSteps(f, role, f.bleKey || null);
     } catch (e) { dev.disconnect(); return { ok: false, role: role, text: e && e.message ? e.message : String(e) }; }
     if (!plan.steps.length) {
       dev.disconnect();
@@ -209,10 +212,10 @@
       if (!r.ok) { dev.disconnect(); return { ok: false, role: role, text: failText(st.label, r) }; }
     }
     var cm = await commit(dev, progress);
-    if (!cm.ok) { cm.role = role; if (cm.unconfirmed && bleKey) cm.text += ' ' + _t('Wurde ein BLE-Schlüssel gesendet, die Passphrase unter Zugang eingeben.'); return cm; }
+    if (!cm.ok) { cm.role = role; return cm; }
     var text = _t('Fertig. Das Gerät startet neu.');
     if (plan.skipped) text += ' ' + _t('MQTT wurde übersprungen, es gilt nur für den Receiver.');
-    return { ok: true, role: role, sent: plan.steps.map(function (s) { return s.label; }), skipped: plan.skipped, bleKey: bleKey, text: text };
+    return { ok: true, role: role, sent: plan.steps.map(function (s) { return s.label; }), skipped: plan.skipped, text: text };
   }
 
   async function runClear(dev, f, progress) {

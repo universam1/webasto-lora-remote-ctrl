@@ -1,5 +1,5 @@
 // Cache-first app shell. Bump CACHE on every change of a shell file.
-var CACHE = 'standheizung-v24';
+var CACHE = 'standheizung-v25';
 var SHELL = ['./', 'index.html', 'styles.css', 'i18n.js', 'parser.js', 'util.js', 'history.js', 'charts.js', 'blecrypto.js', 'setup.js', 'ble.js', 'demo.js', 'app.js',
   'manifest.webmanifest', 'icons/favicon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png'];
 
