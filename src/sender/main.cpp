@@ -1073,7 +1073,8 @@ static void serviceDeepSleep(uint32_t now)
     gUserActivityMs = now;  // the idle time starts when the last of these ends
     return;
   }
-  if ((uint32_t)(now - gUserActivityMs) < kSenderDeepSleepMs)
+  // signed: gUserActivityMs may be newer than `now` (set by millis() later in this pass, e.g. by a serial line)
+  if ((int32_t)(now - gUserActivityMs) < (int32_t)kSenderDeepSleepMs)
     return;
   enterDeepSleep();
 }

@@ -78,6 +78,10 @@ void LoRaLink::service() {
 }
 
 void LoRaLink::restoreRx() {
+#if defined(DEVICE_ROLE_RECEIVER)
+  LoRa.idle();  // after the reply: back to the long preamble in the register, which the receiver needs for RX
+  LoRa.setPreambleLength(lora::kCommandPreambleSyms);
+#endif
   if (cadWanted) {
     cadState = CadState::Idle;
     LoRa.sleep();  // the next cadService() scans from here
@@ -234,11 +238,11 @@ bool LoRaLink::begin() {
   LoRa.setSpreadingFactor(LORA_SF);
   LoRa.setCodingRate4(LORA_CR);
   LoRa.enableCrc();
-#if defined(DEVICE_ROLE_SENDER)
-  // Long preamble so a receiver that only scans (CAD) in Sleep catches it. The receiver's packets keep 8.
+  // The preamble register serves TX and RX. A receiver whose register is shorter than the sender's
+  // preamble never locks (bench: register 8 receives 12 symbols, not 16 or 29). Both roles therefore hold
+  // the long value. The receiver sets 8 only for its own packets (send(), restoreRx()).
   LoRa.setPreambleLength(lora::kCommandPreambleSyms);
   Serial.printf("[LORA] preamble %u symbols\n", (unsigned)lora::kCommandPreambleSyms);
-#endif
 
   // TX power at the PA_BOOST pin (the board's antenna is wired to it). Always set explicitly.
   currentDbm = wh::dbmFromBuildFlag(LORA_TX_POWER_DBM);
@@ -356,6 +360,10 @@ bool LoRaLink::send(const proto::Packet& pkt) {
     return false;
   }
 
+#if defined(DEVICE_ROLE_RECEIVER)
+  LoRa.setPreambleLength(8);  // the sender listens continuously while awake, the reply needs no long preamble
+#endif
+
   size_t wireSize = proto::getWirePacketSize(encrypted_pkt);
   size_t payloadSize = proto::getPayloadSize(encrypted_pkt);
 
@@ -376,7 +384,7 @@ bool LoRaLink::send(const proto::Packet& pkt) {
   } else {
     // Polling fallback has no DIO0 interrupt: keep the blocking variant.
     LoRa.endPacket(false);
-    LoRa.receive();
+    restoreRx();
   }
 
   Serial.printf("[LORA] send: %s %d bytes (seq=%d, type=%d)\n", interruptMode ? "async" : "sync",
