@@ -237,7 +237,7 @@
     else if (busy) reason = _t('Befehl läuft …');
     ['btnClimOn', 'btnClimOff', 'btnHeat', 'btnStop', 'btnQuery'].forEach(function (id) { $(id).disabled = !!reason; });
     $('reason').textContent = reason;
-    updateTx();
+    updateTx(); updateFw();
   }
 
   // ---------- TX power of the connected device (2..20 dBm, nothing goes over the air) ----------
@@ -299,6 +299,31 @@
     });
   }
 
+  // ---------- firmware update (op 0x33): the device joins a stored WLAN and installs the newest GitHub release ----------
+  var fwRunning = false;
+  function fwStatus(t, kind) { var e = $('fwStatus'); e.textContent = t; e.dataset.kind = kind || ''; }
+  function updateFw() {
+    var show = !demo && connected;
+    $('fwCard').hidden = !show;
+    if (!show) return;
+    $('fwInfo').textContent = lastInfo ? _t('{0}, {1}, Firmware {2}', devLabel || lastInfo.roleText, U.roleLabel(lastInfo.role), lastInfo.fw || '?') : '';
+    $('fwRun').disabled = fwRunning || busy;
+  }
+  async function runUpdate() {
+    if (fwRunning || !ble || !ble.update) return;
+    var ok = await confirmSheet({
+      title: _t('Firmware aktualisieren?'),
+      text: _t('Das Gerät lädt die neueste Version von GitHub. Es braucht dafür ein eingerichtetes WLAN mit Internet in Reichweite. Die Heizung muss aus sein. Das Gerät startet danach neu.'),
+      ok: _t('Aktualisieren')
+    });
+    if (!ok) return;
+    fwRunning = true; fwStatus(_t('Sende Befehl …'), ''); updateFw();
+    var r;
+    try { r = await ble.update(); } finally { fwRunning = false; }
+    fwStatus(r.text, r.ok ? 'ok' : 'err'); toast(r.text, r.ok ? 'ok' : 'err'); haptic(r.ok ? 25 : [40, 60, 40]);
+    updateFw();
+  }
+
   function setCmdLine(t, kind) { var e = $('cmdLine'); e.textContent = t; e.dataset.kind = kind || ''; }
 
   var callbacks = {
@@ -307,14 +332,14 @@
     onInfo: function (info, name) {
       roleOfDevice = info.role; devLabel = name || ''; lastInfo = info;
       $('devName').textContent = name || info.roleText;
-      renderInfoLine(); updateTx(); applyRole();
+      renderInfoLine(); updateTx(); applyRole(); updateFw();
     },
     onStatus: renderStatus,
     onHistory: receiveHistory,
     onAuthFailed: function () { renderAuth(); showView('einstellungen'); $('passphrase').focus(); },
     onError: function (m) { setCmdLine(m, 'err'); toast(m, 'err'); if (m.indexOf(_t('Verbindung fehlgeschlagen')) === 0) openPairHelp(); },
     onBusy: function (b) { busy = b; updateButtons(); },
-    onResult: function (r, t) { setCmdLine(t, r.stage === 4 ? 'err' : ''); }
+    onResult: function (r, t) { setCmdLine(t, r.stage === 4 ? 'err' : ''); if (fwRunning) fwStatus(t, r.stage === 4 ? 'err' : ''); }
   };
 
   async function run(op, args, label) {
@@ -615,7 +640,12 @@
   function setupBusy(b) {
     setupRunning = b; $('setupRun').disabled = b; $('setupClear').disabled = b; $('setupLoraGen').disabled = b;
   }
-  function setupRole(role) { $('setupNet').hidden = role === 1; }  // WLAN and MQTT: receiver only for now
+  // WLAN for both roles (the sender uses it for firmware updates), MQTT only for the receiver. null: device unknown, show all.
+  function setupRole(role) {
+    $('setupMqtt').hidden = role === 1;
+    $('setupNetHint').textContent = role === 1 ? _t('Der Sender nutzt das WLAN nur für Firmware-Updates. Leere Felder werden nicht gesendet und lassen den Wert auf dem Gerät unverändert.')
+      : _t('Leere Felder werden nicht gesendet und lassen den Wert auf dem Gerät unverändert. MQTT gilt nur für den Receiver.');
+  }
   function setupClearSecrets() { ['setupWpass0', 'setupWpass1', 'setupWpass2', 'setupMpass'].forEach(function (id) { $(id).value = ''; }); }
 
   async function setupFinish(res) {
@@ -659,7 +689,8 @@
 
   function bind() {
     bindTx();
-    if (!demo) { bindAuth(); bindSetup(); } else { $('authCard').hidden = true; $('setupCard').hidden = true; }
+    if (!demo) { bindAuth(); bindSetup(); $('fwRun').addEventListener('click', runUpdate); } else { $('authCard').hidden = true; $('setupCard').hidden = true; }
+    $('fwCard').hidden = true;
     $('btnRetry').addEventListener('click', function () { retryable = false; autoConnect(true); });
 
     $('btnConnect').addEventListener('click', function () {
