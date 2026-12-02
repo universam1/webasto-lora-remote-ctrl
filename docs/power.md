@@ -89,7 +89,7 @@ Status: in the tree, builds, not flashed, not measured, not tested on hardware.
 | Passive timer | `esp_sleep_enable_timer_wakeup` | next passive window |
 | CAN RX | GPIO25 (RTC capable) | low-level wake, armed only in Sleep and outside the hold-off; assumes RX stays quiet while the bus sleeps, unconfirmed in the car; `-D RX_SLEEP_CAN_WAKE=0` disables it |
 
-The serial console does not work in Sleep: the PM lowers the APB clock, so the baud rate is wrong, output is garbled and input (`txpower ...`) is lost. Commands work only in Active.
+The serial console does not work in Sleep: the PM lowers the APB clock, so the baud rate is wrong, output is garbled and input (`txpower ...`) is lost. Commands work only in Active. The receiver command `sleep` leaves Active at once instead of after `activeIdleMs` (bench shortcut). It is refused while the heater is busy and a button, LoRa, MQTT or BLE wake overrides it. Wake the receiver with a sender query or the button, because the console is dead afterwards.
 
 Each state change is logged with the wake reason (`lora= button= cmd= ble= canRx= timer=`). Tested: LoRa packet, MQTT command, timer, CAN RX. On the bench no transceiver is connected, so GPIO25 floats and every Active to Sleep transition is followed at once by a passive window with `canRx=1` (7 s at 87 mA, then the 30 min hold-off). That does not occur with the transceiver connected. LoRa wake timing: RxDone wakes the CPU, about 0.4 s at 67 to 74 mA, then Active at about 157 mA settling to 143 mA; from packet to Active about 0.5 s. Both steps include about +14 mA of the 10 dBm status reply.
 

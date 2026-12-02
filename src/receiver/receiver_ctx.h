@@ -62,6 +62,8 @@ struct Ctx {
   // like a command does, but does not count as a user action (the OLED stays dark).
   std::atomic<uint32_t> climateWakeCount{0};
   std::atomic<bool> menuOpen{false};
+  // uiTask (serial "sleep") -> powerTask: leave Active now, one shot. Bench only; a busy heater refuses.
+  std::atomic<bool> forceSleep{false};
   // powerTask -> loraTask: true in Sleep with RX_LORA_CAD, the radio scans (CAD) instead of listening.
   std::atomic<bool> loraCad{false};
   std::atomic<uint32_t> buttonCount{0};  // GPIO0 presses latched by the interrupt in powerTask

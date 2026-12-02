@@ -47,6 +47,30 @@ void test_heater_and_ble_keep_active() {
   TEST_ASSERT_EQUAL(PowerState::Active, pp.step(b).state);
 }
 
+void test_force_sleep_leaves_active_at_once() {
+  PowerPolicy pp;
+  pp.begin(0);
+  PowerInputs i = at(1 * S);
+  i.forceSleep = true;
+  PowerOutputs o = pp.step(i);
+  TEST_ASSERT_EQUAL(PowerState::Sleep, o.state);
+  TEST_ASSERT_FALSE(o.bleOn);
+  TEST_ASSERT_EQUAL(PowerState::Sleep, pp.step(at(2 * S)).state);  // stays asleep without the flag
+}
+
+void test_force_sleep_refused_while_heater_busy_or_user_wakes() {
+  PowerPolicy pp;
+  pp.begin(0);
+  PowerInputs i = at(1 * S);
+  i.forceSleep = true;
+  i.heaterBusy = true;
+  TEST_ASSERT_EQUAL(PowerState::Active, pp.step(i).state);
+  i = at(2 * S);
+  i.forceSleep = true;
+  i.wakeButton = true;
+  TEST_ASSERT_EQUAL(PowerState::Active, pp.step(i).state);
+}
+
 void test_user_wakes_from_sleep() {
   PowerPolicy pp = asleep();
   PowerInputs i = at(11 * MIN);
@@ -148,6 +172,8 @@ int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_active_falls_asleep_after_idle);
   RUN_TEST(test_heater_and_ble_keep_active);
+  RUN_TEST(test_force_sleep_leaves_active_at_once);
+  RUN_TEST(test_force_sleep_refused_while_heater_busy_or_user_wakes);
   RUN_TEST(test_user_wakes_from_sleep);
   RUN_TEST(test_passive_ok_wakes_bus_once_and_publishes);
   RUN_TEST(test_passive_without_wifi_never_wakes_bus);

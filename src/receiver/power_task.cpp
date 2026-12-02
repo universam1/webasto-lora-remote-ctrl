@@ -164,6 +164,7 @@ void powerTaskFn(void*) {
     lastButton = presses;
     if (digitalRead(MENU_BUTTON_PIN) == HIGH) armButton();  // released: listen again
     in.heaterBusy = heaterBusy(snap, h);
+    in.forceSleep = c.forceSleep.exchange(false);
     in.bleConnected = c.bleConnected.load();
     in.wifiConnected = netTaskLinkState() == 2;  // MQTT up, not only WiFi
     in.published = netTaskPublishCount() != pubAtRequest;
