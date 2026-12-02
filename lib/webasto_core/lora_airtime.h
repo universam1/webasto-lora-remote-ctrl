@@ -2,8 +2,8 @@
 // LoRa time on air (Semtech SX1276 datasheet / AN1200.13 formula) and the sender's command
 // retry interval derived from it. Pure, host-testable.
 //
-// Why: a fixed resend interval of 1.3 s +-25 % is too short. At SF11/BW125 a 12-byte command takes about
-// 0.68 s and the receiver's 27-byte status reply about 1.0 s on air. The receiver answers about
+// Why: a fixed resend interval of 1.3 s +-25 % is too short. At SF11/BW125 a 17-byte command takes about
+// 0.79 s and the receiver's 31-byte status reply about 1.13 s on air. The receiver answers about
 // 0.1 s after a command, so its reply is still on air when the sender's next retry starts: both
 // radios transmit at the same time, the sender is deaf while it transmits, and the reply is lost.
 // Observed with 17 retries in 15 s: the receiver answered every one, none arrived.

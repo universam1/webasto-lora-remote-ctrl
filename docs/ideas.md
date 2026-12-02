@@ -25,7 +25,7 @@ Known risks to look at while doing this: BLE and WiFi together on the sender (ne
 - Confirm in the installed state that CAN RX (GPIO25) stays quiet while the bus sleeps. If it does not, build with `-D RX_SLEEP_CAN_WAKE=0`. On the bench with no transceiver the floating pin triggers a passive window after every Active phase.
 - Check on the device that the DIO0 high-level wake works for TxDone as well as RxDone, and check the heap after several BLE stop and start cycles (`BleServer::start()` reuses the derived key).
 - Measure the real sender deep-sleep current (ESP32 deep sleep, SX1276 sleep, OLED off, regulator, CP2102 suspended) with a microamp or milliamp meter in series with the cell and no USB. The 8-bit scope cannot resolve it. Measure the sender Active phase without USB.
-- Measure the CAD scan in Sleep (`RX_LORA_CAD`, [power.md](power.md)): Sleep current with the default against `-D RX_LORA_CAD=0` in the car, CAD sensitivity at range (range test loss with both settings), the false hit rate from the `[lora] CAD scans=..` log line and the command latency. Check the duty cycle of the sender with the 1.84 s command.
+- Measure the CAD scan in Sleep (`RX_LORA_CAD`, [power.md](power.md)): Sleep current with the default against `-D RX_LORA_CAD=0` in the car, CAD sensitivity at range (range test loss with both settings), the false hit rate from the `[lora] CAD scans=..` log line and the command latency. Check the duty cycle of the sender with the 2.01 s command.
 - A lower quiescent-current 5 V converter for the vehicle supply: cheap buck modules draw 3 to 10 mA themselves (general figure, not measured).
 - A shorter `activeIdleMs` than 10 min or a shorter `RX_OLED_IDLE_MS` than 30 min for frequent use. Decide after the Active current in the car is known.
 - Unexplained in the measurements: about 9 mA less for 1.8 s right before a LoRa packet arrived (`docs/img/power/wake_tx10_zoom.png`, t = 7.9 to 9.8 s), and once a 1.5 s dip to about 10 mA in a quiet Sleep. Possibly the SX1276 state around TX and RX.
@@ -93,14 +93,11 @@ Open: a WLAN with internet is rarely in range of a parked car, a hotspot fixes t
 
 ## LoRa protocol and radio ([protocol.md](protocol.md), [radio.md](radio.md))
 
-- Nonce reuse across boots: the sender and receiver sequence counters start at 1 at every boot and are not stored. The sender wakes from deep sleep through a normal boot, so the AES-CTR nonce (seq, src, dst) repeats with the same key. Seed the counters randomly or persist them (RTC memory or NVS), or add a boot counter to the nonce (needs a protocol version bump).
-- Possible false ACK after a sender reboot: `LoraAckTracker::onPacket` returns `Done` when a command arrives with the same seq as the last finished command, and answers with a status without executing it. After a sender reboot the first command has seq 1 again, so it is not executed when the receiver's last finished seq is also 1. Trace it on hardware and fix, for example by starting the sender seq at a random value.
-- No authentication and no replay check: the CRC-16 is unkeyed and covers the ciphertext, and the header is plaintext. A recorded Command packet can be replayed. Options: a keyed MAC (truncated to 2 to 4 bytes, replacing or extending the CRC) and a receiver check that seq moves forward. Both need a protocol version bump.
 - Range test power: pings and pongs go out at the level the radio holds. With Auto on, the level does not step and the receiver does not follow. Decide whether the test should force a fixed level or run its own Auto.
 - Measure the real range per profile (SF11 CR4/7 against SF12 CR4/5) and the real sensitivity. No measured figures are in the docs.
 - Confirm the regulation reference (Bundesnetzagentur Vfg. 91/2025, 10 mW ERP, 10 % duty cycle, band 433.05 to 434.79 MHz) against the published text. It was taken from the old README and could not be checked from the code.
 - Confirm the 868/915 MHz result (RSSI -157 dBm, antenna tuned for 433 MHz) on the current boards.
-- Stale code comments: `lib/webasto_core/lora_airtime.h` and `test/test_lora_airtime` use 12 bytes for the command, which a command of 13 bytes in v6 contradicts. Change the airtime values and the test together. `include/project_config.h` carries km range guesses for SF7/SF11/SF12. The unused enums `MsgType::Ack` and `HeaterState` and the constant `SENDER_CMD_ACK_TIMEOUT_MS` can go.
+- Stale code comments: `include/project_config.h` carries km range guesses for SF7/SF11/SF12. The unused enums `MsgType::Ack` and `HeaterState` and the constant `SENDER_CMD_ACK_TIMEOUT_MS` can go.
 - `src/loratest/main.cpp` still lists 868E6, 866E6, 915E6 and 869.5 MHz and uses the old SF7 profile. Decide whether to keep it.
 
 ## Firmware behaviour ([firmware.md](firmware.md))

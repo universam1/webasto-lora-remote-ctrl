@@ -38,7 +38,7 @@ Pins and schematics are in [docs/hw/](docs/hw/README.md). The board has no 32 kH
    pio run -e receiver -t upload
    ```
 
-   Both are ESP-IDF builds (Arduino as a component). A clean build takes 2 to 9 min. Flash both boards whenever the LoRa packet layout changes (protocol v6, see [docs/protocol.md](docs/protocol.md)).
+   Both are ESP-IDF builds (Arduino as a component). A clean build takes 2 to 9 min. Flash both boards whenever the LoRa packet layout changes (protocol v7, see [docs/protocol.md](docs/protocol.md)).
 
 3. Set up both boards from the PWA ([docs/ble-pwa.md](docs/ble-pwa.md), section Provisioning). Enter one passphrase under Einstellungen, Zugang. On each board open the menu item Einrichten, then in the PWA "Gerät einrichten" type the 10 character code from the display and send the keys, the WLAN and, for the receiver, MQTT. Both boards get the same LoRa key and BLE key from the passphrase. A board that is not set up uses random keys and reaches nothing.
 
@@ -53,7 +53,7 @@ Host unit tests need no hardware: `tools/run_native_tests.sh`. The app tests run
 | Topic | Where |
 |---|---|
 | Task architecture, climate controller, sender and receiver UI, build flags | [docs/firmware.md](docs/firmware.md) |
-| LoRa packet format (protocol v6) | [docs/protocol.md](docs/protocol.md) |
+| LoRa packet format (protocol v7) | [docs/protocol.md](docs/protocol.md) |
 | Frequency, TX power, encryption | [docs/radio.md](docs/radio.md) |
 | Sleep states, WiFi, current measurements, battery life | [docs/power.md](docs/power.md) |
 | Heater control over CAN | [docs/can/webasto.md](docs/can/webasto.md) |

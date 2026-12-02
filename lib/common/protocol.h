@@ -5,7 +5,7 @@
 #include "encryption.h"
 #define PROTO_HAS_CRYPTO 1
 #else
-// Host build (native unit tests): packet layout and CRC only, no AES.
+// Host build (native unit tests): packet layout and the replay counter only, no AES.
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -14,10 +14,12 @@
 
 namespace proto {
 
-// Protocol v6 magic byte (fused magic + version)
-// 0x36 = ASCII '6' = Protocol v6 (v5 -> v6: CommandPayload got txDbm). A board with the other version
-// rejects every packet, so sender and receiver must be flashed together.
-static constexpr uint8_t kMagicVersion = 0x36;  // 'WLR6'
+// Protocol v7 magic byte (fused magic + version)
+// 0x37 = ASCII '7' = Protocol v7 (v6 -> v7: header epoch, 4 byte AES-CMAC instead of the CRC-16). A board
+// with the other version rejects every packet, so sender and receiver must be flashed together.
+static constexpr uint8_t kMagicVersion = 0x37;  // 'WLR7'
+// Truncated AES-CMAC at the end of every packet (docs/radio.md, Encryption).
+static constexpr size_t kMacLen = 4;
 
 enum class MsgType : uint8_t {
   Command = 1,
@@ -50,7 +52,8 @@ struct PacketHeader {
   uint8_t src;
   uint8_t dst;
   uint16_t seq;
-  // Total: 6 bytes (was 10)
+  uint16_t epoch;  // boot counter of the transmitter (NVS), set by LoRaLink::send()
+  // Total: 8 bytes
 };
 
 struct CommandPayload {
@@ -94,7 +97,7 @@ static_assert(sizeof(PongPayload) == 4, "PongPayload must be 4 bytes");
 static_assert(sizeof(CommandPayload) == 5, "CommandPayload v6 must be 5 bytes");
 
 // Packet structure with variable-length payload support
-// Actual wire format: header (6 bytes) + payload (N bytes) + crc (2 bytes)
+// Actual wire format: header (8 bytes) + payload (N bytes) + mac (4 bytes)
 // The union below is used for in-memory representation only.
 // For serialization, use getPayloadSize() and serialize manually.
 struct Packet {
@@ -105,7 +108,7 @@ struct Packet {
     PongPayload pong;
     uint8_t raw[32];  // Max payload size
   } p;
-  uint16_t crc;
+  uint8_t mac[kMacLen];
 };
 #pragma pack(pop)
 
@@ -113,65 +116,56 @@ struct Packet {
 inline size_t getPayloadSize(const Packet& pkt) {
   switch (pkt.h.type) {
     case MsgType::Command:
-      return sizeof(CommandPayload);  // 5 bytes, 13 bytes on air
+      return sizeof(CommandPayload);  // 5 bytes, 17 bytes on air
     case MsgType::Status:
       return sizeof(StatusPayload);   // 19 bytes
     case MsgType::Ack:
       return 0;  // No payload
     case MsgType::Ping:
-      return 0;  // 8 bytes on air
+      return 0;  // 12 bytes on air
     case MsgType::Pong:
-      return sizeof(PongPayload);  // 4 bytes, 12 bytes on air
+      return sizeof(PongPayload);  // 4 bytes, 16 bytes on air
     default:
       return 0;
   }
 }
 
-// Get total wire packet size (header + payload + crc)
+// Get total wire packet size (header + payload + mac)
 inline size_t getWirePacketSize(const Packet& pkt) {
-  return sizeof(PacketHeader) + getPayloadSize(pkt) + sizeof(pkt.crc);
+  return sizeof(PacketHeader) + getPayloadSize(pkt) + kMacLen;
 }
 
-uint16_t crc16_ccitt(const uint8_t* data, size_t len);
+// Wire size for a payload size, for the airtime helpers.
+constexpr size_t wireSizeFor(size_t payloadBytes) { return sizeof(PacketHeader) + payloadBytes + kMacLen; }
 
-// Calculate CRC for variable-length packet
-// Covers header + actual payload (not the entire union)
-inline uint16_t calcCrc(const Packet& pkt) {
-  size_t payloadSize = getPayloadSize(pkt);
-  size_t totalSize = sizeof(PacketHeader) + payloadSize;
-  return crc16_ccitt(reinterpret_cast<const uint8_t*>(&pkt), totalSize);
-}
-
-inline bool validate(const Packet& pkt) {
-  if (pkt.h.magic_version != kMagicVersion) return false;
-  return pkt.crc == calcCrc(pkt);
-}
+// Replay counter of a packet: epoch (boot counter) in the upper half, seq in the lower one.
+inline uint32_t counterOf(const PacketHeader& h) { return ((uint32_t)h.epoch << 16) | h.seq; }
 
 #if PROTO_HAS_CRYPTO
-// Encrypt payload union in-place using AES-128-CTR with implicit nonce
-// Nonce is derived from packet seq + src + dst
-// Only encrypts the actual payload, not the entire union
-inline void encryptPacket(Packet& pkt) {
-  size_t payloadSize = getPayloadSize(pkt);
-  uint8_t plaintext[32];
-  uint8_t ciphertext[32];
-  memcpy(plaintext, pkt.p.raw, sizeof(plaintext));
-
-  crypto::AES128CTR::encryptPayload(plaintext, ciphertext, pkt.h.seq, pkt.h.src, pkt.h.dst);
-
-  memcpy(pkt.p.raw, ciphertext, sizeof(ciphertext));
+// Encrypt the payload (AES-128-CTR, nonce from epoch, seq, src, dst), then append the MAC over header and
+// ciphertext (encrypt-then-MAC). Call after h.epoch is set. false = mbedTLS error, do not send.
+inline bool sealPacket(Packet& pkt) {
+  uint8_t ct[32];
+  crypto::AES128CTR::encryptPayload(pkt.p.raw, ct, counterOf(pkt.h), pkt.h.src, pkt.h.dst);
+  memcpy(pkt.p.raw, ct, sizeof(ct));
+  return crypto::AES128CTR::mac(reinterpret_cast<const uint8_t*>(&pkt.h), sizeof(pkt.h), pkt.p.raw,
+                                getPayloadSize(pkt), pkt.mac);
 }
 
-// Decrypt payload union in-place using AES-128-CTR with implicit nonce
-inline void decryptPacket(Packet& pkt) {
-  size_t payloadSize = getPayloadSize(pkt);
-  uint8_t ciphertext[32];
-  uint8_t plaintext[32];
-  memcpy(ciphertext, pkt.p.raw, sizeof(ciphertext));
-
-  crypto::AES128CTR::decryptPayload(ciphertext, plaintext, pkt.h.seq, pkt.h.src, pkt.h.dst);
-
-  memcpy(pkt.p.raw, plaintext, sizeof(plaintext));
+// Check magic and MAC, then decrypt in place. false = wrong version, wrong key or tampered: drop it.
+inline bool openPacket(Packet& pkt) {
+  if (pkt.h.magic_version != kMagicVersion) return false;
+  uint8_t want[kMacLen];
+  if (!crypto::AES128CTR::mac(reinterpret_cast<const uint8_t*>(&pkt.h), sizeof(pkt.h), pkt.p.raw,
+                              getPayloadSize(pkt), want))
+    return false;
+  uint8_t diff = 0;
+  for (size_t i = 0; i < kMacLen; i++) diff |= want[i] ^ pkt.mac[i];
+  if (diff) return false;
+  uint8_t pt[32];
+  crypto::AES128CTR::decryptPayload(pkt.p.raw, pt, counterOf(pkt.h), pkt.h.src, pkt.h.dst);
+  memcpy(pkt.p.raw, pt, sizeof(pt));
+  return true;
 }
 #endif  // PROTO_HAS_CRYPTO
 

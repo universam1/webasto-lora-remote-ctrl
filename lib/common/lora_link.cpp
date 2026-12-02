@@ -4,6 +4,8 @@
 #include <driver/gpio.h>
 #include <stddef.h>
 
+#include "secrets.h"
+
 // Static members for ISR
 volatile bool LoRaLink::packetAvailable = false;
 uint8_t LoRaLink::isrPacketBuffer[256];
@@ -19,7 +21,7 @@ uint32_t LoRaLink::txStartMs = 0;
 // and returns. onReceive() and onTxDone() attach the same DIO0 interrupt, and handleDio0Rise() dispatches on
 // the IRQ flags (RxDone -> _onReceive, TxDone -> _onTxDone). LoRa.receive() maps DIO0 back to RxDone, so the
 // radio must be re-armed with receive() after every TX. That is done in service(), not in the ISR (SPI access).
-static const uint32_t kTxTimeoutMs = 4000;  // lost TxDone IRQ: airtime of the largest packet is ~1.65 s at SF12/BW125/CR4-5, 2.2 s at CR4-8
+static const uint32_t kTxTimeoutMs = 4000;  // lost TxDone IRQ: airtime of the largest packet is ~1.81 s at SF12/BW125/CR4-5, 2.5 s at CR4-8
 
 // Register read like the library does it (same SPI settings, CS low, address with bit 7 = 0).
 static uint8_t readRadioReg(uint8_t addr) {
@@ -148,7 +150,7 @@ void LoRaLink::cadService() {
     // The hold ends with a packet (the ISR counted it, recv() consumes it this pass) or when the longest
     // wake packet must be over. A hold that ends without a packet was a false hit.
     static const uint32_t kHoldMs =
-        lora::airtimeUs(sizeof(proto::PacketHeader) + sizeof(proto::CommandPayload) + 2, LORA_SF,
+        lora::airtimeUs(proto::wireSizeFor(sizeof(proto::CommandPayload)), LORA_SF,
                         (uint32_t)LORA_BW, LORA_CR, lora::kCommandPreambleSyms) / 1000 + 500;
     if (isrCallCount != holdIsrCount) {
       cadState = CadState::Idle;  // radio stays in RX; the next scan or a reply takes it from there
@@ -252,7 +254,8 @@ bool LoRaLink::begin() {
   // Put radio into continuous receive mode
   LoRa.receive();
 
-  Serial.println("[LORA] Init OK");
+  epoch_ = secrets::nextLoraEpoch();
+  Serial.printf("[LORA] Init OK, epoch %u\n", (unsigned)epoch_);
   configured = true;
   return true;
 }
@@ -349,10 +352,20 @@ bool LoRaLink::send(const proto::Packet& pkt) {
   if (txInFlight || rxHold()) return false;  // previous transmission on air, or a packet arriving
   wakeRadio();
 
-  // Create a copy to encrypt
+  // A wrapped seq would repeat a counter (and the CTR nonce) of this epoch: start a new epoch first.
+  if (pkt.h.seq < lastTxSeq_ && (uint16_t)(lastTxSeq_ - pkt.h.seq) > 0x8000) {
+    epoch_ = secrets::nextLoraEpoch();
+    Serial.printf("[LORA] seq wrapped, new epoch %u\n", (unsigned)epoch_);
+  }
+  lastTxSeq_ = pkt.h.seq;
+
+  // Copy, set the epoch, encrypt and MAC (protocol.h sealPacket)
   proto::Packet encrypted_pkt = pkt;
-  proto::encryptPacket(encrypted_pkt);
-  encrypted_pkt.crc = proto::calcCrc(encrypted_pkt);
+  encrypted_pkt.h.epoch = epoch_;
+  if (!proto::sealPacket(encrypted_pkt)) {
+    Serial.println("[LORA] send: MAC failed");
+    return false;
+  }
 
   if (!LoRa.beginPacket()) {  // switches the radio to standby; fails if it is transmitting
     Serial.println("[LORA] send: beginPacket failed!");
@@ -369,7 +382,7 @@ bool LoRaLink::send(const proto::Packet& pkt) {
 
   if (LoRa.write(reinterpret_cast<const uint8_t*>(&encrypted_pkt.h), sizeof(encrypted_pkt.h)) != sizeof(encrypted_pkt.h) ||
       LoRa.write(reinterpret_cast<const uint8_t*>(&encrypted_pkt.p), payloadSize) != payloadSize ||
-      LoRa.write(reinterpret_cast<const uint8_t*>(&encrypted_pkt.crc), sizeof(encrypted_pkt.crc)) != sizeof(encrypted_pkt.crc)) {
+      LoRa.write(encrypted_pkt.mac, proto::kMacLen) != proto::kMacLen) {
     Serial.println("[LORA] send: FIFO write failed");
     restoreRx();
     return false;
@@ -437,10 +450,10 @@ bool LoRaLink::recv(proto::Packet& pkt, int& rssi, float& snr) {
     snr = LoRa.packetSnr();
   }
   
-  // Wire format (v6): header (6) + payload (by type) + crc (2). Accept only the exact length for the type:
-  // command 13 B, status 27 B, ack 8 B, ping 8 B, pong 12 B. Everything else is dropped.
+  // Wire format (v7): header (8) + payload (by type) + mac (4). Accept only the exact length for the type:
+  // command 17 B, status 31 B, ack 12 B, ping 12 B, pong 16 B. Everything else is dropped.
   const int kHeaderSize = sizeof(proto::PacketHeader);
-  const int kCrcSize = sizeof(uint16_t);
+  const int kCrcSize = (int)proto::kMacLen;
   if (pktSize < kHeaderSize + kCrcSize) {
     Serial.printf("[LORA] drop: size=%d too short\n", pktSize);
     return false;
@@ -468,23 +481,22 @@ bool LoRaLink::recv(proto::Packet& pkt, int& rssi, float& snr) {
     memset(reinterpret_cast<uint8_t*>(&pkt.p) + expectedPayloadBytes, 0, sizeof(pkt.p) - expectedPayloadBytes);
   }
 
-  // Parse CRC from buffer
-  memcpy(&pkt.crc, &rawBuffer[bufferPos], sizeof(pkt.crc));
-  bufferPos += sizeof(pkt.crc);
+  memcpy(pkt.mac, &rawBuffer[bufferPos], proto::kMacLen);
+  bufferPos += proto::kMacLen;
 
-  // First validate CRC on encrypted packet
-  if (!proto::validate(pkt)) {
-    Serial.println("[LORA] recv: CRC validation failed on encrypted packet");
+  // Magic and MAC over header + ciphertext, then decrypt in place
+  if (!proto::openPacket(pkt)) {
+    Serial.printf("[LORA] drop: %s (type=%d size=%d)\n",
+                  pkt.h.magic_version != proto::kMagicVersion ? "other protocol version" : "MAC check failed, wrong key or altered",
+                  rawBuffer[offsetof(proto::PacketHeader, type)], pktSize);
     return false;
   }
-
-  // Decrypt payload in-place
-  proto::decryptPacket(pkt);
 
   // Continuous RX stays active after a packet. Re-arm only when no TX is on air (it would abort the TX).
   if (!txInFlight && !cadWanted) LoRa.receive();
 
-  Serial.printf("[LORA] recv: decrypted packet OK (seq=%d, type=%d, wireSize=%d, payloadSize=%d)\n", 
-                pkt.h.seq, static_cast<uint8_t>(pkt.h.type), pktSize, expectedPayloadBytes);
+  Serial.printf("[LORA] recv: packet OK (epoch=%u, seq=%u, type=%d, wireSize=%d, payloadSize=%d)\n",
+                (unsigned)pkt.h.epoch, (unsigned)pkt.h.seq, static_cast<uint8_t>(pkt.h.type), pktSize,
+                expectedPayloadBytes);
   return true;
 }

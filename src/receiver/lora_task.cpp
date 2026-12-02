@@ -10,6 +10,7 @@
 #include "lora_ack.h"
 #include "protocol.h"
 #include "receiver_ctx.h"
+#include "replay_guard.h"
 #include "secrets.h"
 #include "send_policy.h"
 #include "status_codec.h"
@@ -31,6 +32,10 @@ uint16_t g_seq = 1;
 // ACK correlation (pending seq, last finished seq with validity flag, timeout). Deep sleep is not
 // supported any more, so nothing has to survive a reset.
 rt::LoraAckTracker g_ack;
+
+// Replay check of sender packets (epoch << 16 | seq). The high-water mark of commands survives a reset (NVS).
+wh::ReplayGuard g_replay;
+uint32_t g_staleDrops = 0;
 
 uint8_t mapError(wh::CmdResult r) {
   switch (r) {
@@ -184,6 +189,21 @@ void loraTaskFn(void*) {
     float s = 0;
     while (g_lora.recv(pkt, r, s)) {
       c.loraRxCount.fetch_add(1);
+      if (pkt.h.dst != LORA_NODE_RECEIVER || pkt.h.src != LORA_NODE_SENDER) continue;
+      // Replay check before any side effect. A repeat (same counter, this boot) is a retry of the running job.
+      const uint32_t counter = proto::counterOf(pkt.h);
+      const wh::ReplayGuard::Verdict v = g_replay.check(counter);
+      if (v == wh::ReplayGuard::Verdict::Stale) {
+        g_staleDrops++;
+        Serial.printf("[lora] drop: replayed or old packet (counter %u.%u, have %u.%u), %u dropped\n",
+                      (unsigned)(counter >> 16), (unsigned)(counter & 0xFFFF), (unsigned)(g_replay.highWater() >> 16),
+                      (unsigned)(g_replay.highWater() & 0xFFFF), (unsigned)g_staleDrops);
+        continue;
+      }
+      if (v == wh::ReplayGuard::Verdict::Fresh) {
+        g_replay.accept(counter);
+        if (pkt.h.type == proto::MsgType::Command) secrets::storeLoraHighWater(counter);  // a few per day
+      }
       if (pkt.h.type == proto::MsgType::Ping && pkt.h.dst == LORA_NODE_RECEIVER &&
           pkt.h.src == LORA_NODE_SENDER) {
         // Range test: answer at once, with the RSSI/SNR of this ping. A ping is not a command: it
@@ -210,7 +230,10 @@ void loraTaskFn(void*) {
       Serial.printf("[lora] cmd kind=%d min=%u seq=%u rssi=%d snr=%.1f\n", (int)pkt.p.cmd.kind,
                     pkt.p.cmd.minutes, pkt.h.seq, r, s);
 
-      const rt::LoraAckTracker::Rx rx = g_ack.onPacket(pkt.h.seq);
+      // A fresh counter is always a new command, even when its 16 bit seq equals the last one (sender
+      // rebooted). Only a repeat of the same counter can be the running or the finished job.
+      const rt::LoraAckTracker::Rx rx =
+          v == wh::ReplayGuard::Verdict::Fresh ? rt::LoraAckTracker::Rx::New : g_ack.onPacket(pkt.h.seq);
       if (rx == rt::LoraAckTracker::Rx::Running) continue;  // repeat of a running command
       if (rx == rt::LoraAckTracker::Rx::Done) {             // repeat of a finished command
         forcePending = true;
@@ -263,7 +286,6 @@ void loraTaskFn(void*) {
       po.p.pong.pingSeq = pongPingSeq;
       po.p.pong.rssiDbm = pongRssi;
       po.p.pong.snrDb = pongSnr;
-      po.crc = proto::calcCrc(po);
       if (g_lora.send(po)) {
         g_seq++;
         pongPending = false;
@@ -295,7 +317,6 @@ void loraTaskFn(void*) {
         wh::packLoraStatus(snap, g_ack.wireLastSeq(), errOverride, st.p.status);
         st.p.status.lastRssiDbm = (int8_t)rssi;
         st.p.status.lastSnrDb = (int8_t)snr;
-        st.crc = proto::calcCrc(st);
         // TX power Auto: answer at the sender's level. setTxPowerDbm() fails while the radio is on air;
         // then nothing is sent and the next pass (10 ms) tries again, never at a stale level.
         bool levelOk = true;
@@ -378,6 +399,9 @@ bool startLoraTask() {
   secrets::loraKey(loraKey);
   crypto::AES128CTR::setKey(loraKey);
   memset(loraKey, 0, sizeof loraKey);
+  g_replay.load(secrets::loraHighWater());
+  Serial.printf("[lora] replay check from %u.%u\n", (unsigned)(g_replay.highWater() >> 16),
+                (unsigned)(g_replay.highWater() & 0xFFFF));
   const bool ok = g_lora.begin();
   if (ok) g_lora.enableInterrupt();
   ctx().loraOk.store(ok);

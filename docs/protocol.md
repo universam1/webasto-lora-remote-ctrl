@@ -1,34 +1,34 @@
 # LoRa application protocol
 
-Version 6, `kMagicVersion` 0x36 in `lib/common/protocol.h`. That header holds the authoritative packet layout (header, payload structs, `static_assert` sizes). This document records what the structs do not say: wire sizes, field encodings, the ACK mechanism and the versioning rule. Radio profile, TX power, the pre-shared key and the encryption are in [radio.md](radio.md).
+Version 7, `kMagicVersion` 0x37 in `lib/common/protocol.h`. That header holds the authoritative packet layout (header, payload structs, `static_assert` sizes). This document records what the structs do not say: wire sizes, field encodings, the ACK mechanism and the versioning rule. Radio profile, TX power, the pre-shared key and the encryption are in [radio.md](radio.md).
 
 ## Current facts
 
 ### Packet format
 
-Every packet is header, payload, CRC, in this order and little endian:
+Every packet is header, payload, MAC, in this order and little endian:
 
 | Part | Size | Content |
 |---|---|---|
-| Header | 6 bytes | magic/version (1), type (1), src (1), dst (1), seq (2) |
+| Header | 8 bytes | magic/version (1), type (1), src (1), dst (1), seq (2), epoch (2) |
 | Payload | 0 to 19 bytes | depends on the type, see below |
-| CRC | 2 bytes | CRC-16/CCITT-FALSE over header and payload as sent (the ciphertext) |
+| MAC | 4 bytes | truncated AES-CMAC over header and payload as sent (the ciphertext) |
 
-The payload is the only encrypted part. The header travels in plaintext, see [radio.md](radio.md) for the cipher and nonce. `proto::Packet` is a 6 byte header plus a 32 byte union plus the CRC in memory. The 32 bytes are the span the cipher processes; only the bytes of the real payload go on air.
+The payload is the only encrypted part. The header travels in plaintext, see [radio.md](radio.md) for the cipher, nonce and replay check. `proto::Packet` is an 8 byte header plus a 32 byte union plus the 4 byte MAC in memory. The 32 bytes are the span the cipher processes; only the bytes of the real payload go on air.
 
-The receiver (`LoRaLink::recv` in `lib/common/lora_link.cpp`) drops a packet unless its length equals header + payload for its type + CRC exactly. The checks run in this order: minimum length 8 bytes, known type, exact length, magic byte, CRC, then decryption. The firmware afterwards ignores packets whose `src` and `dst` are not the expected node pair.
+The receiver (`LoRaLink::recv` in `lib/common/lora_link.cpp`) drops a packet unless its length equals header + payload for its type + MAC exactly. The checks run in this order: minimum length 12 bytes, known type, exact length, magic byte, MAC, then decryption (`proto::openPacket`). The firmware afterwards ignores packets whose `src` and `dst` are not the expected node pair, then runs the replay check ([radio.md](radio.md), Replay check).
 
 ### Wire sizes
 
 | Type | Value | Payload | On air | Direction | Used by firmware |
 |---|---|---|---|---|---|
-| Command | 1 | 5 bytes | 13 bytes | sender to receiver | yes |
-| Status | 2 | 19 bytes | 27 bytes | receiver to sender | yes |
-| Ack | 3 | 0 bytes | 8 bytes | none | defined, never sent |
-| Ping | 4 | 0 bytes | 8 bytes | sender to receiver | range test |
-| Pong | 5 | 4 bytes | 12 bytes | receiver to sender | range test |
+| Command | 1 | 5 bytes | 17 bytes | sender to receiver | yes |
+| Status | 2 | 19 bytes | 31 bytes | receiver to sender | yes |
+| Ack | 3 | 0 bytes | 12 bytes | none | defined, never sent |
+| Ping | 4 | 0 bytes | 12 bytes | sender to receiver | range test |
+| Pong | 5 | 4 bytes | 16 bytes | receiver to sender | range test |
 
-The largest packet is the status with 27 bytes. The README figures of 60 bytes and 44 bytes do not match the code. 44 bytes was the fixed packet before the variable length format (header 10, union 32, CRC 2).
+The largest packet is the status with 31 bytes.
 
 Airtime of these sizes per radio profile is in [radio.md](radio.md).
 
@@ -36,14 +36,15 @@ Airtime of these sizes per radio profile is in [radio.md](radio.md).
 
 | Field | Value |
 |---|---|
-| magic/version | 0x36, the ASCII digit of the protocol version |
+| magic/version | 0x37, the ASCII digit of the protocol version |
 | type | `MsgType` above |
 | src, dst | node IDs: sender 1 (`LORA_NODE_SENDER`), receiver 2 (`LORA_NODE_RECEIVER`), both in `include/project_config.h` |
 | seq | 16 bit counter, little endian |
+| epoch | 16 bit boot counter of the transmitter, little endian, set by `LoRaLink::send` ([radio.md](radio.md), Replay check) |
 
 Sequence counters:
 
-- The sender has one counter shared by commands and pings. The receiver has one counter shared by statuses and pongs. Both start at 1 at every boot and are not stored.
+- The sender has one counter shared by commands and pings. It starts at a random value from 1 to 65535 at every boot (`esp_random`, `src/sender/main.cpp`), so a status from before the boot matches the first job's seq only by chance (1 in 65535). The receiver has one counter shared by statuses and pongs, which starts at 1 at every boot. Neither seq is stored; the epoch keeps the full counter rising across boots.
 - A counter that wraps skips 0 on the sender. 0 in `lastCmdSeq` means "no command finished yet".
 - A job (one command with its retries) keeps one seq on every retransmission.
 
@@ -56,11 +57,11 @@ Sequence counters:
 | 2 | minutes (u16) | ClimateSet: session length 10..480. Start and RunMinutes: 1..480, ignored over CAN. Otherwise 0 |
 | 4 | txDbm | LoRa TX power the sender used for this transmission, 2..20 dBm, 0 unknown. The receiver answers at this level in TX power Auto, see [radio.md](radio.md) |
 
-The receiver treats Start and RunMinutes as the same heat command. It rejects a ClimateSet outside the ranges above and answers with error code 9 (unsupported). `txDbm` is covered by the CRC and changes between retransmissions of one job when Auto raises the level, while seq stays the same.
+The receiver treats Start and RunMinutes as the same heat command. It rejects a ClimateSet outside the ranges above and answers with error code 9 (unsupported). `txDbm` is covered by the MAC and changes between retransmissions of one job when Auto raises the level, while seq stays the same.
 
 ### Status payload (19 bytes)
 
-The layout is called Status v5 in the code and in the PWA golden vectors. It did not change between protocol v5 and v6. Encoders and decoders are in `lib/webasto_core/status_codec.h`, the same layout is mirrored in `pwa/parser.js` and checked against `pwa/test/vectors.json` (generated by `tools/gen_vectors.cpp`).
+The layout is called Status v5 in the code and in the PWA golden vectors. It did not change between protocol v5 and v7. Encoders and decoders are in `lib/webasto_core/status_codec.h`, the same layout is mirrored in `pwa/parser.js` and checked against `pwa/test/vectors.json` (generated by `tools/gen_vectors.cpp`).
 
 | Offset | Size | Field | Encoding |
 |---|---|---|---|
@@ -99,25 +100,25 @@ There is no ACK packet in use. The ACK of a command is the next status whose `la
 
 - The sender sends the command, then repeats it with the same seq until the ACK arrives or the job times out after 20000 ms (`SENDER_JOB_TIMEOUT_MS`, `src/sender/main.cpp`).
 - The retry interval is derived from airtime (command plus status plus 250 ms receiver turnaround plus 300 ms guard), at least 1300 ms (`SENDER_CMD_RETRY_INTERVAL_MS`), plus 0 to 25 % random jitter. Values per profile are in [radio.md](radio.md).
-- The receiver (`lib/rt/lora_ack.h`) ignores a repeat of the command it is still executing, and answers a repeat of the last finished command with a status again without executing it twice. A result that does not arrive within 15000 ms (`kPendingTimeoutMs`) is answered with error code 8.
+- The receiver (`lib/rt/lora_ack.h`) sees only commands that passed the replay check. A fresh counter is always a new command; only a repeat of the same counter (same epoch and seq, same boot) is matched against the running and the last finished seq. It ignores a repeat of the command it is still executing, and answers a repeat of the last finished command with a status again without executing it twice. A result that does not arrive within 15000 ms (`kPendingTimeoutMs`) is answered with error code 8.
 - An ACK status with error code 8, 9 or 10 ends the job as failed on the sender.
 - A status whose error code is 0 and whose `lastCmdSeq` matches ends the job as done.
 - When to send statuses (window, intervals) is in [power.md](power.md).
 
-### CRC
+### MAC
 
-CRC-16/CCITT-FALSE: polynomial 0x1021, initial value 0xFFFF, no reflection, no final XOR (`proto::crc16_ccitt` in `lib/common/protocol.cpp`). The check value for the ASCII string `123456789` is 0x29B1. The CRC covers the header and the payload bytes actually sent, after encryption. The radio's own CRC (`LoRa.enableCrc()`) is on as well.
+The last 4 bytes (`proto::kMacLen`) are the first 4 bytes of an AES-CMAC (mbedTLS `mbedtls_cipher_cmac_*`, `lib/common/encryption.cpp`) over the 8 byte header and the payload bytes actually sent, after encryption (encrypt-then-MAC, `proto::sealPacket` and `proto::openPacket` in `lib/common/protocol.h`). The MAC key and its derivation are in [radio.md](radio.md). The receiver compares the MAC in constant time and decrypts only after it matched. The radio's own CRC (`LoRa.enableCrc()`) is on as well and catches bit errors.
 
 ### Versioning
 
-- The magic byte is the ASCII digit of the version: 0x36 is '6'.
+- The magic byte is the ASCII digit of the version: 0x37 is '7'.
 - Any change of a header or payload layout bumps `kMagicVersion`. Sender and receiver must then be flashed together.
-- A board with a different version fails the magic check and drops every packet. The serial log shows "CRC validation failed on encrypted packet" for it, which is the only trace.
-- A board with the same version but another PSK passes magic and CRC, because the CRC is computed over the ciphertext without a key, and decrypts the payload to random bytes.
-- Version 6 added `txDbm` to the command payload (version 5 had a 4 byte command).
+- A board with a different version fails the magic check and drops every packet with the log line `[LORA] drop: other protocol version (type=.. size=..)`. A packet of another version usually has another length for its type and is dropped earlier with `[LORA] drop: size=.., expected ..`.
+- A board with the same version but another LoRa key fails the MAC check and drops every packet with `[LORA] drop: MAC check failed, wrong key or altered (type=.. size=..)`. It shows no values from such packets.
+- Version 7 added the epoch to the header and the 4 byte MAC. Version 6 added `txDbm` to the command payload.
 
 ### Tests
 
-Host tests: `test/test_protocol` (sizes, round trip, CRC coverage of `txDbm`, magic mismatch). Run them with `tools/run_native_tests.sh -f test_protocol`.
+Host tests: `test/test_protocol` (header and wire sizes, `counterOf`) and `test/test_replay_guard` (Fresh, Repeat and Stale verdicts, the stored mark after a reboot). Run them with `tools/run_native_tests.sh -f test_protocol` and `-f test_replay_guard`. The CMAC needs mbedTLS and is not covered by the host tests.
 
 Open items: see [ideas](ideas.md).
