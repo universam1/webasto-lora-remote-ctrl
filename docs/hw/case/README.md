@@ -34,6 +34,13 @@ for n in ("Housing", "Blende"):
 
 Use `MeshPart` with a fine deflection. The default mesh export makes the round flex tabs visibly polygonal.
 
+Without the GUI (what was used for the last rebuild), run the same code as a script with
+`/Applications/FreeCAD.app/Contents/Resources/bin/freecadcmd script.py`. Keep that driver script outside the
+repo. Two side effects: the saved `.FCStd` has no GUI view data or preview image (it is smaller, but opens fine),
+and `saveAs` leaves a `*.FCBak` backup next to it that must not be committed. To get a normal `.FCStd`, run the
+rebuild and `saveAs` in the FreeCAD GUI instead. The `execute_code_headless` tool of the FreeCAD MCP needs
+`freecadcmd` on the MCP server's path and failed here with "freecadcmd not found".
+
 ## Verify after every change
 
 ```python
@@ -68,7 +75,7 @@ FreeCAD's "Front" view only shows a thin side.
 
 | Area | Parameters | Source / reason |
 | --- | --- | --- |
-| Outer contour | `FL_W, FL_H = 66.5 × 28.7`, `CORNER_R = 3` | Two Printables blanks "VW Transporter T5.2 GP dashboard button" (Simon Jolmers, GPL v2) are 64 × 27.2 together. The print came out too small, so +2.5 mm length and +1.5 mm width. |
+| Outer contour | `FL_W, FL_H = 66.5 × 28.7`, `CORNER_R = 3` | Two Printables blanks "VW Transporter T5.2 GP dashboard button" (Simon Jolmers, GPL v2) are 64 × 27.2 together. The first print came out too small, so +2.5 mm length, +1.5 mm width and +2 mm depth (`WALL_END` 10 → 12). |
 | Dash opening | `OPEN_W = 62` | Plug size of the blank (30 per slot). The web between the two dash slots has to be removed. Only the clip position depends on it. |
 | Front rounding | `FRONT_R = 3` (same as `CORNER_R`) | Rounded (not chamfered) front edge like the original VW / Busschmiede blind cover. |
 | Front skin | `SKIN = 1.0` | User requirement: only 1 mm in front of OLED and buttons. |
@@ -89,6 +96,13 @@ FreeCAD's "Front" view only shows a thin side.
 - Side walls follow the outer contour; the Blende sits flush with their ends.
 - Clips stand free of the side walls, are longer than the walls and latch into the dash frame.
 - Back closed by a Blende with only a small cable opening.
+- No ribs for the board: there are solder joints on the back of the PCB where the ribs stood. The OLED glass rests on the
+  front skin instead.
+- Walls as strong as possible: long walls are limited by the board clearance, short walls by the clips. Do not thin
+  them again to gain room unless the board changes.
+- The display window sits 2 mm further from the buttons (`MOD_CX = 31.8`).
+- The button tabs hang on a long straight arm (keyhole shape) so that they are soft. Stiffness falls with the cube
+  of `BEAM_L`.
 
 ## Open points / estimates
 
@@ -100,6 +114,12 @@ FreeCAD's "Front" view only shows a thin side.
   is set by the dash frame and not by the housing. The clips reach only 1.5 mm past the wall ends. If the clips latch
   too late or too early on the real dash, move `HOOK_Z` and `END`.
 - Fit check in the script: the board outline grown by 0.5 mm, swept from `ZP` to `END`, has 0 overlap with the Housing.
+- **Tab stiffness is a rough estimate, not a measurement.** A simple cantilever, `k = 3·E·I/L³` with 1.4 × 1.0 mm
+  cross section, `L = 8` and PETG (E ≈ 1.2 GPa), gives about 0.8 N per mm of travel. Printed parts differ a lot.
+  Adjust `BEAM_L` and `BEAM_W` after the first print.
+- Verified only by numbers (valid solids, no overlaps, board insertion probe, wall thickness 0.99–1.06 mm in the
+  front/wall corner and the long wall) and by front and back screenshots. No cross-section of the tabs or clips was
+  looked at, and nothing has been printed in this version.
 - Button and USB positions come from a product photo. Check them against the real board.
 - Test print suggestion: print only up to z ≈ 14 mm first to check clips and fit.
 
