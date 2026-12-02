@@ -108,6 +108,8 @@ Planned work, untested hypotheses and known gaps. The reference docs hold verifi
 
 ### Receiver dash case (hw/case)
 
-- Measure the VW T5.2 dash frame thickness `t`, then set `HOOK_Z = FLANGE_T + t` and `END = HOOK_Z + 1.2`.
-- Check the 64 mm wide walls against the 62 mm dash opening with a test print up to z = 14 mm before the full print.
+- Measure the VW T5.2 dash frame thickness `t`, then set `HOOK_Z = FLANGE_T + t` and `END = HOOK_Z + 1.2`. The clips reach only 1.5 mm past the 12 mm walls, so check that they latch on the real dash.
+- Check the 66.5 mm wide walls against the 62 mm dash opening with a test print up to z = 14 mm before the full print.
+- Print the current version and measure the tab stiffness (estimate: about 0.8 N per mm of travel). Adjust `BEAM_L` and `BEAM_W` afterwards.
+- Look at a cross-section of the tabs and clips. Only numbers and screenshots have checked them so far.
 - Check button and USB positions against the real board (they come from a product photo).
