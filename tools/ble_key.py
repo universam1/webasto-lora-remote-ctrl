@@ -1,4 +1,4 @@
-"""PlatformIO pre-script: derives the BLE key K at build time (docs/ble-app-auth.md).
+"""PlatformIO pre-script: derives the BLE key K at build time (docs/ble-pwa.md).
 
 K = PBKDF2-HMAC-SHA256(BLE_PASSPHRASE, salt, iterations) with salt and iterations read from
 lib/webasto_core/ble_session.h, so firmware, PWA and this script share one definition. Writes

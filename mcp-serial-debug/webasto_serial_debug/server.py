@@ -248,7 +248,7 @@ async def ble_scan(timeout_s: float = 8) -> str:
 
 @mcp.tool()
 async def ble_auth(name_or_address: str, wrong_passphrase: bool = False, passphrase: str | None = None) -> str:
-    """Run only the application-level handshake (HELLO, CHALLENGE, PROOF, OK; docs/ble-app-auth.md) and
+    """Run only the application-level handshake (HELLO, CHALLENGE, PROOF, OK; docs/ble-pwa.md) and
     report ok, connect and handshake time and the decoded info. There is no BLE pairing.
     `name_or_address`: receiver | sender, a BLE name (Webasto-RX-89CA), a unique part of it, or a MAC.
     Passphrase: parameter, else env WEBASTO_BLE_PASSPHRASE, else BLE_PASSPHRASE from include/credentials.h

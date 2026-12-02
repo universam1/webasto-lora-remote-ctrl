@@ -1,5 +1,5 @@
 #pragma once
-// BLE application-level authentication, profile v2 (docs/ble-app-auth.md). Pure: no NimBLE, no
+// BLE application-level authentication, profile v2 (docs/ble-pwa.md). Pure: no NimBLE, no
 // mbedtls; the primitives come in through Crypto so native tests can run it. pwa/blecrypto.js
 // mirrors these layouts.
 #include <stddef.h>

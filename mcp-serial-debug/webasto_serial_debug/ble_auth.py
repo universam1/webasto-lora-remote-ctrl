@@ -1,4 +1,4 @@
-"""BLE application-level authentication, profile v2 (docs/ble-app-auth.md).
+"""BLE application-level authentication, profile v2 (docs/ble-pwa.md).
 
 Pure: no radio, no I/O except reading one define line from credentials.h. Mirrors
 lib/webasto_core/ble_session.h and pwa/blecrypto.js. The passphrase and the keys are never logged.

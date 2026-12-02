@@ -15,7 +15,7 @@ const REF = {
   SK: 'b56d4be6e014f52587193d7cc8dd89c4'
 };
 
-// Server end built on node:crypto, following docs/ble-app-auth.md (stands in for ble_session.h).
+// Server end built on node:crypto, following docs/ble-pwa.md (stands in for ble_session.h).
 function server(k, sn) {
   const lab = (l, cn) => nodeCrypto.createHmac('sha256', Buffer.from(k)).update(Buffer.concat([Buffer.from(l), Buffer.from(cn), Buffer.from(sn)])).digest();
   let cn = null, sk = null, tx = 0, rx = 0;

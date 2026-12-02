@@ -1,7 +1,7 @@
 """BLE side: scan, auth test, read, command, watch for the Webasto GATT profile v2.
 
 There is no BLE pairing. Every connection runs the application-level handshake on the Auth
-characteristic (docs/ble-app-auth.md, ble_auth.py); Info, Status, Result and History arrive as
+characteristic (docs/ble-pwa.md, ble_auth.py); Info, Status, Result and History arrive as
 sealed notifications and commands are written sealed. All functions run on the server's single
 asyncio loop; BleTool serializes them with a lock and puts a hard timeout on every step.
 """

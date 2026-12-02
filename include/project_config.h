@@ -18,7 +18,7 @@ static_assert(wh::validPskHex(LORA_PSK_HEX, sizeof(LORA_PSK_HEX) - 1), "include/
 
 #if defined(ENABLE_BLE) && ENABLE_BLE
 #ifndef BLE_PASSPHRASE
-#error "include/credentials.h: BLE_PASSPHRASE is not defined. Add '#define BLE_PASSPHRASE \"...\"' with at least 12 characters, see docs/ble-app-auth.md."
+#error "include/credentials.h: BLE_PASSPHRASE is not defined. Add '#define BLE_PASSPHRASE \"...\"' with at least 12 characters, see docs/ble-pwa.md."
 #endif
 static_assert(sizeof(BLE_PASSPHRASE) - 1 >= 12, "include/credentials.h: BLE_PASSPHRASE needs at least 12 characters.");
 #endif

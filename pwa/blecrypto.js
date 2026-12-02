@@ -1,4 +1,4 @@
-// BLE application-level authentication, profile v2 (docs/ble-app-auth.md). Mirrors
+// BLE application-level authentication, profile v2 (docs/ble-pwa.md). Mirrors
 // lib/webasto_core/ble_session.h. WebCrypto only; works in the browser and in Node >= 20.
 (function (root) {
   'use strict';

@@ -3,7 +3,7 @@
 // The body is compiled only with -D ENABLE_BLE=1; otherwise this header declares nothing.
 //
 // SECURITY: no BLE pairing. A client authenticates on the Auth characteristic with a key derived
-// from BLE_PASSPHRASE; all other traffic is sealed per connection (docs/ble-app-auth.md).
+// from BLE_PASSPHRASE; all other traffic is sealed per connection (docs/ble-pwa.md).
 //
 // THREADING (read this):
 //  * NimBLE callbacks (onConnect, onWrite, ...) run in the NimBLE host task. They never block,
