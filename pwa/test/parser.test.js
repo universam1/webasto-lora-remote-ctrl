@@ -289,7 +289,7 @@ test('firmware update op 0x33: encoding and result texts', () => {
   assert.strictEqual(P.updateText(r(3, 1)), 'Installiert. Das Gerät startet in etwa 2 s neu.');
   assert.strictEqual(P.updateText(r(4, 3)), 'Schon auf dem neuesten Stand');
   assert.strictEqual(P.updateText(r(4, 5)), 'Gerät beschäftigt (Heizung läuft, ein Befehl oder eine Einrichtung ist in Arbeit)');
-  assert.strictEqual(P.updateText(r(4, 4)), 'Kein WLAN auf dem Gerät eingerichtet (unter „Gerät einrichten“)');
+  assert.strictEqual(P.updateText(r(4, 4)), 'Kein eingerichtetes WLAN in Reichweite, oder keins eingerichtet (unter „Gerät einrichten“)');
   assert.strictEqual(P.updateText(r(4, 8)), 'WLAN oder Download: Zeitüberschreitung');
   assert.strictEqual(P.updateText(r(4, 9)), 'Download oder Installation fehlgeschlagen, das Gerät behält seine bisherige Firmware');
   assert.strictEqual(P.updateText(r(4, 1)), 'Fehlgeschlagen: OK', 'a code that is only special for DONE');

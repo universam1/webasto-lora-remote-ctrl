@@ -407,7 +407,7 @@
     "Befehl läuft noch": "A command is still running",
     "Senden fehlgeschlagen: {0}": "Sending failed: {0}",
     "Schon auf dem neuesten Stand": "Already up to date",
-    "Kein WLAN auf dem Gerät eingerichtet (unter „Gerät einrichten“)": "No WiFi set up on the device (under “Set up device”)",
+    "Kein eingerichtetes WLAN in Reichweite, oder keins eingerichtet (unter „Gerät einrichten“)": "No set-up WiFi in range, or none set up (under “Set up device”)",
     "Gerät beschäftigt (Heizung läuft, ein Befehl oder eine Einrichtung ist in Arbeit)": "Device busy (heater running, a command or a setup in progress)",
     "WLAN oder Download: Zeitüberschreitung": "WiFi or download timed out",
     "Download oder Installation fehlgeschlagen, das Gerät behält seine bisherige Firmware": "Download or installation failed, the device keeps its current firmware",

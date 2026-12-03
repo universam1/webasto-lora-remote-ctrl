@@ -451,7 +451,7 @@ test('update: a normal command keeps the 25 s timeout', async () => {
 test('update: every failure code has its own text, others get the generic text', async () => {
   const want = {
     3: 'Schon auf dem neuesten Stand',
-    4: 'Kein WLAN auf dem Gerät eingerichtet (unter „Gerät einrichten“)',
+    4: 'Kein eingerichtetes WLAN in Reichweite, oder keins eingerichtet (unter „Gerät einrichten“)',
     5: 'Gerät beschäftigt (Heizung läuft, ein Befehl oder eine Einrichtung ist in Arbeit)',
     8: 'WLAN oder Download: Zeitüberschreitung',
     9: 'Download oder Installation fehlgeschlagen, das Gerät behält seine bisherige Firmware',

@@ -30,7 +30,7 @@
   // Texts of the firmware update (op 0x33), by result code; the stage decides whether DONE or FAILED applies.
   var UPDATE_FAILED_TEXT = {
     3: 'Schon auf dem neuesten Stand',
-    4: 'Kein WLAN auf dem Gerät eingerichtet (unter „Gerät einrichten“)',
+    4: 'Kein eingerichtetes WLAN in Reichweite, oder keins eingerichtet (unter „Gerät einrichten“)',
     5: 'Gerät beschäftigt (Heizung läuft, ein Befehl oder eine Einrichtung ist in Arbeit)',
     8: 'WLAN oder Download: Zeitüberschreitung',
     9: 'Download oder Installation fehlgeschlagen, das Gerät behält seine bisherige Firmware'

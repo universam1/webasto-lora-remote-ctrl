@@ -24,11 +24,11 @@ void iconRadio(U8G2& d, int x, int y, uint8_t bars) {  // signal bars: `bars` fi
     else d.drawPixel(x + i * 2, y + 7);
   }
 }
-void iconWifi(U8G2& d, int x, int y, uint8_t arcs) {  // dot = 1, small arc = 2, large arc = 3
+void iconWifi(U8G2& d, int x, int y, uint8_t arcs) {  // dot plus 1..3 arcs (radius 2, 4, 6)
   const int cx = x + 4, cy = y + 7;
   d.drawPixel(cx, cy);
-  if (arcs >= 2) d.drawCircle(cx, cy, 3, U8G2_DRAW_UPPER_RIGHT | U8G2_DRAW_UPPER_LEFT);
-  if (arcs >= 3) d.drawCircle(cx, cy, 6, U8G2_DRAW_UPPER_RIGHT | U8G2_DRAW_UPPER_LEFT);
+  for (int i = 1; i <= 3; i++)
+    if (arcs >= i) d.drawCircle(cx, cy, i * 2, U8G2_DRAW_UPPER_RIGHT | U8G2_DRAW_UPPER_LEFT);
 }
 void iconBle(U8G2& d, int x, int y) {
   d.drawVLine(x + 4, y, 8);
