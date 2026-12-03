@@ -54,7 +54,9 @@ STAGE = {0: "queued", 1: "sent", 2: "acked", 3: "done", 4: "failed"}
 STAGE_DONE, STAGE_FAILED = 3, 4
 FINAL_STAGES = (STAGE_DONE, STAGE_FAILED)
 
-OP = {"heat": 1, "stop": 2, "climate_set": 3, "climate_off": 4, "query": 5, "tx_power": 6, "history_get": 7}
+# update (0x33): firmware update from the newest GitHub release, no arguments (docs/ble-pwa.md, Firmware update).
+OP = {"heat": 1, "stop": 2, "climate_set": 3, "climate_off": 4, "query": 5, "tx_power": 6, "history_get": 7,
+      "update": 0x33}
 OP_NAME = {v: k for k, v in OP.items()}
 
 
@@ -251,7 +253,7 @@ def parse_op(op: str | int) -> int:
         elif s in OP:
             code = OP[s]
         else:
-            raise ValueError(f"unknown op {op!r}; use one of {', '.join(OP)} or 1..7")
+            raise ValueError(f"unknown op {op!r}; use one of {', '.join(OP)} or 1..7, 51")
     if code not in OP_NAME:
         raise ValueError(f"unknown op code {code}; valid: {OP_NAME}")
     return code
