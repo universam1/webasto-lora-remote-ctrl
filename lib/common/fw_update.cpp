@@ -73,11 +73,15 @@ void finish(Stage s) {
 // and WLAN are stored in NVS (provisioned), otherwise the update would lock it out. false = Unsupported.
 bool provisioned() {
   if (!secrets::loraKeyStored() || !secrets::bleKeyStored()) return false;
-  wsec::NetRecord r;
+  // Static: the record is 800 bytes and the caller may be the display task (4 KB stack). Only start() calls this,
+  // after it won g_active, so there is never a second caller at the same time.
+  static wsec::NetRecord r;
   if (!secrets::netStored(r)) return false;
+  bool any = false;
   for (size_t i = 0; i < wsec::kWifiSlots; ++i)
-    if (r.wifi[i].ssid[0]) return true;
-  return false;
+    if (r.wifi[i].ssid[0]) any = true;
+  memset(&r, 0, sizeof r);  // holds passwords: do not leave them in RAM
+  return any;
 }
 
 enum class Join : uint8_t { Ok, NotSeen, Timeout };
@@ -136,7 +140,10 @@ bool joinOnce(const wsec::WifiSlot& w, bool peap, const Seen& at) {
 }
 
 Join joinWifi() {
-  wsec::NetRecord r;
+  static wsec::NetRecord r;  // update task only, one run at a time (g_active)
+  struct Wipe {  // holds passwords: cleared on every return (the WiFi driver keeps its own copy)
+    ~Wipe() { memset(&r, 0, sizeof r); }
+  } wipe;
   if (!secrets::netStored(r)) return Join::NotSeen;
   WiFi.persistent(false);
   WiFi.mode(WIFI_STA);
