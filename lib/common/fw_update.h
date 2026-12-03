@@ -26,6 +26,10 @@ Stage stage();
 uint32_t progressKb();
 uint32_t finishedSeq();  // counts finished runs, for the display
 const char* stageText(Stage s);
+// Result for the display: true once per finished run since `seenSeq` (updates it); `good` for Installed and
+// UpToDate. The UI shows stageText(stage()) for kResultShowMs. Call every draw pass.
+constexpr uint32_t kResultShowMs = 5000;
+bool takeResult(uint32_t& seenSeq, bool& good);
 
 // Cancels the rollback of a freshly installed image. Call once the device runs fine (docs/ble-pwa.md).
 void markValid();

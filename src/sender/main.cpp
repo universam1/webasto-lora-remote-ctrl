@@ -62,6 +62,7 @@ static constexpr uint32_t kSenderKeepaliveMs = SENDER_KEEPALIVE_MS;
 static constexpr uint32_t kSenderStatusIntervalMs = SENDER_STATUS_INTERVAL_MS;
 static constexpr uint32_t kSenderUserActiveMs = SENDER_USER_ACTIVE_MS;
 static constexpr uint32_t kSenderDeepSleepMs = SENDER_DEEP_SLEEP_MS;
+static bool gLoraOk = false;  // LoRa.begin() result: false shows "Funkmodul defekt" on the home screen
 static bool gForceSleep = false;  // serial "sleep" (bench): deep sleep now, not after kSenderDeepSleepMs
 static constexpr uint32_t kSenderInactiveHintMs = SENDER_INACTIVE_HINT_MS;
 
@@ -377,7 +378,7 @@ static const char *menuLabel(MenuItem item)
   case MenuItem::RangeTest: return "Ping-Pong";
   case MenuItem::TxPower: return UI_TXT("TX-Leistung", "TX power");
   case MenuItem::Setup: return UI_TXT("Einrichten", "Setup");
-  case MenuItem::Update: return UI_TXT("Aktualisieren", "Update");
+  case MenuItem::Update: return UI_TXT("FW aktualisieren", "FW update");
   default: return "-";
   }
 }
@@ -556,7 +557,7 @@ static void renderOled(uint32_t now)
   gNavInput = wh::HomeInput();
   wh::HomeInput &in = gNavInput;
   in.haveData = gStatusRxMs != 0;
-  in.loraOk = true;
+  in.loraOk = gLoraOk;
   in.stale = in.haveData && ageMs > kSenderInactiveHintMs;
   in.battValid = gBatt.valid();
   in.batt_mV = gBatt.mV();
@@ -607,9 +608,19 @@ static void renderOled(uint32_t now)
     char sub[20];
     snprintf(sub, sizeof sub, "%u kB", (unsigned)fwu::progressKb());
     wh::OledOverlay o;
-    o.show(wh::OverlayKind::Busy, "Update", fwu::progressKb() ? sub : fwu::stageText(fwu::stage()), now);
+    o.show(wh::OverlayKind::Busy, "FW Update", fwu::progressKb() ? sub : fwu::stageText(fwu::stage()), now);
     home.drawOverlay(o);
     return;
+  }
+  {
+    static uint32_t seenFwSeq = 0;
+    bool good = false;
+    if (fwu::takeResult(seenFwSeq, good))
+    {
+      gOverlay.show(good ? wh::OverlayKind::Ok : wh::OverlayKind::Fail, "FW Update", fwu::stageText(fwu::stage()), now,
+                    fwu::kResultShowMs);
+      senderNoteUserActivity();
+    }
   }
 #if defined(ENABLE_BLE) && ENABLE_BLE
   {
@@ -865,6 +876,15 @@ static void handleSerialLine(const String &line)
   {
     submit(proto::CommandKind::QueryStatus, 0, 0);
   }
+#if defined(ENABLE_BLE) && ENABLE_BLE
+  else if (line.equalsIgnoreCase("update"))
+  {
+    // Same as the menu item FW aktualisieren: Ok = started, follow the [fwu] lines.
+    const uint8_t r = fwu::requestMenu();
+    Serial.printf("[fwu] serial request: %s\n", r == (uint8_t)wh::CmdResult::Ok ? "started"
+                  : r == (uint8_t)wh::CmdResult::Unsupported ? "not provisioned" : "busy");
+  }
+#endif
   else if (line.equalsIgnoreCase("climateoff"))
   {
     submit(proto::CommandKind::ClimateOff, 0, 0);
@@ -955,17 +975,9 @@ void setup()
 
   ui.begin();
   home.begin(ui.display());
-  ui.setLine(0, "Webasto LoRa Sender");
-  ui.setLine(1, "Init LoRa...");
-  ui.render();
 
   bool ok = loraLink.begin();
-  ui.setLine(1, ok ? "LoRa OK" : "LoRa FAIL");
-
-  ui.setLine(2, String("Freq ") + String((uint32_t)LORA_FREQUENCY_HZ));
-  ui.setLine(3, "Cmd via Serial:");
-  ui.setLine(4, "start|stop|climate");
-  ui.render();
+  gLoraOk = ok;
 
   // LoRa key from NVS (secrets::loraKey); random when the sender is not set up
   {
@@ -998,11 +1010,9 @@ void setup()
   // Enable LoRa interrupt LAST to avoid any interference from other setup
   if (ok) {
     loraLink.enableInterrupt();
-    ui.setLine(1, "LoRa OK (IRQ)");
-    ui.render();
   }
 
-  Serial.println("Sender ready. Commands: start | stop | run <min> | climate <C> <min> | climateoff | query");
+  Serial.println("Sender ready. Commands: start | stop | run <min> | climate <C> <min> | climateoff | query | update");
 }
 
 // Receive path: parse every valid status, overwrite RSSI/SNR with our own values.

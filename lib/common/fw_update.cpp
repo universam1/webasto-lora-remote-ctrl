@@ -7,6 +7,7 @@
 #include <esp_http_client.h>
 #include <esp_https_ota.h>
 #include <esp_ota_ops.h>
+#include <esp_wpa2.h>
 #include <string.h>
 #include <strings.h>
 
@@ -31,7 +32,7 @@ constexpr const char* kRole = "receiver";
 #endif
 
 constexpr uint32_t kStack = 12288;
-constexpr uint32_t kJoinMs = 25000;
+constexpr uint32_t kJoinMs = 25000;  // receiver: wait for its net task
 constexpr uint32_t kRestartDelayMs = 2000;
 
 BusyCheck g_blocked = nullptr;
@@ -74,12 +75,7 @@ bool provisioned() {
   if (!secrets::loraKeyStored() || !secrets::bleKeyStored()) return false;
   wsec::NetRecord r;
   if (!secrets::netStored(r)) return false;
-#if defined(ENABLE_MQTT_CONTROL)
-  const size_t first = 0;
-#else
-  const size_t first = 1;  // slot 0 is WPA2-Enterprise, the sender joins PSK networks only
-#endif
-  for (size_t i = first; i < wsec::kWifiSlots; ++i)
+  for (size_t i = 0; i < wsec::kWifiSlots; ++i)
     if (r.wifi[i].ssid[0]) return true;
   return false;
 }
@@ -98,44 +94,101 @@ Join joinWifi() {
 }
 void leaveWifi() {}
 #else
-// The sender has no WiFi manager: join the strongest known PSK network for the download. A weak AP is not in
-// every scan (receiver log: "not seen" in one scan, -90 dBm in the next), so scan up to kScanTries times.
+// The sender has no WiFi manager. It joins a stored network for the download: slot 0 with WPA2-Enterprise (PEAP,
+// the same calls as WiFiManager::connectTo), slots 1 and 2 with WPA2-PSK. Bench findings at -91 dBm: a weak AP is
+// missing from single scans, and one association attempt can fail ("assoc -> init"). So it scans directed at each
+// stored SSID up to kScanTries times, then tries every seen network, strongest first, kJoinTries times each, on
+// the BSSID and channel of the scan. Without a match the log lists the stored slots (SSID only) and what is visible.
 constexpr int kScanTries = 3;
+constexpr int kJoinTries = 2;
+constexpr uint32_t kJoinTryMs = 15000;
+
+struct Seen {
+  int rssi = -1000;
+  uint8_t bssid[6] = {0};
+  int32_t channel = 0;
+};
+
+bool joinOnce(const wsec::WifiSlot& w, bool peap, const Seen& at) {
+  if (peap) {
+    const char* ident = w.anonymousId[0] ? w.anonymousId : w.user;
+    esp_wifi_sta_wpa2_ent_set_identity((const uint8_t*)ident, strlen(ident));
+    esp_wifi_sta_wpa2_ent_set_username((const uint8_t*)w.user, strlen(w.user));
+    esp_wifi_sta_wpa2_ent_set_password((const uint8_t*)w.password, strlen(w.password));
+    esp_wifi_sta_wpa2_ent_enable();
+    WiFi.begin(w.ssid, nullptr, at.channel, at.bssid, true);
+  } else {
+    esp_wifi_sta_wpa2_ent_disable();
+    WiFi.begin(w.ssid, w.password, at.channel, at.bssid, true);
+  }
+  const uint32_t t0 = millis();
+  while (WiFi.status() != WL_CONNECTED) {
+    if ((uint32_t)(millis() - t0) > kJoinTryMs) {
+      Serial.printf("[fwu] join %s failed, status %d\n", w.ssid, (int)WiFi.status());
+      WiFi.disconnect(false, false);
+      vTaskDelay(pdMS_TO_TICKS(500));
+      return false;
+    }
+    vTaskDelay(pdMS_TO_TICKS(250));
+  }
+  Serial.printf("[fwu] joined %s, IP %s, RSSI %d dBm\n", w.ssid, WiFi.localIP().toString().c_str(), (int)WiFi.RSSI());
+  return true;
+}
+
 Join joinWifi() {
   wsec::NetRecord r;
   if (!secrets::netStored(r)) return Join::NotSeen;
   WiFi.persistent(false);
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(false);
-  int best = -1, bestRssi = -1000;
-  for (int t = 0; t < kScanTries && best < 0; ++t) {
-    const int n = WiFi.scanNetworks(false, false);
-    for (int i = 0; i < n; ++i) {
-      for (size_t s = 1; s < wsec::kWifiSlots; ++s) {
-        if (r.wifi[s].ssid[0] && WiFi.SSID(i) == r.wifi[s].ssid && WiFi.RSSI(i) > bestRssi) {
-          best = (int)s;
-          bestRssi = WiFi.RSSI(i);
+  for (size_t s = 0; s < wsec::kWifiSlots; ++s)
+    Serial.printf("[fwu] stored slot %u: %s\n", (unsigned)s, r.wifi[s].ssid[0] ? r.wifi[s].ssid : "(empty)");
+  Seen seen[wsec::kWifiSlots];
+  bool any = false;
+  for (int t = 0; t < kScanTries && !any; ++t) {
+    // One directed scan per stored SSID: a probe request with the SSID gets an answer from a weak or hidden AP
+    // that a broadcast scan misses.
+    for (size_t s = 0; s < wsec::kWifiSlots; ++s) {
+      if (!r.wifi[s].ssid[0]) continue;
+      const int n = WiFi.scanNetworks(false, true, false, 300, 0, r.wifi[s].ssid);
+      for (int i = 0; i < n; ++i) {
+        if (WiFi.SSID(i) == r.wifi[s].ssid && WiFi.RSSI(i) > seen[s].rssi) {
+          seen[s].rssi = WiFi.RSSI(i);
+          seen[s].channel = WiFi.channel(i);
+          memcpy(seen[s].bssid, WiFi.BSSID(i), 6);
+          any = true;
         }
       }
+      if (seen[s].rssi > -1000)
+        Serial.printf("[fwu] scan %d for %s: %d dBm ch %d\n", t + 1, r.wifi[s].ssid, seen[s].rssi, (int)seen[s].channel);
+      else
+        Serial.printf("[fwu] scan %d for %s: not seen\n", t + 1, r.wifi[s].ssid);
+      WiFi.scanDelete();
     }
-    Serial.printf("[fwu] scan %d: %d networks, %s\n", t + 1, n < 0 ? 0 : n,
-                  best < 0 ? "no stored network seen" : r.wifi[best].ssid);
+  }
+  if (!any) {  // what the radio does see, for the log
+    const int n = WiFi.scanNetworks(false, false);
+    for (int i = 0; i < n && i < 10; ++i) Serial.printf("[fwu] visible: %s %d dBm ch %d\n", WiFi.SSID(i).c_str(),
+                                                        (int)WiFi.RSSI(i), (int)WiFi.channel(i));
     WiFi.scanDelete();
+    return Join::NotSeen;
   }
-  if (best < 0) return Join::NotSeen;
-  Serial.printf("[fwu] joining %s (%d dBm)\n", r.wifi[best].ssid, bestRssi);
-  WiFi.begin(r.wifi[best].ssid, r.wifi[best].password);
-  const uint32_t t0 = millis();
-  while (WiFi.status() != WL_CONNECTED) {
-    if ((uint32_t)(millis() - t0) > kJoinMs) {
-      Serial.printf("[fwu] join timed out, status %d\n", (int)WiFi.status());
-      return Join::Timeout;
+  bool tried[wsec::kWifiSlots] = {false};
+  for (;;) {
+    int best = -1;
+    for (size_t s = 0; s < wsec::kWifiSlots; ++s)
+      if (!tried[s] && seen[s].rssi > -1000 && (best < 0 || seen[s].rssi > seen[best].rssi)) best = (int)s;
+    if (best < 0) return Join::Timeout;
+    tried[best] = true;
+    for (int k = 1; k <= kJoinTries; ++k) {
+      Serial.printf("[fwu] joining %s (%s, %d dBm), try %d of %d\n", r.wifi[best].ssid, best == 0 ? "PEAP" : "PSK",
+                    seen[best].rssi, k, kJoinTries);
+      if (joinOnce(r.wifi[best], best == 0, seen[best])) return Join::Ok;
     }
-    vTaskDelay(pdMS_TO_TICKS(250));
   }
-  return Join::Ok;
 }
 void leaveWifi() {
+  esp_wifi_sta_wpa2_ent_disable();
   WiFi.disconnect(false, false);  // no WIFI_OFF: a full deinit can time out ("wifi:timeout when WiFi un-init")
 }
 #endif
@@ -286,6 +339,15 @@ bool active() { return g_active.load(); }
 Stage stage() { return (Stage)g_stage.load(); }
 uint32_t progressKb() { return g_kb.load(); }
 uint32_t finishedSeq() { return g_seq.load(); }
+
+bool takeResult(uint32_t& seenSeq, bool& good) {
+  const uint32_t seq = g_seq.load();
+  if (seq == seenSeq) return false;
+  seenSeq = seq;
+  const Stage s = stage();
+  good = s == Stage::Installed || s == Stage::UpToDate;
+  return true;
+}
 
 const char* stageText(Stage s) {
   switch (s) {
