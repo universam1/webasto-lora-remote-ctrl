@@ -84,44 +84,56 @@ bool provisioned() {
   return false;
 }
 
+enum class Join : uint8_t { Ok, NotSeen, Timeout };
+
 #if defined(ENABLE_MQTT_CONTROL)
 // The net task keeps the receiver associated; wait for it.
-bool joinWifi() {
+Join joinWifi() {
   const uint32_t t0 = millis();
   while (netTaskLinkState() == 0) {
-    if ((uint32_t)(millis() - t0) > kJoinMs) return false;
+    if ((uint32_t)(millis() - t0) > kJoinMs) return Join::Timeout;
     vTaskDelay(pdMS_TO_TICKS(250));
   }
-  return true;
+  return Join::Ok;
 }
 void leaveWifi() {}
 #else
-// The sender has no WiFi manager: join the strongest known PSK network for the download.
-bool joinWifi() {
+// The sender has no WiFi manager: join the strongest known PSK network for the download. A weak AP is not in
+// every scan (receiver log: "not seen" in one scan, -90 dBm in the next), so scan up to kScanTries times.
+constexpr int kScanTries = 3;
+Join joinWifi() {
   wsec::NetRecord r;
-  if (!secrets::netStored(r)) return false;
+  if (!secrets::netStored(r)) return Join::NotSeen;
   WiFi.persistent(false);
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(false);
-  const int n = WiFi.scanNetworks(false, false);
   int best = -1, bestRssi = -1000;
-  for (int i = 0; i < n; ++i) {
-    for (size_t s = 1; s < wsec::kWifiSlots; ++s) {
-      if (r.wifi[s].ssid[0] && WiFi.SSID(i) == r.wifi[s].ssid && WiFi.RSSI(i) > bestRssi) {
-        best = (int)s;
-        bestRssi = WiFi.RSSI(i);
+  for (int t = 0; t < kScanTries && best < 0; ++t) {
+    const int n = WiFi.scanNetworks(false, false);
+    for (int i = 0; i < n; ++i) {
+      for (size_t s = 1; s < wsec::kWifiSlots; ++s) {
+        if (r.wifi[s].ssid[0] && WiFi.SSID(i) == r.wifi[s].ssid && WiFi.RSSI(i) > bestRssi) {
+          best = (int)s;
+          bestRssi = WiFi.RSSI(i);
+        }
       }
     }
+    Serial.printf("[fwu] scan %d: %d networks, %s\n", t + 1, n < 0 ? 0 : n,
+                  best < 0 ? "no stored network seen" : r.wifi[best].ssid);
+    WiFi.scanDelete();
   }
-  WiFi.scanDelete();
-  if (best < 0) return false;
+  if (best < 0) return Join::NotSeen;
+  Serial.printf("[fwu] joining %s (%d dBm)\n", r.wifi[best].ssid, bestRssi);
   WiFi.begin(r.wifi[best].ssid, r.wifi[best].password);
   const uint32_t t0 = millis();
   while (WiFi.status() != WL_CONNECTED) {
-    if ((uint32_t)(millis() - t0) > kJoinMs) return false;
+    if ((uint32_t)(millis() - t0) > kJoinMs) {
+      Serial.printf("[fwu] join timed out, status %d\n", (int)WiFi.status());
+      return Join::Timeout;
+    }
     vTaskDelay(pdMS_TO_TICKS(250));
   }
-  return true;
+  return Join::Ok;
 }
 void leaveWifi() {
   WiFi.disconnect(false, false);  // no WIFI_OFF: a full deinit can time out ("wifi:timeout when WiFi un-init")
@@ -203,8 +215,9 @@ void taskFn(void*) {
   Serial.printf("[fwu] start, role %s, version %s, heap %u largest %u\n", kRole, FW_VERSION,
                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
-  if (!joinWifi()) {
-    result = Stage::Timeout;
+  const Join j = joinWifi();
+  if (j != Join::Ok) {
+    result = j == Join::NotSeen ? Stage::NoWifi : Stage::Timeout;
   } else {
     g_stage.store((uint8_t)Stage::Checking);
     char tag[24];

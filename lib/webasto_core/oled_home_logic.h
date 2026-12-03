@@ -47,7 +47,7 @@ struct HomeText {
   char sub[40];      // one explaining sentence
   uint8_t icons;
   uint8_t radioBars;  // 0..4 filled bars of the radio icon, from rssi_dBm (0 = no RSSI known)
-  uint8_t wifiArcs;   // 1..3 arcs of the WiFi icon, from wifiRssi_dBm (3 when unknown)
+  uint8_t wifiArcs;   // 1..3 arcs of the WiFi icon (plus the dot), from wifiRssi_dBm (3 when unknown)
   bool alert;        // full screen inverted
   char errTitle[16]; // alert: error name
   char errHint[40];  // alert: what to do
@@ -100,7 +100,8 @@ inline uint8_t radioBars(bool valid, int rssi_dBm) {
   return 1;
 }
 
-// Arcs of the WiFi icon: 3 at -67 dBm and above, 2 down to -75, 1 below. Unknown (0) shows 3, as before.
+// Arcs of the WiFi icon above its dot: 3 at -67 dBm and above, 2 down to -75, 1 below, so even the weakest
+// link keeps the WiFi shape. Unknown (0) shows 3.
 inline uint8_t wifiArcs(int rssi_dBm) {
   if (rssi_dBm == 0 || rssi_dBm >= -67) return 3;
   if (rssi_dBm >= -75) return 2;
