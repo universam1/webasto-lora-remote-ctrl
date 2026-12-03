@@ -6,7 +6,7 @@ The layout is built with y up and mirrored about the XZ plane at the end of buil
 
 Parts
 - Housing:  front contour 66 x 28.2 extruded back to z = WALL_END = 12, rounded front edge, 1 mm front skin.
-            Long walls are as thick as the board clearance allows. No snap clips, no ribs: the board rests
+            The wall is as thick as the board clearance allows, the same all around, with the inner radii offset from the outer ones. The board sits so that its USB-side corners touch the inner arc at the clearance CLR. No snap clips, no ribs: the board rests
             with the OLED glass against the front skin.
 - Blende:   lid inside the walls, flush with the wall ends, small cable opening, two screws.
 - RefBoard: dummy of the TTGO board, only for fit checks.
@@ -24,7 +24,7 @@ from FreeCAD import Vector as V
 # --- outer contour (two slots of the blank, 64 x 27.2, grown to what the print needs) ---
 FL_W, FL_H = 66.0, 28.2
 SKIN = 1.0
-FRONT_R, CORNER_R, INNER_R = 3.0, 6.0, 1.0
+FRONT_R, CORNER_R = 3.0, 6.0
 WALL_END = 12.0
 
 # --- board, rotated 180 deg: USB left, origin lower left corner ---
@@ -47,17 +47,16 @@ BEAM_L, BEAM_W = 8.0, 1.4
 
 CABLE_W, CABLE_H = 10.0, 5.0
 
-# --- walls: the long walls take what the board clearance leaves ---
-WALL_L = FL_H / 2 - BH / 2 - CLR
-WALL_S = 1.925
-AIR_S = 2.075
+# --- one wall thickness all around; the inner radii are the outer ones offset inwards ---
+WALL = FL_H / 2 - BH / 2 - CLR
+INNER_R = CORNER_R - WALL
 SKIN_R = FRONT_R - SKIN - 0.1
 
 ZP = SKIN + GAP + OLED_H
 PCB_BACK = ZP + PCB_T
 LID_T = 1.2
 LID_Z0 = WALL_END - LID_T
-XB0 = -(FL_W / 2 - WALL_S) + AIR_S
+XB0 = -(FL_W / 2 - CORNER_R)
 YB0 = -BH / 2
 BOSS_R, SCREW_R = 2.0, 0.85
 BOSS_X, BOSS_Y = XB0 + BW + CLR + BOSS_R, 8.0
@@ -85,7 +84,7 @@ def round_tab(body, bx, by):
 def build():
     cx, cy = XB0 + OLED_CX, YB0 + OLED_CY
     uy = YB0 + USB_Y
-    iw, ih = FL_W / 2 - WALL_S, FL_H / 2 - WALL_L
+    iw, ih = FL_W / 2 - WALL, FL_H / 2 - WALL
 
     shell = box(-FL_W / 2, FL_W / 2, -FL_H / 2, FL_H / 2, 0, WALL_END)
     shell = shell.makeFillet(CORNER_R, [e for e in shell.Edges if abs(e.Vertexes[0].Z - e.Vertexes[-1].Z) > 1e-6])
