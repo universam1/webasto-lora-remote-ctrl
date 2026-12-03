@@ -12,7 +12,7 @@ State on 2026-12-02: firmware 1.6.0. The compiled secrets are gone: a build need
 4. Check that "Alles auf dem Gerät löschen" (ProvClear) returns a board to the not-set-up state (`[secrets] ... not set up` in the boot log) and that a new setup brings it back.
 5. Then the remaining measurements in the sections below: CAN Rs wire (9.3 mA), climate in Sleep over a night, Sleep and Active current in the car without the CP2102.
 
-Known risks to look at while doing this: BLE and WiFi together on the sender (never run), `bleTask` stack raised to 8192 without a measurement (`rt::logStackWatermarks`), the sender image is now 1.3 MB of a 1.9 MB slot, a wrong LoRa key stops the radio link (way back: Einrichten window and a new setup).
+Known risks to look at while doing this: BLE and WiFi together on the sender (never run), `bleTask` stack raised to 8192 without a measurement (`rt::logStackWatermarks`), the sender image is now 1.3 MB of a 3 MB slot, a wrong LoRa key stops the radio link (way back: Einrichten window and a new setup).
 
 ## Power and battery ([power.md](power.md))
 
@@ -104,10 +104,10 @@ Open: a WLAN with internet is rarely in range of a parked car, a hotspot fixes t
 
 - Check on both boards that WPA2-PSK and BLE still work with the mbedTLS and WPA3 trims in `sdkconfig.defaults` (FW 2.0.4). PEAP and the HTTPS update work with them (FW 2.0.5, both boards). The TLS-PSK options (`CONFIG_MBEDTLS_PSK_MODES`) stay on, a build without them is not tested.
 - Arduino 4.0 / ESP-IDF 6.1.1 (pioarduino): branch `poc/arduino4` builds sender and receiver. With the same trims it needs about 145 KB more flash and 4 KB more static RAM than IDF 4.4, so the receiver would likely allocate only half of the history (`REDUCED`), and the PEAP heap peak under mbedTLS 4 is not measured. Compared with esp-nimble-cpp, the Arduino 4.0 BLE library needs about 43 KB more flash on NimBLE and about 250 KB more flash and 11 KB more RAM on Bluedroid, so esp-nimble-cpp stays.
-- History in flash instead of RAM (plan). The receiver allocates the history ring from heap after the PEAP login and often gets only half or a quarter of it (`[hist] ... REDUCED`, 4200 or 2096 of 8400 bytes), and it is lost at every restart and OTA update. The partition `spiffs` (128 KB at 0x3D0000, `min_spiffs.csv`) is unused and holds about 16000 records of 8 bytes. Plan:
-  - Tier 2 (120 s buckets) goes to the raw partition as a sector ring with `esp_partition_*`, no file system. Tier 1 (10 s, 1 h) stays in RAM. 128 KB at 120 s per record is about 22 days instead of 23 h.
+- History in flash instead of RAM (plan). The receiver allocates the history ring from heap after the PEAP login and often gets only half or a quarter of it (`[hist] ... REDUCED`, 4200 or 2096 of 8400 bytes), and it is lost at every restart and OTA update. The partition `history` (9.9 MB at 0x610000, `partitions_16mb.csv`) is unused and holds about 1.3 million records of 8 bytes. Plan:
+  - Tier 2 (120 s buckets) goes to the raw partition as a sector ring with `esp_partition_*`, found by its name and sized from it, no file system. Tier 1 (10 s, 1 h) stays in RAM. 9.9 MB at 120 s per record is years instead of 23 h; decide how far back the BLE download should go.
   - Each record carries a running sequence number and a CRC. At boot the receiver scans for the newest valid record; a record cut by a power loss fails the CRC and is skipped.
-  - Wear: one erase per 4 KB sector per lap (512 records). At 120 s a lap is about 22 days, so 100000 erase cycles are far away (estimate, not measured).
+  - Wear: one erase per 4 KB sector per lap (512 records); writing record by record adds no erase, so a RAM cache of full sectors would not reduce wear and would lose up to a sector of records at a reset. With 2528 sectors a lap takes years (estimate, not measured).
   - A sector erase stalls both cores for about 30 to 50 ms (flash cache off). It happens once per 512 records, about every 17 h; schedule it while the bus sleeps. Check that the CAN controller's receive buffer covers the stall on a busy bus.
   - The BLE download format (`lib/webasto_core/history_ble.h`) stays; only the record source changes, so the PWA needs no change. The roughly 8 KB of heap that the ring takes today become free for TLS and PEAP.
 - `backoffMs[2]` (10 min) in `ClimateParams` is never reached, because `maxFailures` 3 latches `Failed` on the third failed start. Drop the entry or raise `maxFailures`. `Failed` clears only with a new session. Decide whether a latched session should retry after a longer pause.

@@ -2,7 +2,7 @@
 
 ## Board
 
-TTGO LoRa32 SX1276 OLED V1.0 (ESP32, SX1276 LoRa, 0.96 inch SSD1306 128x64 I2C OLED), PlatformIO board `ttgo-lora32-v1`. This is the 433 MHz variant: the antenna is tuned for 433 MHz, and at 868 or 915 MHz it receives nothing (RSSI -157 dBm). The crystal is 26 MHz. There is no 32 kHz crystal, which matters for BLE in light sleep (`docs/power.md`). Pinout overview: [Maker Advisor review](https://makeradvisor.com/esp32-sx1276-lora-ssd1306-oled), local copy `ttgo-lora32-sx1276-oled-pinout.png`.
+TTGO LoRa32 SX1276 OLED V1.0 (ESP32, SX1276 LoRa, 0.96 inch SSD1306 128x64 I2C OLED), PlatformIO board `ttgo-lora32-v1`. This is the 433 MHz variant: the antenna is tuned for 433 MHz, and at 868 or 915 MHz it receives nothing (RSSI -157 dBm). The crystal is 26 MHz. Both boards carry a 16 MB GigaDevice flash (JEDEC 0xC8 0x4018, read with `esptool.py flash_id`), not the 4 MB of the PlatformIO board definition; `platformio.ini` sets `board_upload.flash_size = 16MB`. There is no 32 kHz crystal, which matters for BLE in light sleep (`docs/power.md`). Pinout overview: [Maker Advisor review](https://makeradvisor.com/esp32-sx1276-lora-ssd1306-oled), local copy `ttgo-lora32-sx1276-oled-pinout.png`.
 
 All pins are defined in `include/project_config.h` with `#ifndef`, so a build flag (`-D LORA_RST=...`) overrides them. Application code takes pin numbers from there and never hard-codes them. If another board revision differs, change them there.
 

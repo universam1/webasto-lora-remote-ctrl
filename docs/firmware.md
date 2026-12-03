@@ -242,7 +242,7 @@ The PWA has its own language switch, see [ble-pwa.md](ble-pwa.md), section PWA.
 
 ## Release images
 
-`.github/workflows/release.yml` runs on a tag `vX.Y.Z` (or by hand, then it only uploads the images as an artifact). The tag must equal `FW_VERSION`. The job builds sender and receiver and attaches `sender.bin`, `receiver.bin` and `SHA256SUMS` to a GitHub release. These are app images and carry no secrets. A board that was never flashed also needs the bootloader and the partition table from a local build, and it has random keys until it is set up ([ble-pwa.md](ble-pwa.md), section Provisioning). A device that is updated keeps the secrets in its NVS. Status: the workflow is written and checked with `actionlint`, it has not run on GitHub yet.
+`.github/workflows/release.yml` runs on a tag `vX.Y.Z` (or by hand, then it only uploads the images as an artifact). The tag must equal `FW_VERSION`. The job builds sender and receiver and attaches `sender.bin`, `receiver.bin` and `SHA256SUMS` to a GitHub release. These are app images and carry no secrets; an OTA update writes only the app and keeps the secrets in the NVS. A board that was never flashed needs the bootloader and the partition table from a local build over USB, and it has random keys until it is set up ([ble-pwa.md](ble-pwa.md), section Provisioning). A board that still has the former 4 MB table (`min_spiffs.csv`, before FW 2.1.0) needs the same USB flash and then `esptool.py erase_region 0xe000 0x2000` (otadata), so it boots app0 of the new table; nvs and otadata keep their offsets, so the NVS stays. Both bench boards were moved this way on 2026-12-03 and kept their keys, WiFi and MQTT.
 
 ## Build options
 
