@@ -15,7 +15,7 @@ on:
       - 'platformio.ini'
       - 'sdkconfig.defaults'
       - 'CMakeLists.txt'
-      - 'min_spiffs.csv'
+      - 'partitions_16mb.csv'
       - '.github/workflows/firmware.yml'
   pull_request:
     paths:
@@ -27,7 +27,7 @@ on:
       - 'platformio.ini'
       - 'sdkconfig.defaults'
       - 'CMakeLists.txt'
-      - 'min_spiffs.csv'
+      - 'partitions_16mb.csv'
       - '.github/workflows/firmware.yml'
   workflow_dispatch:
 
