@@ -5,7 +5,7 @@ Front face at z = 0, z grows into the dash. x right, y down (seen from the cabin
 The layout is built with y up and mirrored about the XZ plane at the end of build().
 
 Parts
-- Housing:  front contour 66.5 x 28.7 (the 64 x 27.2 blank was too small) extruded back to z = WALL_END = 12,
+- Housing:  front contour 66 x 28.2 extruded back to z = WALL_END = 12,
             rounded front edge, 1 mm front skin. Long walls are as thick as the board clearance allows, short
             walls as thick as the clips allow. Snap clips stand free inside the short walls, rooted on the skin,
             reach to z = END and catch behind the dash frame at z = HOOK_Z (set by the dash, not by the depth).
@@ -24,17 +24,17 @@ import Part
 from FreeCAD import Vector as V
 
 # --- outer contour (grown from the 64 x 27.2 blank) and dash facts ---
-FL_W, FL_H, FLANGE_T = 66.5, 28.7, 4.0
+FL_W, FL_H, FLANGE_T = 66.0, 28.2, 4.0
 OPEN_W = 62.0
 SKIN = 1.0
-FRONT_R, CORNER_R = 3.0, 3.0
+FRONT_R, CORNER_R, INNER_R = 3.0, 6.0, 1.0
 WALL_END = 12.0
 END = 13.5
 HOOK_Z = 12.3
 
 # --- board, rotated 180 deg: USB left, origin lower left corner ---
 BW, BH, PCB_T = 52.0, 25.4, 1.6
-CLR = 0.6
+CLR = 0.5
 GAP, OLED_H = 0.1, 4.0
 OLED_WIN_W, OLED_WIN_H = 27.0, 12.5
 MOD_CX, MOD_CY, MOD_W, MOD_H = 31.8, 13.5, 30.4, 17.4
@@ -46,7 +46,8 @@ BTN_H = 2.5
 USB_Y, USB_SLOT_W = 12.3, 10.5
 
 # --- round button tabs ---
-TAB_R, SLOT_W, PLUNGER_R, PLUNGER_GAP = 2.2, 0.6, 0.9, 0.4
+TAB_R, SLOT_W, PLUNGER_GAP = 2.2, 0.6, 0.4
+PLUNGER_R = TAB_R
 BEAM_L, BEAM_W = 8.0, 1.4
 
 # --- snap clips: free tongues rooted on the front skin, inside the short walls ---
@@ -58,7 +59,6 @@ CABLE_W, CABLE_H = 10.0, 5.0
 # --- walls: as thick as the board and the clips allow ---
 WALL_L = FL_H / 2 - BH / 2 - CLR
 WALL_S = FL_W / 2 - CLIP_X - 0.4
-INNER_R = CORNER_R - WALL_L
 SKIN_R = FRONT_R - SKIN - 0.1
 
 ZP = SKIN + GAP + OLED_H
