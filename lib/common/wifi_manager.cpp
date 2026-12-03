@@ -330,15 +330,15 @@ void WiFiManager::connectTo(int idx, bool fast) {
     // Same calls as WiFi.begin(ssid, WPA2_AUTH_PEAP, ...), which in this core drops channel and
     // BSSID (it ends in WiFi.begin(ssid)). Done here so the fast path really skips the scan.
     const char* ident = (n.anonymousId && n.anonymousId[0]) ? n.anonymousId : n.user;
-    esp_wifi_sta_wpa2_ent_set_identity((const uint8_t*)ident, strlen(ident));
-    esp_wifi_sta_wpa2_ent_set_username((const uint8_t*)n.user, strlen(n.user));
-    esp_wifi_sta_wpa2_ent_set_password((const uint8_t*)n.password, strlen(n.password));
-    esp_wifi_sta_wpa2_ent_enable();
+    esp_eap_client_set_identity((const uint8_t*)ident, strlen(ident));
+    esp_eap_client_set_username((const uint8_t*)n.user, strlen(n.user));
+    esp_eap_client_set_password((const uint8_t*)n.password, strlen(n.password));
+    esp_wifi_sta_enterprise_enable();
     WiFi.begin(n.ssid, nullptr, channel, bssid, true);
   } else {
     // An enabled enterprise client hides PSK APs from the connect scan ("AKM mismatch") and the
     // attempt ends with NO_AP_FOUND (201) although the AP is visible.
-    esp_wifi_sta_wpa2_ent_disable();
+    esp_wifi_sta_enterprise_disable();
     WiFi.begin(n.ssid, n.password, channel, bssid, true);
   }
 }
@@ -404,7 +404,7 @@ void WiFiManager::fail(const char* why) {
 // The STA_STOP / STA_START events reset WiFi.status() to a clean WL_DISCONNECTED.
 void WiFiManager::startReset() {
   esp_wifi_disconnect();
-  esp_wifi_sta_wpa2_ent_disable();
+  esp_wifi_sta_enterprise_disable();
   const esp_err_t err = esp_wifi_stop();
   if (err != ESP_OK) Serial.printf("[WiFi] esp_wifi_stop: %d\n", (int)err);
   resetStopped_ = true;
@@ -426,7 +426,7 @@ void WiFiManager::handleReset() {
     resetStartMs_ = now;
     return;
   }
-  if ((WiFi.getStatusBits() & STA_STARTED_BIT) || now - resetStartMs_ > kResetStartWaitMs) {
+  if (WiFi.STA.started() || now - resetStartMs_ > kResetStartWaitMs) {
     state_ = FAILED;  // waits for nextAttemptMs_
     if (!waitLogged_ && !wsel::reached(now, nextAttemptMs_)) {
       Serial.printf("[WiFi] STA restarted, next attempt in %lu s\n",

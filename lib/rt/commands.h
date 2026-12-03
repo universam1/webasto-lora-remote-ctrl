@@ -4,7 +4,7 @@
 
 namespace rt {
 
-enum class Source : uint8_t { Menu, Lora, Mqtt, Ble, Climate, Serial };
+enum class Source : uint8_t { Menu, Lora, Mqtt, Ble, Climate, SerialPort };
 enum class CmdType : uint8_t { Heat = 1, Stop = 2, Query = 3, ClimateSet = 4, ClimateOff = 5, TxPower = 6 };
 // TxPower: dBm (2..20) in targetC, 0 = Auto (adaptive power, lib/webasto_core/tx_auto.h), local LoRa radio only, never reaches the heater.
 

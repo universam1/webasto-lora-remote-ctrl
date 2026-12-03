@@ -1,6 +1,7 @@
 #pragma once
 // Pure (host testable) part of the MQTT interface: JSON state building and mapping of
 // command topics/payloads to rt::Command. Plain C++, no Arduino or ArduinoJson.
+#include <cmath>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -79,7 +80,7 @@ inline const char* sourceName(rt::Source s) {
     case rt::Source::Mqtt: return "mqtt";
     case rt::Source::Ble: return "ble";
     case rt::Source::Climate: return "climate";
-    case rt::Source::Serial: return "serial";
+    case rt::Source::SerialPort: return "serial";
   }
   return "?";
 }
@@ -227,7 +228,7 @@ inline bool parseNumber(const char* s, double& out) {
   out = strtod(s, &end);
   if (end == s) return false;
   while (*end == ' ' || *end == '\t' || *end == '\r' || *end == '\n') end++;
-  return *end == '\0' && isfinite(out);
+  return *end == '\0' && std::isfinite(out);
 }
 
 // Case-insensitive compare against a lower case literal, ignoring surrounding blanks.
