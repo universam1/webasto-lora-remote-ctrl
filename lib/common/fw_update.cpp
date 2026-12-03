@@ -7,7 +7,7 @@
 #include <esp_http_client.h>
 #include <esp_https_ota.h>
 #include <esp_ota_ops.h>
-#include <esp_wpa2.h>
+#include <esp_eap_client.h>
 #include <string.h>
 #include <strings.h>
 
@@ -112,13 +112,13 @@ struct Seen {
 bool joinOnce(const wsec::WifiSlot& w, bool peap, const Seen& at) {
   if (peap) {
     const char* ident = w.anonymousId[0] ? w.anonymousId : w.user;
-    esp_wifi_sta_wpa2_ent_set_identity((const uint8_t*)ident, strlen(ident));
-    esp_wifi_sta_wpa2_ent_set_username((const uint8_t*)w.user, strlen(w.user));
-    esp_wifi_sta_wpa2_ent_set_password((const uint8_t*)w.password, strlen(w.password));
-    esp_wifi_sta_wpa2_ent_enable();
+    esp_eap_client_set_identity((const uint8_t*)ident, strlen(ident));
+    esp_eap_client_set_username((const uint8_t*)w.user, strlen(w.user));
+    esp_eap_client_set_password((const uint8_t*)w.password, strlen(w.password));
+    esp_wifi_sta_enterprise_enable();
     WiFi.begin(w.ssid, nullptr, at.channel, at.bssid, true);
   } else {
-    esp_wifi_sta_wpa2_ent_disable();
+    esp_wifi_sta_enterprise_disable();
     WiFi.begin(w.ssid, w.password, at.channel, at.bssid, true);
   }
   const uint32_t t0 = millis();
@@ -188,7 +188,7 @@ Join joinWifi() {
   }
 }
 void leaveWifi() {
-  esp_wifi_sta_wpa2_ent_disable();
+  esp_wifi_sta_enterprise_disable();
   WiFi.disconnect(false, false);  // no WIFI_OFF: a full deinit can time out ("wifi:timeout when WiFi un-init")
 }
 #endif

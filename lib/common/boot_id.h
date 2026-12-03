@@ -6,6 +6,7 @@
 // mac is the base (eFuse) MAC; the BLE name uses the BT MAC (base + 2) as the firmware does.
 #include <Arduino.h>
 #include <esp_mac.h>
+#include <esp_app_desc.h>
 #include <esp_ota_ops.h>
 
 #include "ble_name.h"
@@ -17,7 +18,7 @@ inline void printBootId(uint8_t role) {
   esp_read_mac(bt, ESP_MAC_BT);
   char ble[ble::kNameLen] = {0};
   ble::makeBleName(ble, sizeof(ble), role, bt);
-  const esp_app_desc_t* app = esp_ota_get_app_description();
+  const esp_app_desc_t* app = esp_app_get_description();
   Serial.printf("[id] role=%s ble=%s mac=%02x:%02x:%02x:%02x:%02x:%02x fw=%s\n",
                 role == ble::RoleSender ? "sender" : "receiver", ble, base[0], base[1], base[2], base[3],
                 base[4], base[5], app ? app->version : "?");

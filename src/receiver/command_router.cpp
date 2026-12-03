@@ -7,7 +7,7 @@ static_assert((uint8_t)rt::Source::Menu == (uint8_t)heater::Source::Menu &&
                   (uint8_t)rt::Source::Mqtt == (uint8_t)heater::Source::Mqtt &&
                   (uint8_t)rt::Source::Ble == (uint8_t)heater::Source::Ble &&
                   (uint8_t)rt::Source::Climate == (uint8_t)heater::Source::Climate &&
-                  (uint8_t)rt::Source::Serial == (uint8_t)heater::Source::Serial,
+                  (uint8_t)rt::Source::SerialPort == (uint8_t)heater::Source::SerialPort,
               "rt::Source and heater::Source must stay in the same order");
 
 void CommandRouter::emit(const heater::HeaterRequest& r, uint8_t result, uint8_t stage) {
