@@ -156,7 +156,7 @@ Items of the sender menu in order (labels with `UI_LANG_EN` in brackets):
 | Abfrage (Query) | Sends `QueryStatus`. The OLED stays silent unless the job fails. |
 | Ping-Pong | Starts the range test without a ping limit, or stops it when it runs. The result stays on the OLED for 20 s. Test details: [radio.md](radio.md). |
 | TX-Leistung (TX power) | Cycles Auto, 2, 5, 10, 20 dBm and back to Auto. Details: [radio.md](radio.md). |
-| FW aktualisieren (FW update) | Starts the firmware update from GitHub (only on a provisioned device), see [ble-pwa.md](ble-pwa.md), section Firmware update. The OLED shows the progress and then the result (Schon aktuell, Kein WLAN, Zeitueberschr., Fehlgeschlagen) for 5 s; after an install it shows Neustart until the restart. On the sender the serial command `update` does the same. |
+| FW aktualisieren (FW update) | Starts the firmware update from GitHub (only on a provisioned device), see [ble-pwa.md](ble-pwa.md), section Firmware update. The OLED shows the progress and then the result (Schon aktuell, Kein WLAN, Zeitueberschr., Fehlgeschlagen) for 5 s; after an install it shows Neustart until the restart. The serial command `update` does the same on both devices. |
 | Einrichten (Setup) | Opens the BLE provisioning window and shows the code on the display, see [ble-pwa.md](ble-pwa.md), section Provisioning. Only with BLE. |
 
 The serial console commands are listed in [radio.md](radio.md), section Sender console.

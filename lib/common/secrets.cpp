@@ -151,10 +151,11 @@ bool bleKeyStored() {
 }
 
 bool netStored(wsec::NetRecord& out) {
-  wsec::NetRecord r;
-  if (!load("net", r) || !wsec::netRecordValid(r)) return false;
-  out = r;
-  return true;
+  // Loads straight into `out`: no second 800 byte copy on the caller's stack (the display task calls it through
+  // fwu::requestMenu). `out` is cleared when nothing valid is stored.
+  if (load("net", out) && wsec::netRecordValid(out)) return true;
+  memset(&out, 0, sizeof out);
+  return false;
 }
 
 bool eraseAll() {

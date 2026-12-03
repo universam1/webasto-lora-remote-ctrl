@@ -20,7 +20,7 @@ bool eraseAll();  // all records of the namespace: the device is not set up afte
 // true when a valid record of that key is stored in NVS.
 bool loraKeyStored();
 bool bleKeyStored();
-// The stored record; false when none is valid. Both roles.
+// The stored record; false (and `out` zeroed) when none is valid. Both roles.
 bool netStored(wsec::NetRecord& out);
 // Starting point for a WiFi or MQTT change: empty when `empty` (after an erase in the same window), else what
 // net() returns (empty when nothing is stored). The sender has no net() and always starts empty.

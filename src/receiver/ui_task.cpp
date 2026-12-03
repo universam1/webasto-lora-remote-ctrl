@@ -114,8 +114,15 @@ void handleSerialLine(char* line) {
     Serial.println("[ctrl] sleep requested (refused while the heater runs; the console is dead in Sleep)");
     return;
   }
+  if (strcasecmp(cmd, "update") == 0) {  // same as the menu item FW aktualisieren
+    const uint8_t r = fwu::requestMenu();
+    if (r == (uint8_t)wh::CmdResult::Ok) ctx().cmdCount.fetch_add(1);  // activity: stays Active while it runs
+    Serial.printf("[fwu] serial request: %s\n", r == (uint8_t)wh::CmdResult::Ok ? "started"
+                  : r == (uint8_t)wh::CmdResult::Unsupported ? "not provisioned" : "busy");
+    return;
+  }
   if (strcasecmp(cmd, "txpower") != 0) {
-    Serial.println("Commands: txpower <2..20>|min|std|power|auto | sleep");
+    Serial.println("Commands: txpower <2..20>|min|std|power|auto | sleep | update");
     return;
   }
   const char* arg = strtok(nullptr, " \t");
