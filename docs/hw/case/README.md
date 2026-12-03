@@ -57,14 +57,14 @@ print(h.common(r).Volume, h.common(b).Volume, b.common(r).Volume)   # expect 0.0
 
 import Part
 from FreeCAD import Vector as V
-c = 0.475   # air around the board (CLR); this proves the board can be inserted
+c = 0.45   # air around the board; this proves the board can be inserted
 probe = Part.makeBox(BW + 2*c, BH + 2*c, WALL_END - ZP, V(XB0 - c, YB0 - c, ZP)).mirror(V(0, 0, 0), V(0, 1, 0))
 print(h.common(probe).Volume)                                       # expect 0.0
 ```
 
 `BW, BH, XB0, YB0, ZP, WALL_END` come from the script namespace (use `ns = {}; exec(..., ns)` and read them from `ns`).
 
-`isValid()` is true for a part in several solids, so check `len(Solids) == 1`. Overlap volumes above 0 mean a collision (board touching a corner fillet, lid touching a boss).
+`isValid()` is true for a part in several solids, so check `len(Solids) == 1`. Overlap volumes above 0 mean a collision (board touching a corner arc, lid touching a boss). The probe is a box, so with `c = CLR` its square corner clips the arc by about 0.05 mm³ although the board itself clears it.
 
 Screenshots: the front face is at z = 0, so use the Bottom view for the front and Top for the back.
 
@@ -82,8 +82,8 @@ Screenshots: the front face is at z = 0, so use the Bottom view for the front an
 | Outer contour | `FL_W, FL_H = 66 × 28.2`, `CORNER_R = 6` | Two Printables blanks "VW Transporter T5.2 GP dashboard button" (Simon Jolmers, GPL v2) are 64 × 27.2 together. The case adds 2 mm length, 1 mm width and 2 mm depth (`WALL_END` 12) over the blanks. A print at 66.5 × 28.7 was 0.5 mm too long and too wide, so it is now 66 × 28.2. The corner radius is doubled against the first print because the dash corners are rounder. |
 | Front rounding | `FRONT_R = 3` (same as `CORNER_R`) | Rounded (not chamfered) front edge like the original VW / Busschmiede blind cover. |
 | Front skin | `SKIN = 1.0` | Only 1 mm in front of OLED and buttons. |
-| Side walls | `WALL_L = (FL_H − BH)/2 − CLR = 0.925`, `WALL_S = 1.925`, `AIR_S = 2.075`, `WALL_END = 12` | The print at 66.5 × 28.7 was 0.5 mm too large, so the 0.5 mm was split between wall and air: `CLR` 0.6 → 0.475 (air to the long walls), `WALL_L` 1.05 → 0.925, `WALL_S` 2.05 → 1.925, `AIR_S` (air to the short wall on the USB side) 2.2 → 2.075. The walls end at `WALL_END`, flush with the Blende. The inner edges follow the outer radii (`SKIN_R = FRONT_R - SKIN - 0.1`). The inner plan corners stay at `INNER_R = 1.0` so the board corners fit, which makes the walls thicker in the corners. |
-| Board | `BW, BH = 52 × 25.4`, `PCB_T = 1.6`, `GAP = 0.1`, `OLED_H = 4`, `CLR = 0.475` | Measured from `../TTGO-LoRa32V10.webp` (52 mm ≈ 663 px). No ribs: the back of the PCB has solder joints, so the OLED glass sits against the front skin and carries the board. `CLR` is the air to the long walls, `AIR_S` the air to the short wall on the USB side. |
+| Walls | `WALL = (FL_H − BH)/2 − CLR = 0.925`, `INNER_R = CORNER_R − WALL = 5.075`, `WALL_END = 12` | One wall thickness all around. The inner plan radius is the outer radius offset inwards, so the wall stays 0.925 mm in the corners (measured 0.93 mm at 70° and 90°). The print at 66.5 × 28.7 was 0.5 mm too large, so the 0.5 mm was split between wall and air (`CLR` 0.6 → 0.475, wall 1.05 → 0.925, per side). The walls end at `WALL_END`, flush with the Blende. The inner front edge follows the outer one (`SKIN_R = FRONT_R - SKIN - 0.1`). |
+| Board | `BW, BH = 52 × 25.4`, `PCB_T = 1.6`, `GAP = 0.1`, `OLED_H = 4`, `CLR = 0.475` | Measured from `../TTGO-LoRa32V10.webp` (52 mm ≈ 663 px). No ribs: the back of the PCB has solder joints, so the OLED glass sits against the front skin and carries the board. `CLR` is the air to the long walls. The board sits at `XB0 = −(FL_W/2 − CORNER_R)`, where the inner corner arc starts, so its corners clear the arc by exactly `CLR`. That leaves about 5 mm between the board end and the USB wall, where the plug goes. |
 | Board orientation | none | Rotated 180° against the photo so USB is on the left. The firmware display rotation `U8G2_R0` already matches. |
 | OLED window | `OLED_WIN_W, OLED_WIN_H = 27 × 12.5`, `MOD_*`, `MOD_CX = 31.8` | Top edge flush with the top of the OLED glass. The lower part of the glass is not active area and stays hidden. `OLED_CY` is derived from the module, so the window follows when `MOD_*` changes. `MOD_CX` puts the window 2 mm further from the buttons. |
 | Buttons (RST/PRG) | `BTN_X = 4.5`, `BTN_EDGE = 4.2`, `TAB_R = 2.2`, `SLOT_W = 0.6`, `BEAM_L = 8`, `BEAM_W = 1.4`, `PLUNGER_R = TAB_R`, `PLUNGER_GAP = 0.4` | Round keyhole flex tabs in the front skin: the disc with the plunger hangs on a straight cantilever arm (length `BEAM_L`, pointing towards the OLED window, fixed at its far end). The arm is 1.0 mm thick, so it bends out of the plane and its stress runs along the print layers. Stiffness falls with the cube of `BEAM_L`: lengthen it for softer tabs. Placed symmetric about the board centre line. The plunger is a full-face pad as wide as the disc, so it cannot slip off the button cap. It ends 0.4 mm above the button cap, so the tab does not hold the button down. |
