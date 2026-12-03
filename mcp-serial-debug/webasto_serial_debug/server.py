@@ -270,14 +270,17 @@ async def ble_command(name_or_address: str, op: str, target_c: int | None = None
                       duration_min: int | None = None, timeout_s: float = 25,
                       dbm: int | None = None, max_age_min: int = 0, passphrase: str | None = None) -> str:
     """Send a sealed GATT command to an authenticated board and follow it. `op`: heat | stop | climate_set |
-    climate_off | query | tx_power | history_get, or 1..7. climate_set needs `target_c` and `duration_min`;
+    climate_off | query | tx_power | history_get | update, or 1..7, 51. climate_set needs `target_c` and
+    `duration_min`;
     tx_power needs `dbm` (2..20, standard 10, or 0 = Auto; above 10 dBm is over the legal limit, antenna
     tests only) and only changes the LoRa power of THAT board, nothing goes over the air. history_get
     (receiver only, `max_age_min` 0 = everything) also collects the history chunks and returns a summary
     (header: total records, tier sizes, ages and periods; record count; end marker; complete). Returns the
     stage sequence (queued -> sent -> acked -> done/failed with CmdResult names), the status notifications
-    seen meanwhile and the last decoded status. heat/stop/climate_* really switch the heater."""
-    t = max(2.0, min(float(timeout_s), 120.0))
+    seen meanwhile and the last decoded status. heat/stop/climate_* really switch the heater. update makes the
+    board join its stored WLAN and install the newest GitHub release (restarts on success; follow its serial
+    log for the [fwu] lines); give it timeout_s up to 300."""
+    t = max(2.0, min(float(timeout_s), 300.0))
     return _j(await B.guarded(ble_tool.command(name_or_address, op, target_c, duration_min, t, dbm, max_age_min,
                                                passphrase), t + 60))
 

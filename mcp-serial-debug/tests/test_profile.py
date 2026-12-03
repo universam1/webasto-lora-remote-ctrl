@@ -71,6 +71,8 @@ def test_info():
 def test_command_encode():
     assert P.encode_command("heat", 7) == bytes([1, 7])
     assert P.encode_command("STOP", 8) == bytes([2, 8])
+    assert P.encode_command("update", 9) == bytes([0x33, 9])
+    assert P.encode_command(51, 9) == bytes([0x33, 9])
     assert P.encode_command("climate-set", 9, 21, 300) == bytes([3, 9, 21, 0x2C, 0x01])
     assert P.encode_command(4, 10) == bytes([4, 10])
     assert P.encode_command("5", 11) == bytes([5, 11])
