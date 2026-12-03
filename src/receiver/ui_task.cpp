@@ -36,6 +36,7 @@ OledPages g_pages;
 OledHome g_home;
 wh::HomeNav g_nav;
 wh::OledOverlay g_overlay;
+uint32_t g_seenFwSeq = 0;  // fwu::finishedSeq() already shown
 MenuHandler g_menu;
 StatusLed g_led;
 
@@ -270,6 +271,10 @@ void uiTaskFn(void*) {
     const uint32_t interval = (menuOpen || g_overlay.active(now)) ? 50 : 100;
     if ((uint32_t)(now - lastDraw) >= interval) {
       lastDraw = now;
+      bool fwGood = false;
+      if (fwu::takeResult(g_seenFwSeq, fwGood))
+        g_overlay.show(fwGood ? wh::OverlayKind::Ok : wh::OverlayKind::Fail, "FW Update", fwu::stageText(fwu::stage()),
+                       now, fwu::kResultShowMs);
 #if defined(ENABLE_BLE) && ENABLE_BLE
       char provCode[wprov::kCodeLen + 1];
       uint32_t provLeft = 0;
@@ -281,7 +286,7 @@ void uiTaskFn(void*) {
         char sub[20];
         snprintf(sub, sizeof sub, "%u kB", (unsigned)fwu::progressKb());
         wh::OledOverlay o;
-        o.show(wh::OverlayKind::Busy, UI_TXT("Update", "Update"), fwu::progressKb() ? sub : fwu::stageText(fwu::stage()), now);
+        o.show(wh::OverlayKind::Busy, "FW Update", fwu::progressKb() ? sub : fwu::stageText(fwu::stage()), now);
         g_home.drawOverlay(o);
       } else if (g_overlay.active(now)) {
         g_home.drawOverlay(g_overlay);

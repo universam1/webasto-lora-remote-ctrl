@@ -156,7 +156,7 @@ inline const char *menuItemToStr(MenuItem item)
   case MenuItem::Setup:
     return UI_TXT("Einrichten", "Setup");
   case MenuItem::Update:
-    return UI_TXT("Aktualisieren", "Update");
+    return UI_TXT("FW aktualisieren", "FW update");
   default:
     return "-";
   }
