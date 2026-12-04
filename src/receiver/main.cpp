@@ -25,6 +25,7 @@
 #include "fw_update.h"
 #include "heater_iface.h"
 #include "history_store.h"
+#include "trip_store.h"
 #include "project_config.h"
 #include "receiver_ctx.h"
 #include "task_utils.h"
@@ -88,17 +89,25 @@ void setup() {
   fwu::begin(rx::updateBlocked, &rx::ctx().bleEvents);
   rx::startLoraTask();     // radio + task (continues without the task if the radio is missing)
   rt::logHeap("LoRa + loraTask");
+  rx::historyBegin();      // opens the flash windows (history and trip log) before ctrlTask uses them
   rx::startControlTask();  // snapshot producer: start before the readers matter
   rt::logHeap("ctrlTask");
 #if defined(ENABLE_BLE) && ENABLE_BLE
   rx::startBleTask();      // logs its own stages (init, advertising)
 #endif
 #ifdef ENABLE_MQTT_CONTROL
+  {
+    NetTripHooks th;
+    th.next = rx::tripNextJson;
+    th.ack = rx::tripAck;
+    th.pending = rx::tripPending;
+    th.last = rx::tripLastJson;
+    netTaskSetTripHooks(th);
+  }
   netTaskStart(c.cmdQueue, c.netEvents, c.snapshot);
   rt::logHeap("netTask (WiFi/MQTT objects)");
 #endif
   rx::startPowerTask();  // after BLE and the net task: it switches them
-  rx::historyBegin();  // opens the flash log (scans the sector headers)
   Serial.println("[setup] tasks started. Serial: txpower <2..20>|min|std|power|auto | sleep | update");
   // The Arduino loopTask (8 KB stack, CONFIG_ARDUINO_LOOP_STACK_SIZE) only ran setup(): loop() has no work, the
   // serial console is read by uiTask and serialEvent() is not used. Deleting it returns its stack and TCB to the

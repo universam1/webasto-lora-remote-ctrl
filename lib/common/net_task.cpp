@@ -61,6 +61,12 @@ void onCommand(const rt::Command& cmd) {
 // True when 'now' is at or after 'deadline' (wrap safe).
 inline bool reached(uint32_t now, uint32_t deadline) { return (int32_t)(now - deadline) >= 0; }
 
+NetTripHooks g_trips;
+
+constexpr uint32_t kTripCheckMs = 2000;
+constexpr uint32_t kTripResendMs = 60000;
+constexpr size_t kTripBuf = 320;
+
 void netTaskFn(void*) {
   rt::LoopTimer timer(kPeriodMs);
 
@@ -73,6 +79,11 @@ void netTaskFn(void*) {
   uint32_t lastEpoch = g_mqtt.connectionEpoch();
   uint32_t lastDiagMs = 0;
   bool diagDue = true;
+  char tripLast[kTripBuf] = {0};
+  uint32_t tripPendingSent = 0xFFFFFFFFu;
+  uint32_t lastTripCheck = 0, lastTripEpoch = lastEpoch;
+  int64_t tripSentId = -1;
+  uint32_t tripSentMs = 0;
 
   for (;;) {
     const uint32_t now = millis();
@@ -144,6 +155,31 @@ void netTaskFn(void*) {
       everPublished = false;  // publish at once after reconnect
     }
 
+    // 5. Trips: one finished trip per message, resent every kTripResendMs until the consumer acknowledges it.
+    if (g_trips.next && g_mqtt.isConnected() && (uint32_t)(now - lastTripCheck) >= kTripCheckMs) {
+      lastTripCheck = now;
+      if (g_mqtt.connectionEpoch() != lastTripEpoch) {  // reconnect: retained topics and the open trip again
+        lastTripEpoch = g_mqtt.connectionEpoch();
+        tripLast[0] = 0;
+        tripPendingSent = 0xFFFFFFFFu;
+        tripSentId = -1;
+      }
+      char last[kTripBuf];
+      if (g_trips.last && g_trips.last(last, sizeof last) > 0 && strcmp(last, tripLast) != 0 &&
+          g_mqtt.publishTripLast(last))
+        strcpy(tripLast, last);
+      const uint32_t pend = g_trips.pending ? g_trips.pending() : 0;
+      if (pend != tripPendingSent && g_mqtt.publishTripPending(pend)) tripPendingSent = pend;
+      char ev[kTripBuf];
+      const int64_t id = g_trips.next(ev, sizeof ev);
+      if (id >= 0 && (id != tripSentId || (uint32_t)(now - tripSentMs) >= kTripResendMs)) {
+        if (g_mqtt.publishTripEvent(ev)) {
+          tripSentId = id;
+          tripSentMs = now;
+        }
+      }
+    }
+
 #ifdef MQTT_ENABLE_DIAGNOSTIC_SENSORS
     if (g_mqtt.isConnected() && (diagDue || reached(now, lastDiagMs + MQTT_DIAGNOSTIC_INTERVAL_MS))) {
       NetDiag d;
@@ -190,10 +226,13 @@ bool netTaskStart(rt::CommandQueue<rt::Command, 8>& cmdQueue,
   }
   g_mqtt.setRtCommandCallback(onCommand);
   g_mqtt.setUpdateCallback(fwu::requestMenu);
+  g_mqtt.setTripAckCallback(g_trips.ack);
 
   rt::TaskSpec spec = {"netTask", netTaskFn, rt::kStackNet, 2, 0, nullptr};
   return rt::startTask(spec) != nullptr;
 }
+
+void netTaskSetTripHooks(const NetTripHooks& hooks) { g_trips = hooks; }
 
 uint8_t netTaskLinkState() { return g_linkState; }
 int8_t netTaskWifiRssi() { return g_wifiRssi; }

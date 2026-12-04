@@ -29,7 +29,8 @@ constexpr uint32_t kSectorBytes = 4096;
 constexpr uint32_t kLogHeaderBytes = 16;
 constexpr uint32_t kLogEntryBytes = 10;
 constexpr uint32_t kEntriesPerSector = (kSectorBytes - kLogHeaderBytes) / kLogEntryBytes;  // 408
-constexpr uint32_t kLogMagic = 0x31474C48;  // "HLG1"
+constexpr uint32_t kLogMagic = 0x31474C48;   // "HLG1": history log
+constexpr uint32_t kTripMagic = 0x31474C54;  // "TLG1": trip log (own sectors at the end of the partition)
 
 inline uint16_t crc16(const uint8_t* d, size_t n) {
   uint16_t c = 0xFFFF;
@@ -40,11 +41,26 @@ inline uint16_t crc16(const uint8_t* d, size_t n) {
   return c;
 }
 
+// A sector window of another NorIo: sectors [first, first + count) of `base`.
+class WindowIo : public NorIo {
+ public:
+  WindowIo(NorIo* base, uint32_t first, uint32_t count) : base_(base), first_(first), count_(count) {}
+  uint32_t sectorCount() override { return count_; }
+  bool read(uint32_t off, void* b, size_t l) override { return base_->read(first_ * kSectorBytes + off, b, l); }
+  bool write(uint32_t off, const void* b, size_t l) override { return base_->write(first_ * kSectorBytes + off, b, l); }
+  bool eraseSector(uint32_t s) override { return base_->eraseSector(first_ + s); }
+
+ private:
+  NorIo* base_;
+  uint32_t first_, count_;
+};
+
 class FlashLog {
  public:
   // Scans the sector headers and the newest sector. False: no usable flash (less than 2 sectors or read error).
-  bool begin(NorIo* io) {
+  bool begin(NorIo* io, uint32_t magic = kLogMagic) {
     io_ = io;
+    magic_ = magic;
     curValid_ = false;
     pos_ = kEntriesPerSector;
     head_ = oldest_ = 0;
@@ -142,7 +158,7 @@ class FlashLog {
     uint8_t h[kLogHeaderBytes];
     if (!io_->read(s * kSectorBytes, h, sizeof h)) return false;
     const uint32_t magic = (uint32_t)h[0] | ((uint32_t)h[1] << 8) | ((uint32_t)h[2] << 16) | ((uint32_t)h[3] << 24);
-    if (magic != kLogMagic) return false;
+    if (magic != magic_) return false;
     if (crc16(h, 8) != (uint16_t)(h[8] | (h[9] << 8))) return false;
     seq = (uint32_t)h[4] | ((uint32_t)h[5] << 8) | ((uint32_t)h[6] << 16) | ((uint32_t)h[7] << 24);
     return true;
@@ -153,7 +169,7 @@ class FlashLog {
     uint8_t h[kLogHeaderBytes];
     memset(h, 0xFF, sizeof h);
     for (int i = 0; i < 4; i++) {
-      h[i] = (uint8_t)(kLogMagic >> (8 * i));
+      h[i] = (uint8_t)(magic_ >> (8 * i));
       h[4 + i] = (uint8_t)(nextSeq_ >> (8 * i));
     }
     const uint16_t c = crc16(h, 8);
@@ -169,6 +185,7 @@ class FlashLog {
   }
 
   NorIo* io_ = nullptr;
+  uint32_t magic_ = kLogMagic;
   uint32_t n_ = 0;
   bool curValid_ = false;
   uint32_t curSeq_ = 0, nextSeq_ = 0, pos_ = kEntriesPerSector;

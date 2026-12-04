@@ -145,9 +145,80 @@ void test_can_rx_holdoff_after_passive() {
   pp.step(at(12 * H + 30 * S));  // no WiFi: window ends
   PowerInputs c = at(12 * H + 10 * MIN);
   c.wakeCanRx = true;
+  TEST_ASSERT_TRUE(pp.step(c).peek);  // inside the hold-off: only a look at the bus, no window
+  c.now += 2 * S;
   TEST_ASSERT_EQUAL(PowerState::Sleep, pp.step(c).state);
   c.now = 12 * H + 30 * S + 30 * MIN;
   TEST_ASSERT_EQUAL(PowerState::Passive, pp.step(c).state);
+}
+
+void test_vehicle_on_wakes_and_holds_active() {
+  PowerPolicy pp = asleep();
+  PowerInputs v = at(1 * H);
+  v.vehicleOn = true;
+  TEST_ASSERT_EQUAL(PowerState::Active, pp.step(v).state);
+  v.now = 1 * H + 3 * H;  // hours later, still driving: no idle sleep
+  TEST_ASSERT_EQUAL(PowerState::Active, pp.step(v).state);
+  v.vehicleOn = false;
+  v.now += 9 * MIN;
+  TEST_ASSERT_EQUAL(PowerState::Active, pp.step(v).state);
+  v.now += 2 * MIN;
+  TEST_ASSERT_EQUAL(PowerState::Sleep, pp.step(v).state);
+}
+
+void test_peek_inside_holdoff_finds_vehicle_on() {
+  PowerPolicy pp = asleep();
+  pp.step(at(12 * H));
+  pp.step(at(12 * H + 30 * S));  // window ended without WiFi
+  PowerInputs c = at(12 * H + 10 * MIN);
+  c.wakeCanRx = true;
+  PowerOutputs o = pp.step(c);  // inside the hold-off: a peek, not a window
+  TEST_ASSERT_EQUAL(PowerState::Passive, o.state);
+  TEST_ASSERT_TRUE(o.peek);
+  TEST_ASSERT_FALSE(o.requestBusWake);
+  c.now += 500;
+  c.vehicleOn = true;
+  o = pp.step(c);
+  TEST_ASSERT_EQUAL(PowerState::Active, o.state);
+  TEST_ASSERT_FALSE(o.peek);
+}
+
+void test_peek_without_vehicle_sleeps_and_backs_off() {
+  PowerPolicy pp = asleep();
+  pp.step(at(12 * H));
+  pp.step(at(12 * H + 30 * S));
+  uint32_t t = 12 * H + 1 * MIN;
+  PowerInputs c = at(t);
+  c.wakeCanRx = true;
+  TEST_ASSERT_TRUE(pp.step(c).peek);
+  c.now = t + 1500;
+  TEST_ASSERT_EQUAL(PowerState::Sleep, pp.step(c).state);
+  c.now = t + 1500 + 9 * S;  // backoff 10 s: too early
+  TEST_ASSERT_EQUAL(PowerState::Sleep, pp.step(c).state);
+  c.now = t + 1500 + 10 * S;
+  TEST_ASSERT_TRUE(pp.step(c).peek);
+  c.now += 1500;
+  pp.step(c);  // back to Sleep, next backoff 20 s
+  c.now += 19 * S;
+  TEST_ASSERT_EQUAL(PowerState::Sleep, pp.step(c).state);
+  c.now += 2 * S;
+  TEST_ASSERT_TRUE(pp.step(c).peek);
+}
+
+void test_peek_never_requests_wake_or_publish() {
+  PowerPolicy pp = asleep();
+  pp.step(at(12 * H));
+  pp.step(at(12 * H + 30 * S));
+  PowerInputs c = at(12 * H + 10 * MIN);
+  c.wakeCanRx = true;
+  c.wifiConnected = true;
+  PowerOutputs o = pp.step(c);
+  TEST_ASSERT_TRUE(o.peek);
+  TEST_ASSERT_FALSE(o.requestBusWake);
+  TEST_ASSERT_FALSE(o.requestPublish);
+  c.now += 1000;
+  o = pp.step(c);
+  TEST_ASSERT_FALSE(o.requestPublish);
 }
 
 void test_user_wake_during_passive() {
@@ -180,6 +251,10 @@ int main(int, char**) {
   RUN_TEST(test_retry_delay_bounds);
   RUN_TEST(test_can_rx_wake_skips_bus_wake);
   RUN_TEST(test_can_rx_holdoff_after_passive);
+  RUN_TEST(test_vehicle_on_wakes_and_holds_active);
+  RUN_TEST(test_peek_inside_holdoff_finds_vehicle_on);
+  RUN_TEST(test_peek_without_vehicle_sleeps_and_backs_off);
+  RUN_TEST(test_peek_never_requests_wake_or_publish);
   RUN_TEST(test_user_wake_during_passive);
   RUN_TEST(test_wraparound);
   return UNITY_END();

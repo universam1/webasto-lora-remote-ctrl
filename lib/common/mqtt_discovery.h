@@ -28,6 +28,12 @@
 #define MQTT_T_LORA_SNR MQTT_TOPIC_BASE "/lora_snr/state"
 #define MQTT_T_LAST_CMD_SOURCE MQTT_TOPIC_BASE "/last_cmd_source/state"
 #define MQTT_T_WBUS_HEALTH MQTT_TOPIC_BASE "/wbus_health/state"
+// Trip logger. trips/event: one finished trip per message (not retained), resent every 60 s until the consumer
+// answers on trips/ack with the id of the newest trip it stored. trip/last: the newest finished trip, retained.
+#define MQTT_T_TRIPS_EVENT MQTT_TOPIC_BASE "/trips/event"
+#define MQTT_T_TRIPS_ACK MQTT_TOPIC_BASE "/trips/ack"
+#define MQTT_T_TRIP_LAST MQTT_TOPIC_BASE "/trip/last"
+#define MQTT_T_TRIP_PENDING MQTT_TOPIC_BASE "/trip/pending"
 #define MQTT_T_BUS_HEALTH_ALIAS MQTT_TOPIC_BASE "/bus_health/state"
 
 namespace mqttd {
@@ -73,6 +79,15 @@ static const SensorDef kSensors[] = {
   // rpm / speed: 1-3 measured once, "higher" = 4th or 5th (not driven yet), "none" = standing, clutch or no match
   {"gear",          "Gear (derived)", MQTT_T_STATE, "enum",        nullptr, nullptr,          MQTT_VT("gear"),      nullptr,      "mdi:car-shift-pattern", "none,1,2,3,higher", false, false},
   {"error",         "Heater error",   MQTT_T_STATE, nullptr,       nullptr, nullptr,          MQTT_VT("error"),     "diagnostic", "mdi:alert-circle-outline", nullptr, false, false},
+  // Trip logger (state topic trip/last, JSON of the newest finished trip; the same JSON is the attribute set)
+  {"trip_distance", "Last trip distance", MQTT_T_TRIP_LAST, "distance", "km", nullptr, MQTT_VT("km"), nullptr, "mdi:map-marker-distance", nullptr, true, false},
+  {"trip_start",    "Last trip departure", MQTT_T_TRIP_LAST, "timestamp", nullptr, nullptr,
+   "{{ (value_json.start | int) | timestamp_custom('%Y-%m-%dT%H:%M:%S+00:00', false) if value_json.dated else none }}", nullptr, "mdi:car-arrow-right", nullptr, false, false},
+  {"trip_end",      "Last trip arrival", MQTT_T_TRIP_LAST, "timestamp", nullptr, nullptr,
+   "{{ (value_json.end | int) | timestamp_custom('%Y-%m-%dT%H:%M:%S+00:00', false) if value_json.dated else none }}", nullptr, "mdi:car-arrow-left", nullptr, false, false},
+  {"trip_start_km", "Last trip odometer at departure", MQTT_T_TRIP_LAST, "distance", "km", nullptr, MQTT_VT("start_km"), nullptr, nullptr, nullptr, false, false},
+  {"trip_end_km",   "Last trip odometer at arrival", MQTT_T_TRIP_LAST, "distance", "km", nullptr, MQTT_VT("end_km"), nullptr, nullptr, nullptr, false, false},
+  {"trips_pending", "Trips not yet stored", MQTT_T_TRIP_PENDING, nullptr, nullptr, "measurement", nullptr, "diagnostic", "mdi:cloud-upload-outline", nullptr, false, false},
   // Existing diagnostic sensors: unique ids and state topics unchanged.
   {"lora_rssi",       "LoRa RSSI",           MQTT_T_LORA_RSSI,       "signal_strength", "dBm", nullptr, nullptr, "diagnostic", nullptr, nullptr, false, true},
   {"lora_snr",        "LoRa SNR",            MQTT_T_LORA_SNR,        nullptr,           "dB",  nullptr, nullptr, "diagnostic", nullptr, nullptr, false, true},

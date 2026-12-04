@@ -130,8 +130,6 @@ void powerTaskFn(void*) {
   policy.begin(now);
   configureWake();
 
-  uint32_t lastPassiveEnd = 0;
-  bool everPassive = false;
   uint32_t lastLora = c.lastSenderRequestMs.load();
   uint32_t lastCmd = c.cmdCount.load();
   uint32_t lastClimateWake = c.climateWakeCount.load();
@@ -165,6 +163,7 @@ void powerTaskFn(void*) {
     lastButton = presses;
     if (digitalRead(MENU_BUTTON_PIN) == HIGH) armButton();  // released: listen again
     in.heaterBusy = heaterBusy(snap, h);
+    in.vehicleOn = c.vehicleOn.load();
     if (now > 20000) fwu::markValid();  // 20 s of normal running: keep this image after an update
     in.forceSleep = c.forceSleep.exchange(false);
     in.bleConnected = c.bleConnected.load();
@@ -173,18 +172,13 @@ void powerTaskFn(void*) {
 #if RX_SLEEP_CAN_WAKE
     // CAN RX idles recessive (high). Only looked at in Sleep, outside the hold-off of the policy;
     // the level wake source is armed only then, else it would wake the CPU at every dominant bit.
-    const bool canArmed = lastState == wh::PowerState::Sleep &&
-                          (!everPassive || (uint32_t)(now - lastPassiveEnd) >= wh::PowerParams().canWakeHoldoffMs);
+    const bool canArmed = lastState == wh::PowerState::Sleep && policy.canWakeArmed(now);
     in.wakeCanRx = canArmed && digitalRead(CAN_RX_PIN) == LOW;
     if (canArmed) gpio_wakeup_enable((gpio_num_t)CAN_RX_PIN, GPIO_INTR_LOW_LEVEL);
     else gpio_wakeup_disable((gpio_num_t)CAN_RX_PIN);
 #endif
 
     const wh::PowerOutputs out = policy.step(in);
-    if (out.passiveDone) {
-      lastPassiveEnd = now;
-      everPassive = true;
-    }
     if (out.requestPublish) {
       pubAtRequest = netTaskPublishCount();
       netTaskRequestPublish();

@@ -115,6 +115,8 @@ void BleServer::stop() {
   syncSlots(millis());
   dl_.abort();
   histReq_ = 0;
+  tripReq_ = 0;
+  tripDl_.abort();
   histHandle_ = -1;
   ringHead_.store(ringTail_.load());
   provOpen_ = false;
@@ -366,6 +368,21 @@ void BleServer::handleCommand(ConnSlot& s, const uint8_t* d, size_t n) {
     notifyResult(ev);
     return;
   }
+  if (len >= 2 && pt[0] == ble::OP_TRIPS_GET && pt[1] != 0) {
+    ev.tag = pt[1];
+    uint8_t id;
+    if (!trips_ || !wh::trip::decodeTripsRequest(pt, (size_t)len, ble::OP_TRIPS_GET, id)) {
+      ev.result = (uint8_t)wh::CmdResult::Unsupported;
+    } else if (histReq_ == 0 && !dl_.active() && tripReq_ == 0 && !tripDl_.active()) {
+      tripReq_ = id;
+      histHandle_ = s.seen;
+      return;
+    } else {
+      ev.result = (uint8_t)wh::CmdResult::Busy;
+    }
+    notifyResult(ev);
+    return;
+  }
   if (len >= 2 && pt[0] == ble::OP_HISTORY_GET && pt[1] != 0) {
     ev.tag = pt[1];
     uint8_t id;
@@ -374,7 +391,7 @@ void BleServer::handleCommand(ConnSlot& s, const uint8_t* d, size_t n) {
       ev.result = (uint8_t)wh::CmdResult::Unsupported;  // sender: no history
     } else if (!wh::hist::decodeHistoryRequest(pt, (size_t)len, ble::OP_HISTORY_GET, id, maxAge)) {
       ev.result = (uint8_t)wh::CmdResult::Unsupported;  // wrong length
-    } else if (histReq_ == 0 && !dl_.active()) {
+    } else if (histReq_ == 0 && !dl_.active() && tripReq_ == 0 && !tripDl_.active()) {
       histReq_ = (1UL << 24) | ((uint32_t)id << 16) | maxAge;
       histHandle_ = s.seen;
       return;
@@ -458,6 +475,33 @@ namespace {
 }  // namespace
 
 void BleServer::serviceHistory(uint32_t now) {
+  if (trips_ && chrHistory_) {
+    ConnSlot* ts = histHandle_ >= 0 ? slotFor((uint16_t)histHandle_) : nullptr;
+    if (tripDl_.active() && (!ts || ts->state != AuthReady)) tripDl_.abort();
+    if (!tripDl_.active() && tripReq_ != 0 && !dl_.active()) {
+      const uint8_t id = tripReq_;
+      tripReq_ = 0;
+      if (ts && ts->state == AuthReady) {
+        historyEvent(id, ble::STAGE_QUEUED, (uint8_t)wh::CmdResult::Pending);
+        tripDl_.start(id, historyMtuPayload(), now);
+      }
+    }
+    if (tripDl_.active()) {
+      struct TCtx {
+        BleServer* self;
+        ConnSlot* slot;
+      } tctx{this, ts};
+      auto tsend = [](void* c, const uint8_t* d, size_t n) -> bool {
+        TCtx* h = static_cast<TCtx*>(c);
+        return h->self->sealNotify(*h->slot, h->self->chrHistory_, ChrHistory, d, n);
+      };
+      const uint8_t id = tripDl_.cmdId();
+      const auto o = tripDl_.step(*trips_, now, tsend, &tctx);
+      if (o == wh::trip::TripDownload::Finished) historyEvent(id, ble::STAGE_DONE, (uint8_t)wh::CmdResult::Ok);
+      else if (o == wh::trip::TripDownload::Stalled) historyEvent(id, ble::STAGE_FAILED, (uint8_t)wh::CmdResult::Timeout);
+      return;
+    }
+  }
   if (!history_ || !chrHistory_) return;
   using namespace wh::hist;
   ConnSlot* s = histHandle_ >= 0 ? slotFor((uint16_t)histHandle_) : nullptr;

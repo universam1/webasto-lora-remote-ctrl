@@ -13,6 +13,7 @@
 #include "fw_update.h"
 #include "prov_control.h"
 #include "history_store.h"
+#include "trip_store.h"
 #include "secrets.h"
 #include "project_config.h"
 #include "status_codec.h"
@@ -143,6 +144,7 @@ void startBleTask() {
   g_ble.setNetHandler(prov::handleNet);
   g_ble.setHistorySource(historySource());
   g_ble.setTimeHandler(historySetPhoneTime);
+  g_ble.setTripSource(tripSource());
   ctx().bleOk.store(true);
   rt::TaskSpec spec = {"bleTask", bleTaskFn, rt::kStackBle, 2, 0, nullptr};
   rt::startTask(spec);

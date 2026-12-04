@@ -49,6 +49,12 @@ public:
   using UpdateCallback = uint8_t (*)();
   void setUpdateCallback(UpdateCallback cb) { updateCb_ = cb; }
   bool publishUpdateState(const char* text);  // <base>/update/state, retained
+  // Trip logger: the consumer's acknowledgement (id of the newest stored trip) arrives on <base>/trips/ack.
+  using TripAckCallback = void (*)(uint32_t id);
+  void setTripAckCallback(TripAckCallback cb) { tripAckCb_ = cb; }
+  bool publishTripEvent(const char* json);    // <base>/trips/event, not retained
+  bool publishTripLast(const char* json);     // <base>/trip/last, retained
+  bool publishTripPending(uint32_t n);        // <base>/trip/pending, retained
 
   // Current target/duration/active state of the climate controller. Used as defaults when a
   // command arrives that does not carry them.
@@ -117,6 +123,7 @@ private:
   MQTTCommandCallback cmdCallback_;
   MQTTRtCommandCallback rtCallback_;
   UpdateCallback updateCb_ = nullptr;
+  TripAckCallback tripAckCb_ = nullptr;
   mqttc::CommandMapper mapper_;
   mqttc::CommandMapper::Defaults defaults_;
 
