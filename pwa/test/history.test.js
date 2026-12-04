@@ -23,7 +23,7 @@ test('ring buffer caps at maxSamples and rejects out-of-order samples', () => {
   assert.strictEqual(h.add({ t: NaN }), false);
 });
 
-test('default capacity is 24 h at 5 s', () => { assert.strictEqual(H.DEFAULTS.maxSamples, 17280); });
+test('default capacity: 2 h at 5 s plus 30 days at 1 min', () => { assert.ok(H.DEFAULTS.maxSamples >= 1440 + 43200); assert.strictEqual(H.DEFAULTS.maxMs, 30 * 24 * 3600000); });
 
 test('since() returns samples at or after t', () => {
   const h = H.create();
@@ -46,9 +46,9 @@ test('compact keeps the last 2 h full and averages older data per minute', () =>
   assert.ok(Math.abs(old[5].interior - 10) < 0.01 || Math.abs(old[5].interior - 20) < 0.01);
 });
 
-test('compact drops data older than 24 h', () => {
-  const h = H.create(), now = T0 + 30 * 3600000;
-  h.add(mk(now - 25 * 3600000)); h.add(mk(now - 3 * 3600000)); h.add(mk(now));
+test('compact drops data older than 30 days', () => {
+  const h = H.create(), now = T0 + 40 * 24 * 3600000;
+  h.add(mk(now - 31 * 24 * 3600000)); h.add(mk(now - 3 * 3600000)); h.add(mk(now));
   h.compact(now);
   assert.strictEqual(h.size(), 2);
 });

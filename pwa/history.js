@@ -12,7 +12,7 @@
   // Receiver samples carry the period of their tier (p, ms; 10 s or the bucket period, see fromReceiver). Between two
   // samples the line breaks only beyond GAP_FACTOR times the larger p, so coarse buckets stay one line.
   var GAP_FACTOR = 2.5;
-  var DEFAULTS = { intervalMs: 5000, fullMs: 2 * 3600000, maxMs: 24 * 3600000, bucketMs: 60000, maxSamples: 17280 };
+  var DEFAULTS = { intervalMs: 5000, fullMs: 2 * 3600000, maxMs: 30 * 24 * 3600000, bucketMs: 60000, maxSamples: 50000 };
   var PHASE_HEATING = 2, PHASE_RUNON = 3;
 
   function num(v) { return typeof v === 'number' && isFinite(v) ? v : null; }
