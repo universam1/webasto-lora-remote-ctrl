@@ -290,3 +290,15 @@ Code: `lib/webasto_core/history_ring.h` (tier 1, bucket aggregation, markers), `
 - Time: SNTP starts when WiFi is up (`pool.ntp.org`, `time.cloudflare.com`); the phone sends `TimeSet` before a download. NTP wins. An Anchor marker is written for the first bucket after a time is known, at every newly opened sector, and when the predicted epoch is off by more than 60 s.
 - Without the partition the history is tier 1 only and is lost at restart (log line `[hist] no usable partition`).
 - The PWA asks for the gap to its own last sample, at most 30 days (`maxAgeMin` 43200). It keeps 2 h at 5 s and 30 days at 1 min, and offers the ranges 30 min, 2 h, 12 h, 24 h, 7 d and 30 d.
+
+## Trip logger (receiver)
+
+Code: `lib/webasto_core/trip_detector.h` (detector), `trip_log.h` (flash log, dating, recorder), `trip_ble.h` (BLE list), `src/receiver/trip_store.cpp` (glue, publish cursor). Delivery: [mqtt-ha.md](mqtt-ha.md), BLE: [ble-pwa.md](ble-pwa.md).
+
+- Signals: 0x575 (engine and ignition), 0x359 (speed), 0x65D (odometer, 1 km). Frames older than 2 s (odometer 3 s) count as absent, so a parked car never looks like a running one.
+- Armed when the engine runs. The trip starts at the first movement: speed of 5 km/h for 3 s, or an odometer change. The departure takes the odometer read when the engine started. A trip without movement never reaches the log.
+- The trip ends when the ignition has been off for 2 s, when the ignition frames are gone for 20 s, or when the engine is off and the car stands for 10 min. A stall with the ignition on does not end it. Arrival is the last odometer value. An odometer step above 2000 km or a drop is ignored.
+- A trip left open by a restart (cranking can brown out the board) goes on if the engine runs again, else it is closed as recovered (no arrival km, flag `recovered`).
+- Log: the last 8 sectors of the partition `history` (its own magic `TLG1`; the history uses the rest). Records are 8 bytes: RunStart, TimeFix, Start, End. Time is uptime seconds (`esp_timer`, 24 bit) in the records and a TimeFix per run ties it to the clock (system time from NTP or the phone). A trip is dated by the nearest TimeFix of its run, also one written later; a run that never got a time stays undated.
+- Power: `vehicleOn` keeps the receiver Active (BLE on, so the phone can deliver the time) while the engine runs, and for 10 min with the ignition on and the engine off. Inside the CAN wake hold-off a peek looks for the vehicle, see [power.md](power.md).
+- Not measured in a car: the peek timing against a real wake, the brown-out recovery, and the current while parked.

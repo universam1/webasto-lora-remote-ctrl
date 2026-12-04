@@ -21,9 +21,10 @@ Transitions:
 | From | Trigger | To | Notes |
 | --- | --- | --- | --- |
 | Boot | power on | Active | boot counts as activity; first passive window one `passiveIntervalMs` after boot |
-| Active | no activity for `activeIdleMs` | Sleep | activity is a LoRa command, any button press or open menu, a routed command (MQTT, BLE, LoRa, menu), a climate wake or a BLE connection; Heating, RunOn, Ventilating or a pending heater request hold Active |
+| Active | no activity for `activeIdleMs` | Sleep | activity is a LoRa command, any button press or open menu, a routed command (MQTT, BLE, LoRa, menu), a climate wake or a BLE connection; Heating, RunOn, Ventilating, a pending heater request and `vehicleOn` (trip logger: engine running, or ignition on for less than 10 min, from fresh 0x575 frames) hold Active |
 | Sleep or Passive | LoRa packet from the sender, button, routed command, climate wake | Active | DIO0 high or GPIO0 low wakes the CPU; an MQTT command arrives over the associated link |
 | Sleep | timer: next passive time reached | Passive | `esp_sleep_enable_timer_wakeup` to that time |
+| Sleep | CAN RX goes dominant inside the hold-off | Passive (peek) | only a look at the bus for `peekMs` (1.5 s), no WiFi and no publish. `vehicleOn` seen: Active; else Sleep, the next peek waits 10 s, doubling up to 60 s. The level wake is armed again when the peek is due |
 | Sleep | CAN RX (GPIO25) goes dominant | Passive, without own wake frame | another unit woke the bus; ignored for `canWakeHoldoffMs` after a window; enabled by `RX_SLEEP_CAN_WAKE` (default 1) |
 | Passive | no MQTT connection within `wifiWaitMs` | Sleep | bus is not woken, next try after `wifiRetryDelayMs()`, failure counter incremented |
 | Passive | MQTT up | Listen | one wake frame (skipped after a CAN RX wake), listen for `listenMs` |
