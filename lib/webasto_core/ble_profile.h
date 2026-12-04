@@ -90,6 +90,7 @@ enum Op : uint8_t {
   OP_QUERY = 5,        // no args
   OP_TX_POWER = 6,     // [dbm u8 2..20, 0 = Auto] LoRa TX power of the device the PWA is connected to (local, not over the air)
   OP_HISTORY_GET = 7,  // [maxAgeMin u16 LE, 0 = everything] receiver only; the data arrives on BLE_CHR_HISTORY_UUID
+  OP_TIME_SET = 8,     // [epoch u32 LE, seconds since 1970 UTC] receiver only: time for the history anchors
   // 0x20.. reserved: trip logger, battery control
   // Provisioning of the secrets (docs/ble-pwa.md, "Provisioning"). Accepted only on a connection that
   // authenticated with the code key while the provisioning window is open.

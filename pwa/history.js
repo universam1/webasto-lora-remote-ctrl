@@ -96,11 +96,44 @@
   // g = 1 on the first sample and after a stretch the receiver could not sample (inv = true on those).
   // p = period of the sample's tier (periodT1Ms or periodT2Ms), used by the line-break rule (gapLimit).
   // Fields the receiver does not keep stay null.
+  // The first n2 records come from the flash log: buckets, RunStart markers (a restart) and Anchor markers (epoch of
+  // the start of the next bucket of the run). The newest run is dated from ageT2Ms, earlier runs from their anchors;
+  // a run without an anchor is undated and left out (the line breaks there).
+  var AGE_NONE = 0xFFFFFFFF;
+  function bucketStarts(res) {
+    var recs = res.records, n2 = res.n2, T2 = res.periodT2Ms, start = [], cur = 0, i, k;
+    for (i = 0; i < n2; i++) { start.push(null); if (recs[i].marker && !recs[i].anchor) cur = i + 1; }
+    var buckets = [], anchors = [];
+    function flush() {
+      buckets.forEach(function (idx, kk) {
+        var best = null;
+        anchors.forEach(function (a) { if (best === null || Math.abs(kk - a.j) < Math.abs(kk - best.j)) best = a; });
+        if (best) start[idx] = best.t + (kk - best.j) * T2;
+      });
+      buckets = []; anchors = [];
+    }
+    for (i = 0; i < cur; i++) {
+      var r = recs[i];
+      if (r.marker) { if (r.anchor) anchors.push({ j: buckets.length, t: r.anchorMs }); else flush(); }
+      else buckets.push(i);
+    }
+    flush();
+    var curB = [];
+    for (i = cur; i < n2; i++) if (!recs[i].marker) curB.push(i);
+    if (res.ageT2Ms !== AGE_NONE) for (k = 0; k < curB.length; k++) start[curB[k]] = res.recvAt - (res.ageT2Ms + (curB.length - 1 - k) * T2);
+    return start;
+  }
+
   function fromReceiver(res) {
     var out = [], afterInvalid = false, first = true, n = res.records.length, n2 = res.n2;
+    var start = bucketStarts(res);
     res.records.forEach(function (r, i) {
-      var t = i < n2 ? res.recvAt - (res.ageT2Ms + (n2 - 1 - i) * res.periodT2Ms) + (res.periodT2Ms - res.periodT1Ms) / 2
-                     : res.recvAt - (res.ageT1Ms + (n - 1 - i) * res.periodT1Ms);
+      var t;
+      if (i < n2) {
+        if (r.marker) { if (!r.anchor) afterInvalid = true; return; }
+        if (start[i] === null) { afterInvalid = true; return; }
+        t = start[i] + (res.periodT2Ms - res.periodT1Ms) / 2;
+      } else t = res.recvAt - (res.ageT1Ms + (n - 1 - i) * res.periodT1Ms);
       if (!r.valid) { afterInvalid = true; return; }
       var known = r.phase !== 0;
       var s = norm({ t: Math.round(t), g: first || afterInvalid, n: r.weight, r: 1, p: i < n2 ? res.periodT2Ms : res.periodT1Ms,

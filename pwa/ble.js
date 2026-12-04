@@ -373,6 +373,11 @@
     return this._sendRaw(this.cmdId, P.encodeCommand(op, this.cmdId, args), opts);
   };
 
+  // Tells the receiver the phone's time for the history anchors (op 8). Never rejects; old firmware answers Unsupported.
+  Ble.prototype.setTime = function () {
+    return this.send(P.OP.TIME_SET, { epochS: Date.now() / 1000 }, { quiet: true }).catch(function () { return { ok: false }; });
+  };
+
   // Firmware update from the newest GitHub release (op 0x33). Resolves like send(); ok means installed, the device restarts.
   Ble.prototype.update = function () {
     return this.send(P.OP.UPDATE, null, { timeoutMs: UPDATE_TIMEOUT_MS, format: P.updateText });

@@ -235,7 +235,7 @@ The PWA has its own language switch, see [ble-pwa.md](ble-pwa.md), section PWA.
 | `test_mqtt_codec`, `test_wifi_select` | MQTT state JSON and command parsing, WiFi network choice, back-off and AP cache |
 | `test_oled_home`, `test_oled_pages` | Home screen texts and page navigation, heater page selection and formatting |
 | `test_power_policy` | Power states and wake rules |
-| `test_rt`, `test_ds18b20_filter`, `test_history_ring` | Snapshot buffer and queue, sensor filter, history ring buffer |
+| `test_rt`, `test_ds18b20_filter`, `test_history_ring` | Snapshot buffer and queue, sensor filter, history ring, flash log and anchors |
 | `test_bap_demo`, `test_bap_fsg`, `test_bap_reassembly` | BAP experiment code for the cluster display |
 
 `node --test pwa/test/` runs the PWA tests. `pwa/test/vectors.json` is generated from the C++ codecs by `tools/gen_vectors.cpp`, so the PWA parser is tested against the firmware layout.
@@ -279,3 +279,14 @@ Options are `-D` flags in `build_flags` of the environment, or `#define`s before
 | `SNIFFER_BAP` | cansniffer_bap | 1 there | Adds the BAP test FSG to the sniffer. |
 
 Open items: see [ideas](ideas.md).
+
+## History (receiver)
+
+Code: `lib/webasto_core/history_ring.h` (tier 1, bucket aggregation, markers), `history_log.h` (flash log), `history_core.h` (both joined, plan for the download), `src/receiver/history_store.cpp` (partition, SNTP, locking). Download format: [ble-pwa.md](ble-pwa.md).
+
+- Tier 1 is a static RAM ring of 360 slots of 10 s (1 h, 2.9 KB). A completed bucket of 12 slots (120 s) is aggregated at once and appended to the flash log, so a restart loses at most 2 minutes.
+- The flash log lives in the raw partition `history` (subtype 0x40, no file system), found by name. Sectors of 4 KB are used as a ring: a 16 byte header (magic, sector sequence, CRC16), then 408 entries of 8 byte record plus CRC16, about 1.0 million entries in 9.9 MB. A sector is erased when it is opened, once per lap. The index of a record is `sector sequence * 408 + position` and never wraps.
+- At boot the receiver reads the sector headers, takes the highest sequence and finds the next free entry. An entry cut by a power loss fails its CRC, is skipped and not reused. A RunStart marker is appended at every boot and after a stall longer than tier 1.
+- Time: SNTP starts when WiFi is up (`pool.ntp.org`, `time.cloudflare.com`); the phone sends `TimeSet` before a download. NTP wins. An Anchor marker is written for the first bucket after a time is known, at every newly opened sector, and when the predicted epoch is off by more than 60 s.
+- Without the partition the history is tier 1 only and is lost at restart (log line `[hist] no usable partition`).
+- The PWA asks for the gap to its own last sample, at most 24 h.

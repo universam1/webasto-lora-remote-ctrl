@@ -1,17 +1,20 @@
-// History store of the receiver: one allocation after the first WiFi connect (see history_store.h), sampling
-// from ctrlTask, reading from bleTask.
-// The ring is shared by those two tasks: a mutex protects advance() / makePlan() / read(); every critical
-// section is a few microseconds (one slot, or at most 30 records of a chunk).
+// History store of the receiver: tier 1 in static RAM, buckets in the flash partition `history`.
+// The History object is shared by ctrlTask (sampling) and bleTask (download): a mutex protects advance() / plan() /
+// read(); every critical section is a few microseconds, except a bucket append (every 2 min, one flash write) and a
+// sector erase (every 17 h, 30 to 50 ms with the flash cache off).
 #include "history_store.h"
 
 #include <Arduino.h>
 #include <esp_heap_caps.h>
+#include <esp_partition.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
+#include <time.h>
 
 #include <atomic>
 
-#include "history_ring.h"
+#include "heater_types.h"
+#include "history_core.h"
 #ifdef ENABLE_MQTT_CONTROL
 #include "net_task.h"
 #endif
@@ -21,19 +24,41 @@ namespace {
 
 using namespace wh::hist;
 
-Ring g_ring;
-Record* g_mem = nullptr;
+constexpr uint32_t kHeapLogPeriodMs = 60000;
+constexpr uint32_t kUnhealthyMs = 30000;  // heater transport silent for longer: slots are invalid
+constexpr uint32_t kNtpPollMs = 30000;
+constexpr uint8_t kPartSubtype = 0x40;
+
+class PartitionIo : public NorIo {
+ public:
+  bool open() {
+    part_ = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, (esp_partition_subtype_t)kPartSubtype, "history");
+    return part_ != nullptr;
+  }
+  uint32_t sectorCount() override { return part_ ? part_->size / kSectorBytes : 0; }
+  bool read(uint32_t off, void* b, size_t l) override { return esp_partition_read(part_, off, b, l) == ESP_OK; }
+  bool write(uint32_t off, const void* b, size_t l) override { return esp_partition_write(part_, off, b, l) == ESP_OK; }
+  bool eraseSector(uint32_t s) override {
+    return esp_partition_erase_range(part_, (size_t)s * kSectorBytes, kSectorBytes) == ESP_OK;
+  }
+
+ private:
+  const esp_partition_t* part_ = nullptr;
+};
+
+History g_hist;
+PartitionIo g_io;
+Record g_t1[kT1Slots];
 SemaphoreHandle_t g_mutex = nullptr;
-std::atomic<bool> g_on{false};  // written by ctrlTask after the ring is ready, read by bleTask
-bool g_allocDone = false;     // allocation attempted (ctrlTask only)
-AllocTrigger g_trigger(kAllocWaitMs, kAllocSettleMs);
+std::atomic<bool> g_on{false};  // written by historyBegin, read by bleTask
 HeapGate g_gate(kHeapLowBytes, kHeapRecoverBytes);
 uint32_t g_unhealthySince = 0;
 bool g_unhealthy = false;
 uint32_t g_lastLogMs = 0;
 bool g_lowWarned = false;
-constexpr uint32_t kHeapLogPeriodMs = 60000;
-constexpr uint32_t kUnhealthyMs = 30000;  // heater transport silent for longer: slots are invalid
+bool g_sntpStarted = false;
+bool g_ntpSynced = false;
+uint32_t g_lastNtpPoll = 0;
 
 struct Lock {
   Lock() { xSemaphoreTake(g_mutex, portMAX_DELAY); }
@@ -45,13 +70,13 @@ class RingSource : public Source {
   bool allowed() override { return g_on.load() && !g_gate.refusing(); }
   Plan plan(uint32_t nowMs, uint32_t maxAgeMs) override {
     Lock l;
-    return g_ring.makePlan(nowMs, maxAgeMs);
+    return g_hist.plan(nowMs, maxAgeMs);
   }
   uint8_t read(const Plan& p, uint16_t from, Record* out, uint8_t max) override {
     Lock l;
     uint8_t n = 0;
     for (; n < max && (uint32_t)from + n < p.total(); n++) {
-      if (!g_ring.read(p, (uint16_t)(from + n), out[n])) out[n] = makeInvalid();  // aged out meanwhile
+      if (!g_hist.read(p, (uint16_t)(from + n), out[n])) out[n] = makeInvalid();  // aged out or torn
     }
     return n;
   }
@@ -66,47 +91,6 @@ uint8_t linkState() {
 #endif
 }
 
-const char* reasonText(AllocTrigger::Reason r) {
-  switch (r) {
-    case AllocTrigger::Mqtt: return "MQTT connected";
-    case AllocTrigger::WifiOnly: return "WiFi connected, no MQTT";
-    case AllocTrigger::NoWifi: return "no WiFi";
-    default: return "?";
-  }
-}
-
-// ctrlTask. One attempt, the decision is logged either way.
-void allocate(AllocTrigger::Reason why) {
-  g_allocDone = true;
-  const size_t freeB = esp_get_free_heap_size();
-  const size_t minB = esp_get_minimum_free_heap_size();
-  const size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
-  const size_t base = minB < freeB ? minB : freeB;
-  const Sizes sz = chooseSizes(base, largest, kHeapAllocMarginBytes);
-  if (!g_mutex || sz.t1 == 0) {
-    Serial.printf("[hist] DISABLED (%s): min free heap %u, free %u, largest block %u, margin %u\n", reasonText(why),
-                  (unsigned)minB, (unsigned)freeB, (unsigned)largest, (unsigned)kHeapAllocMarginBytes);
-    return;
-  }
-  g_mem = static_cast<Record*>(heap_caps_malloc(sz.bytes(), MALLOC_CAP_8BIT));
-  bool ok = false;
-  if (g_mem) {
-    Lock l;
-    ok = g_ring.init(g_mem, sz.t1, g_mem + sz.t1, sz.t2);
-  }
-  if (!ok) {
-    Serial.println("[hist] DISABLED: allocation failed");
-    return;
-  }
-  g_on.store(true);
-  Serial.printf("[hist] buffers %u B (tier1 %u x %u s, tier2 %u x %u s)%s after %s at %u s: min free heap %u, "
-                "margin %u, free heap now %u, largest block %u\n",
-                (unsigned)sz.bytes(), (unsigned)sz.t1, (unsigned)(kPeriodMs / 1000), (unsigned)sz.t2,
-                (unsigned)(kBucketPeriodMs / 1000), sz.t1 < kT1Slots ? " REDUCED" : "", reasonText(why),
-                (unsigned)(millis() / 1000), (unsigned)minB, (unsigned)kHeapAllocMarginBytes,
-                (unsigned)esp_get_free_heap_size(), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
-}
-
 }  // namespace
 
 void historyBegin() {
@@ -114,9 +98,21 @@ void historyBegin() {
   Serial.println("[hist] DISABLED by build flag HISTORY_DISABLE");
 #else
   g_mutex = xSemaphoreCreateMutex();
-  Serial.printf("[hist] allocation deferred until WiFi/MQTT is up (or %u s without WiFi): free heap %u, min free %u\n",
-                (unsigned)(kAllocWaitMs / 1000), (unsigned)esp_get_free_heap_size(),
-                (unsigned)esp_get_minimum_free_heap_size());
+  if (!g_mutex || !g_hist.init(g_t1, kT1Slots)) {
+    Serial.println("[hist] DISABLED: init failed");
+    return;
+  }
+  const uint32_t t0 = millis();
+  g_hist.attach(g_io.open() ? &g_io : nullptr);
+  g_on.store(true);
+  if (g_hist.logReady()) {
+    const FlashLog& l = g_hist.log();
+    Serial.printf("[hist] flash log: %u sectors, %u records stored (index %u..%u), opened in %u ms\n",
+                  (unsigned)l.sectors(), (unsigned)(l.head() - l.oldest()), (unsigned)l.oldest(), (unsigned)l.head(),
+                  (unsigned)(millis() - t0));
+  } else {
+    Serial.println("[hist] no usable partition `history` (OTA from an old table?): tier 1 only, 1 h, lost at restart");
+  }
 #endif
 }
 
@@ -137,13 +133,24 @@ void historyService(uint32_t nowMs, const wh::SystemSnapshot& s) {
                     (unsigned)esp_get_minimum_free_heap_size(), (unsigned)kHeapAllocMarginBytes);
     }
   }
-#if !(defined(HISTORY_DISABLE) && HISTORY_DISABLE)
-  if (!g_allocDone) {
-    const AllocTrigger::Reason why = g_trigger.update(nowMs, linkState());
-    if (why != AllocTrigger::NotYet) allocate(why);
-  }
-#endif
   if (!g_on.load()) return;
+
+  if (!g_sntpStarted && linkState() >= 1) {
+    g_sntpStarted = true;
+    configTime(0, 0, "pool.ntp.org", "time.cloudflare.com");
+    Serial.println("[hist] SNTP started");
+  }
+  if (g_sntpStarted && (uint32_t)(nowMs - g_lastNtpPoll) >= kNtpPollMs) {
+    g_lastNtpPoll = nowMs;
+    const time_t now = time(nullptr);
+    if ((uint32_t)now >= kMinEpoch) {
+      Lock l;
+      if (g_hist.setTime((uint32_t)now, nowMs) && !g_ntpSynced) {
+        g_ntpSynced = true;
+        Serial.printf("[hist] time from NTP: %u\n", (unsigned)now);
+      }
+    }
+  }
 
   const wh::HeaterSnapshot& h = s.heater;
   if (h.healthy) g_unhealthy = false;
@@ -159,7 +166,15 @@ void historyService(uint32_t nowMs, const wh::SystemSnapshot& s) {
   smp.interior_dC = s.interiorValid ? s.interior_dC : wh::kUnknownDC;
   smp.outside_dC = h.outside_dC.seen ? h.outside_dC.v : wh::kUnknownDC;
   Lock l;
-  g_ring.advance(nowMs, smp);
+  g_hist.advance(nowMs, smp);
+}
+
+uint8_t historySetPhoneTime(uint32_t epochS) {
+  if (!g_on.load() || !g_mutex) return (uint8_t)wh::CmdResult::Unsupported;
+  if (epochS < kMinEpoch) return (uint8_t)wh::CmdResult::Unsupported;
+  if (g_ntpSynced) return (uint8_t)wh::CmdResult::NotAdopted;  // NTP is the better source
+  Lock l;
+  return g_hist.setTime(epochS, millis()) ? (uint8_t)wh::CmdResult::Ok : (uint8_t)wh::CmdResult::Unsupported;
 }
 
 wh::hist::Source* historySource() {

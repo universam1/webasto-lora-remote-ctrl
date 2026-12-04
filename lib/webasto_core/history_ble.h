@@ -7,16 +7,19 @@
 // Every notification on the history characteristic is [kind u8][seq u8][payload]. seq starts at 0 with the
 // header and counts up by one per notification (wraps at 256). Oldest sample first.
 //   kind 0 header : [ver u8][cmdId u8][total u16][n1min u16][ageT1 u32][ageT2 u32][periodT1 s u8][periodT2 s u8][recBytes u8]
-//                   total = records that follow, the first n1min of them are tier-2 buckets (periodT2, 120 s), the rest are
-//                   10 s samples (tier 1). ageT1 = ms since the newest tier-1 sample was taken. ageT2 = ms since
-//                   the first slot of the newest bucket began.
+//                   total = records that follow, the first n1min of them come from the flash log (buckets of periodT2,
+//                   120 s, and markers, see history_ring.h), the rest are 10 s samples (tier 1). ageT1 = ms since the
+//                   newest tier-1 sample was taken. ageT2 = ms since the newest flash bucket of the current run began,
+//                   0xFFFFFFFF if the stream has none.
 //   kind 1 data   : [Record * k], records as in history_ring.h packRecord (8 bytes), k <= (MTU - 3 - 2) / 8
 //   kind 2 end    : [chunks u16 (header and data notifications before this one)][records u16][status u8: 0 ok, 1 cut short]
 //
-// Timestamps of record i (age relative to the moment the header was built, the PWA subtracts it from its
-// receive time; BLE latency of a few hundred ms is ignored):
+// Timestamps (age relative to the moment the header was built, the PWA subtracts it from its receive time; BLE
+// latency of a few hundred ms is ignored):
 //   tier 1 record j (0 = oldest of tier 1): age = ageT1 + (n1 - 1 - j) * periodT1
-//   tier 2 record j (0 = oldest bucket)   : age = ageT2 + (n2 - 1 - j) * periodT2   (start of the bucket; add periodT2 / 2 for the middle)
+//   flash part: walk backwards from the end. Non-marker records of the current run are buckets, the newest one
+//   has age ageT2, each earlier one periodT2 more, until a RunStart marker. Earlier runs are dated by their
+//   Anchor markers (epoch of the start of the next bucket of that run); a run without an anchor is undated.
 #include <stddef.h>
 #include <stdint.h>
 

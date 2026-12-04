@@ -79,7 +79,7 @@
 // Firmware version (SemVer), reported to Home Assistant as sw_version. Bump it with every change to
 // the firmware (CLAUDE.md, Rules).
 #ifndef FW_VERSION
-#define FW_VERSION "2.1.0"
+#define FW_VERSION "2.2.0"
 #endif
 
 // GitHub repository the devices take firmware releases from (lib/common/fw_update.cpp).

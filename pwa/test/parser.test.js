@@ -283,7 +283,7 @@ test('firmware update op 0x33: encoding and result texts', () => {
   assert.strictEqual(P.OP.UPDATE, 0x33);
   assert.deepStrictEqual(Array.from(P.encodeCommand(P.OP.UPDATE, 9)), [0x33, 9]);
   assert.deepStrictEqual(Array.from(P.encodeCommand(0x33, 200, { ignored: 1 })), [0x33, 200]);
-  for (const bad of [0, 8, 0x30, 0x32, 0x34, 0x40]) assert.throws(() => P.encodeCommand(bad, 1), /Unbekannter Befehl/, String(bad));
+  for (const bad of [0, 9, 0x30, 0x32, 0x34, 0x40]) assert.throws(() => P.encodeCommand(bad, 1), /Unbekannter Befehl/, String(bad));
   const r = (stage, result) => P.parseResult(Uint8Array.of(1, stage, result, 0));
   assert.strictEqual(P.updateText(r(0, 0)), 'Läuft, das kann bis zu 5 Minuten dauern');
   assert.strictEqual(P.updateText(r(3, 1)), 'Installiert. Das Gerät startet in etwa 2 s neu.');

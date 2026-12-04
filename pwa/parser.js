@@ -11,7 +11,7 @@
   var STATUS_LEN_VEHICLE = 41, STATUS_LEN_BODY = 43;
   var RPM_UNKNOWN = 0xFFFF, SPEED_UNKNOWN = 0xFFFF, FUEL_UNKNOWN = 0xFF, GEAR_UNKNOWN = 0xFF;
   var GEAR = { NONE: 0, HIGHER: 4 }; // derived in the firmware from rpm / speed: 0 none, 1..3, 4 = 4th or 5th
-  var OP = { HEAT: 1, STOP: 2, CLIMATE_SET: 3, CLIMATE_OFF: 4, QUERY: 5, TX_POWER: 6, HISTORY_GET: 7, UPDATE: 0x33 };
+  var OP = { HEAT: 1, STOP: 2, CLIMATE_SET: 3, CLIMATE_OFF: 4, QUERY: 5, TX_POWER: 6, HISTORY_GET: 7, TIME_SET: 8, UPDATE: 0x33 };
   // LoRa TX power of the connected device in dBm (not stored on the device, 10 dBm after every reboot)
   var TX_DBM_MIN = 2, TX_DBM_MAX = 20, TX_DBM_DEFAULT = 10, TX_DBM_LEGAL = 10;
   var TX_QUICK = [2, 10, 20]; // quick chips: Min, Standard, Power
@@ -147,6 +147,9 @@
     } else if (op === OP.HISTORY_GET) {
       var m = Math.max(0, Math.min(65535, Math.round(args.maxAgeMin || 0)));
       b = [op, cmdId, m & 255, m >> 8];
+    } else if (op === OP.TIME_SET) {
+      var e = Math.max(0, Math.min(0xFFFFFFFF, Math.floor(args.epochS))) >>> 0;
+      b = [op, cmdId, e & 255, (e >>> 8) & 255, (e >>> 16) & 255, e >>> 24];
     } else if ((op >= OP.HEAT && op <= OP.QUERY) || op === OP.UPDATE) {
       b = [op, cmdId];
     } else throw new Error(_t('Unbekannter Befehl {0}', op));
@@ -193,12 +196,14 @@
 
   // ---- history download (lib/webasto_core/history_ble.h) ----
   // Notification: [kind u8][seq u8][payload]. kind 0 header, 1 data (8 byte records), 2 end.
-  var HIST_VERSION = 1, HIST_REC = 8;
+  var HIST_VERSIONS = [1, 2], HIST_REC = 8;
 
   function parseHistoryRecord(dv, off) {
     var flags = dv.getUint8(off), raw = dv.getUint8(off + 1), ti = dv.getInt16(off + 4, true), to = dv.getUint8(off + 6);
     return {
       valid: !!(flags & 0x08), phase: flags & 7, aggregate: !!(flags & 0x10), powerRaw: raw,
+      marker: !!(flags & 0x20), anchor: !!(flags & 0x20) && !!(flags & 0x40),
+      anchorMs: (flags & 0x60) === 0x60 ? dv.getUint32(off + 2, true) * 1000 : null,
       powerW: Math.floor((raw * 207 + 5) / 10), fuelUsedMl: dv.getUint16(off + 2, true),
       interior: ti === INT16_MIN ? null : ti / 10, outside: to === 0xFF ? null : (to - 80) / 2, weight: dv.getUint8(off + 7)
     };
@@ -218,7 +223,7 @@
         seq++;
         if (kind === 0) {
           if (hdr || dv.byteLength < 19) return err(_t('Verlauf: ungültiger Kopf'));
-          if (dv.getUint8(2) !== HIST_VERSION || dv.getUint8(18) !== HIST_REC) return err(_t('Verlauf: Format nicht unterstützt'));
+          if (HIST_VERSIONS.indexOf(dv.getUint8(2)) < 0 || dv.getUint8(18) !== HIST_REC) return err(_t('Verlauf: Format nicht unterstützt'));
           hdr = {
             version: dv.getUint8(2), cmdId: dv.getUint8(3), total: dv.getUint16(4, true), n2: dv.getUint16(6, true),
             ageT1Ms: dv.getUint32(8, true), ageT2Ms: dv.getUint32(12, true),
