@@ -10,6 +10,7 @@
 #include "ds18b20_sensor.h"
 #include "heater_iface.h"
 #include "history_store.h"
+#include "trip_store.h"
 #include "project_config.h"
 #include "receiver_ctx.h"
 #include "task_stacks.h"
@@ -122,6 +123,7 @@ void controlTaskFn(void*) {
 
   g_ds.begin();
   g_batt.begin();
+  tripBegin();
   uint32_t now = millis();
   loadClimate(now);
   uint32_t lastSave = now;
@@ -209,6 +211,7 @@ void controlTaskFn(void*) {
     s.nowMs = now;
     c.snapshot.write(s);
     historyService(now, s);  // RAM history + heap guard
+    tripService(now, s);     // trip logger (departure and arrival), sets Ctx::vehicleOn
 
     timer.waitNext();
   }

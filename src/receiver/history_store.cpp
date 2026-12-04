@@ -9,6 +9,8 @@
 #include <esp_partition.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
+#include <esp_sntp.h>
+#include <sys/time.h>
 #include <time.h>
 
 #include <atomic>
@@ -46,8 +48,12 @@ class PartitionIo : public NorIo {
   const esp_partition_t* part_ = nullptr;
 };
 
+constexpr uint32_t kTripSectors = 8;  // the last sectors of the partition belong to the trip log
+
 History g_hist;
 PartitionIo g_io;
+WindowIo* g_histIo = nullptr;
+WindowIo* g_tripIo = nullptr;
 Record g_t1[kT1Slots];
 SemaphoreHandle_t g_mutex = nullptr;
 std::atomic<bool> g_on{false};  // written by historyBegin, read by bleTask
@@ -103,7 +109,15 @@ void historyBegin() {
     return;
   }
   const uint32_t t0 = millis();
-  g_hist.attach(g_io.open() ? &g_io : nullptr);
+  static WindowIo histIo(&g_io, 0, 0), tripIo(&g_io, 0, 0);
+  if (g_io.open() && g_io.sectorCount() > kTripSectors + 2) {
+    const uint32_t n = g_io.sectorCount();
+    histIo = WindowIo(&g_io, 0, n - kTripSectors);
+    tripIo = WindowIo(&g_io, n - kTripSectors, kTripSectors);
+    g_histIo = &histIo;
+    g_tripIo = &tripIo;
+  }
+  g_hist.attach(g_histIo);
   g_on.store(true);
   if (g_hist.logReady()) {
     const FlashLog& l = g_hist.log();
@@ -140,15 +154,16 @@ void historyService(uint32_t nowMs, const wh::SystemSnapshot& s) {
     configTime(0, 0, "pool.ntp.org", "time.cloudflare.com");
     Serial.println("[hist] SNTP started");
   }
-  if (g_sntpStarted && (uint32_t)(nowMs - g_lastNtpPoll) >= kNtpPollMs) {
+  if ((uint32_t)(nowMs - g_lastNtpPoll) >= kNtpPollMs) {  // system clock: NTP or the phone, also rebases the pair
     g_lastNtpPoll = nowMs;
     const time_t now = time(nullptr);
     if ((uint32_t)now >= kMinEpoch) {
       Lock l;
-      if (g_hist.setTime((uint32_t)now, nowMs) && !g_ntpSynced) {
-        g_ntpSynced = true;
-        Serial.printf("[hist] time from NTP: %u\n", (unsigned)now);
-      }
+      g_hist.setTime((uint32_t)now, nowMs);  // also rebases the clock pair, see History::setTime
+    }
+    if (g_sntpStarted && !g_ntpSynced && sntp_get_sync_status() == SNTP_SYNC_STATUS_COMPLETED) {
+      g_ntpSynced = true;
+      Serial.printf("[hist] time from NTP: %u\n", (unsigned)time(nullptr));
     }
   }
 
@@ -173,8 +188,19 @@ uint8_t historySetPhoneTime(uint32_t epochS) {
   if (!g_on.load() || !g_mutex) return (uint8_t)wh::CmdResult::Unsupported;
   if (epochS < kMinEpoch) return (uint8_t)wh::CmdResult::Unsupported;
   if (g_ntpSynced) return (uint8_t)wh::CmdResult::NotAdopted;  // NTP is the better source
+  const struct timeval tv = {(time_t)epochS, 0};
+  settimeofday(&tv, nullptr);  // the system clock is the one source for the history anchors and the trip log
   Lock l;
   return g_hist.setTime(epochS, millis()) ? (uint8_t)wh::CmdResult::Ok : (uint8_t)wh::CmdResult::Unsupported;
+}
+
+wh::hist::NorIo* tripFlashIo() { return g_tripIo; }
+
+bool clockEpoch(uint32_t* epochS) {
+  const time_t now = time(nullptr);
+  if ((uint32_t)now < kMinEpoch) return false;
+  *epochS = (uint32_t)now;
+  return true;
 }
 
 wh::hist::Source* historySource() {

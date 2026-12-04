@@ -4,6 +4,7 @@
 // use the queues and the snapshot buffer passed to netTaskStart().
 #ifdef ENABLE_MQTT_CONTROL
 
+#include <stddef.h>
 #include <stdint.h>
 
 #include "command_queue.h"
@@ -35,6 +36,19 @@ int8_t netTaskWifiRssi();
 // so far (a change tells the caller that it went out).
 void netTaskRequestPublish();
 uint32_t netTaskPublishCount();
+
+// Trip logger hooks (set once before netTaskStart). The net task calls them from its own task.
+//  next:    fills the JSON of the oldest finished trip that is not acknowledged yet; returns its id, -1 = none.
+//  ack:     the consumer stored every trip up to and including this id.
+//  pending: trips waiting for the acknowledgement.
+//  last:    JSON of the newest finished trip (0 = none).
+struct NetTripHooks {
+  int64_t (*next)(char* buf, size_t n) = nullptr;
+  void (*ack)(uint32_t id) = nullptr;
+  uint32_t (*pending)() = nullptr;
+  size_t (*last)(char* buf, size_t n) = nullptr;
+};
+void netTaskSetTripHooks(const NetTripHooks& hooks);
 
 // Number of MQTT commands dropped because the command queue was full.
 uint32_t netTaskDroppedCommands();

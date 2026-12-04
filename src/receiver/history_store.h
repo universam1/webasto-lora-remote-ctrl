@@ -6,6 +6,7 @@
 
 #include "heater_types.h"
 #include "history_download.h"
+#include "history_log.h"
 
 namespace rx {
 
@@ -24,6 +25,12 @@ void historyService(uint32_t nowMs, const wh::SystemSnapshot& s);
 
 // Time from the phone (BLE OP_TIME_SET). Ignored when it is implausible or NTP has already set the time.
 uint8_t historySetPhoneTime(uint32_t epochS);
+
+// Flash window for the trip log (the last sectors of the partition `history`), null without the partition.
+wh::hist::NorIo* tripFlashIo();
+
+// System time (NTP or the phone) as epoch seconds; false while the clock is not set.
+bool clockEpoch(uint32_t* epochS);
 
 // Source for BleServer::setHistorySource (null with HISTORY_DISABLE: downloads are answered Unsupported).
 wh::hist::Source* historySource();

@@ -25,6 +25,7 @@
 #include "../rt/command_queue.h"
 #include "../rt/commands.h"
 #include "../webasto_core/history_download.h"
+#include "../webasto_core/trip_ble.h"
 #include "ble_cmd.h"
 
 #ifndef BLE_STATUS_MIN_INTERVAL_MS
@@ -57,6 +58,8 @@ class BleServer {
   void setStatusProvider(StatusProvider p) { provider_ = p; }
   // Receiver only: source of OP_HISTORY_GET. Without it (sender) the op is answered with Unsupported.
   void setHistorySource(wh::hist::Source* s) { history_ = s; }
+  // Receiver only: source of OP_TRIPS_GET (the trip list). Without it the op is answered with Unsupported.
+  void setTripSource(wh::trip::TripSource* s) { trips_ = s; }
   // Provisioning (lib/webasto_core/prov.h). The handler runs in the owner task for OP_PROV_SET / CLEAR / COMMIT
   // from a connection that authenticated with the code key, and returns a wh::CmdResult value (1 = Ok).
   using ProvHandler = uint8_t (*)(uint8_t op, const uint8_t* args, size_t n);
@@ -165,6 +168,9 @@ class BleServer {
   uint32_t histReq_ = 0;
   int32_t histHandle_ = -1;  // connection that asked
   wh::hist::Download dl_;
+  wh::trip::TripSource* trips_ = nullptr;
+  uint8_t tripReq_ = 0;       // cmdId of a waiting OP_TRIPS_GET, 0 = none
+  wh::trip::TripDownload tripDl_;
   void serviceHistory(uint32_t now);
   void historyEvent(uint8_t id, uint8_t stage, uint8_t result);
   size_t historyMtuPayload() const;
