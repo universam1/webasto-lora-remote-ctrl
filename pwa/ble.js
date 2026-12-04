@@ -324,6 +324,13 @@
   Ble.prototype._handleHistory = function (dv) {
     var h = this._hist;
     if (!h) return;
+    if (h.trips) {  // kind 3 and the end marker of the trip list
+      var rt = h.reader.feed(dv);
+      if (rt.state === 'more') { clearTimeout(h.timer); h.timer = setTimeout(function () { h.finish({ ok: false, text: _t('Fahrten: Zeitüberschreitung') }); }, HIST_IDLE_MS); return; }
+      if (rt.state === 'done') h.finish({ ok: true, trips: h.reader.result() });
+      else h.finish({ ok: false, text: rt.text });
+      return;
+    }
     var r = h.reader.feed(dv, Date.now());
     if (r.state === 'more') { clearTimeout(h.timer); h.timer = setTimeout(function () { h.finish({ ok: false, text: _t('Verlauf: Zeitüberschreitung') }); }, HIST_IDLE_MS); return; }
     if (r.state === 'done') h.finish({ ok: true, download: h.reader.result() });
@@ -345,6 +352,27 @@
       self.send(P.OP.HISTORY_GET, { maxAgeMin: maxAgeMin }, { quiet: true }).then(function (r) {
         if (!r.ok) h.finish({ ok: false, text: r.text, final: !!r.result }); // an answer of the device (Unsupported, Busy, low memory) is final
         else { clearTimeout(h.timer); h.timer = setTimeout(function () { h.finish({ ok: false, text: _t('Verlauf: Zeitüberschreitung') }); }, HIST_IDLE_MS); }
+      });
+    });
+  };
+
+  // Trip list of the receiver (op 0x20). Never rejects; old firmware answers Unsupported. Resolves {ok, trips, text}.
+  Ble.prototype.fetchTrips = function () {
+    var self = this;
+    if (!this.isConnected() || !this.chr || !this.chr.history) return Promise.resolve({ ok: false, unsupported: true, text: _t('Kein Verlauf auf diesem Gerät') });
+    return new Promise(function (resolve) {
+      var done = false, h = { reader: P.createTripReader(), timer: null, trips: true };
+      h.finish = function (res) {
+        if (done) return; done = true; clearTimeout(h.timer);
+        if (self._hist === h) self._hist = null;
+        resolve(res);
+      };
+      if (self._hist) { resolve({ ok: false, text: _t('Befehl läuft noch') }); return; }
+      self._hist = h;
+      h.timer = setTimeout(function () { h.finish({ ok: false, text: _t('Fahrten: Zeitüberschreitung') }); }, CMD_TIMEOUT_MS);
+      self.send(P.OP.TRIPS_GET, null, { quiet: true }).then(function (r) {
+        if (!r.ok) h.finish({ ok: false, text: r.text, unsupported: r.result === 4 });
+        else { clearTimeout(h.timer); h.timer = setTimeout(function () { h.finish({ ok: false, text: _t('Fahrten: Zeitüberschreitung') }); }, HIST_IDLE_MS); }
       });
     });
   };

@@ -189,6 +189,51 @@
     if (age >= H.DEFAULTS.maxMs / MIN) age = Math.floor(H.DEFAULTS.maxMs / MIN);  // the app keeps 30 days; the receiver holds more
     (ble.setTime ? ble.setTime() : Promise.resolve()).then(function () { return ble.fetchHistory(age); }).then(function (r) {
       if (!r.ok && !r.unsupported) toast(_t('Verlauf vom Receiver konnte nicht geladen werden: {0}', r.text), 'err');
+      requestTrips();
+    });
+  }
+  // Trips of the receiver (op 0x20): once per connection after the history. Shown newest first.
+  var trips = [];
+  function dayTime(t) { return t === null ? _t('Zeit unbekannt') : dayFmt(t) + ' ' + clockFmt(t); }
+  function renderTrips() {
+    var card = $('tripCard');
+    card.hidden = !trips.length;
+    if (!trips.length) return;
+    var list = $('tripList');
+    list.textContent = '';
+    var total = 0;
+    trips.slice().reverse().forEach(function (t) {
+      if (t.km) total += t.km;
+      var row = document.createElement('div'); row.className = 'trip-row';
+      var a = document.createElement('span'); a.className = 't';
+      a.textContent = t.open ? _t('{0}, unterwegs', dayTime(t.start)) : t.dated ? dayTime(t.start) + ' – ' + (t.end ? clockFmt(t.end) : '?') : _t('Zeit unbekannt');
+      var d = document.createElement('span'); d.className = 'd';
+      d.textContent = t.km !== null ? nf(t.km) + ' km' : '–';
+      var m = document.createElement('span'); m.className = 'm';
+      m.textContent = (t.startKm !== null ? nf(t.startKm) : '?') + ' → ' + (t.endKm !== null ? nf(t.endKm) : '?') + ' km' + (t.guess ? _t(', Ankunft geschätzt') : '');
+      row.appendChild(a); row.appendChild(d); row.appendChild(m);
+      list.appendChild(row);
+    });
+    $('tripInfo').textContent = _t('{0} Fahrten, {1} km', nf(trips.length), nf(total));
+  }
+  function csvCell(v) { return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
+  function downloadTripCsv() {
+    var rows = [['Abfahrt', 'Ankunft', 'km_Start', 'km_Ende', 'km'].join(';')];
+    trips.forEach(function (t) {
+      rows.push([t.start ? new Date(t.start).toISOString() : '', t.end ? new Date(t.end).toISOString() : '',
+        t.startKm === null ? '' : t.startKm, t.endKm === null ? '' : t.endKm, t.km === null ? '' : t.km].map(String).map(csvCell).join(';'));
+    });
+    try {
+      var url = URL.createObjectURL(new Blob(['\ufeff' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8' })), a = document.createElement('a');
+      a.href = url; a.download = 'fahrten.csv'; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    } catch (e) { toast(_t('Export fehlgeschlagen'), 'err'); }
+  }
+  function requestTrips() {
+    if (!ble || !ble.fetchTrips) return;
+    ble.fetchTrips().then(function (r) {
+      if (r.ok) { trips = r.trips; renderTrips(); }
+      else if (!r.unsupported) toast(_t('Fahrten konnten nicht geladen werden: {0}', r.text), 'err');
     });
   }
   function receiveHistory(download) {
@@ -747,6 +792,7 @@
       navigator.share({ title: _t('Standheizung'), text: U.shareText(lastStatus, { phaseText: P.PHASE_TEXT, hour12: !settings.clock24, now: lastStatusAt }) }).catch(function () { /* cancelled */ });
     });
     $('btnCsv').addEventListener('click', downloadCsv);
+    $('btnTripCsv').addEventListener('click', downloadTripCsv);
     $('btnClearHist').addEventListener('click', clearHistory);
     Array.prototype.forEach.call(document.querySelectorAll('#tabbar a'), function (a) { a.addEventListener('click', function () { haptic(8); }); });
   }

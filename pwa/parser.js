@@ -11,7 +11,7 @@
   var STATUS_LEN_VEHICLE = 41, STATUS_LEN_BODY = 43;
   var RPM_UNKNOWN = 0xFFFF, SPEED_UNKNOWN = 0xFFFF, FUEL_UNKNOWN = 0xFF, GEAR_UNKNOWN = 0xFF;
   var GEAR = { NONE: 0, HIGHER: 4 }; // derived in the firmware from rpm / speed: 0 none, 1..3, 4 = 4th or 5th
-  var OP = { HEAT: 1, STOP: 2, CLIMATE_SET: 3, CLIMATE_OFF: 4, QUERY: 5, TX_POWER: 6, HISTORY_GET: 7, TIME_SET: 8, UPDATE: 0x33 };
+  var OP = { HEAT: 1, STOP: 2, CLIMATE_SET: 3, CLIMATE_OFF: 4, QUERY: 5, TX_POWER: 6, HISTORY_GET: 7, TIME_SET: 8, TRIPS_GET: 0x20, UPDATE: 0x33 };
   // LoRa TX power of the connected device in dBm (not stored on the device, 10 dBm after every reboot)
   var TX_DBM_MIN = 2, TX_DBM_MAX = 20, TX_DBM_DEFAULT = 10, TX_DBM_LEGAL = 10;
   var TX_QUICK = [2, 10, 20]; // quick chips: Min, Standard, Power
@@ -150,7 +150,7 @@
     } else if (op === OP.TIME_SET) {
       var e = Math.max(0, Math.min(0xFFFFFFFF, Math.floor(args.epochS))) >>> 0;
       b = [op, cmdId, e & 255, (e >>> 8) & 255, (e >>> 16) & 255, e >>> 24];
-    } else if ((op >= OP.HEAT && op <= OP.QUERY) || op === OP.UPDATE) {
+    } else if ((op >= OP.HEAT && op <= OP.QUERY) || op === OP.UPDATE || op === OP.TRIPS_GET) {
       b = [op, cmdId];
     } else throw new Error(_t('Unbekannter Befehl {0}', op));
     return new Uint8Array(b);
@@ -253,6 +253,47 @@
     };
   }
 
+  // ---- trip list (lib/webasto_core/trip_ble.h) ----
+  // Notification: kind 3 data [3][seq][19 byte trips], kind 2 end (as for the history). Oldest trip first.
+  var TRIP_REC = 19;
+  function parseTrip(dv, o) {
+    var km = function (p) { var v = dv.getUint8(p) | (dv.getUint8(p + 1) << 8) | (dv.getUint8(p + 2) << 16); return v === 0xFFFFFF ? null : v; };
+    var fl = dv.getUint8(o + 18), s = dv.getUint32(o + 4, true), e = dv.getUint32(o + 8, true);
+    return {
+      id: dv.getUint32(o, true), startKm: km(o + 12), endKm: km(o + 15), dated: !!(fl & 4), open: !!(fl & 1), guess: !!(fl & 2),
+      start: fl & 4 ? s * 1000 : null, end: fl & 4 && e ? e * 1000 : null,
+      km: km(o + 12) !== null && km(o + 15) !== null && km(o + 15) >= km(o + 12) ? km(o + 15) - km(o + 12) : null
+    };
+  }
+
+  function createTripReader() {
+    var trips = [], seq = 0, chunks = 0;
+    function err(t) { return { state: 'error', text: t }; }
+    return {
+      feed: function (input) {
+        var dv = asView(input);
+        if (dv.byteLength < 2) return err(_t('Fahrten: Paket zu kurz'));
+        var kind = dv.getUint8(0), sq = dv.getUint8(1);
+        if (sq !== (seq & 255)) return err(_t('Fahrten unvollständig (Paket fehlt)'));
+        seq++;
+        if (kind === 3) {
+          if ((dv.byteLength - 2) % TRIP_REC) return err(_t('Fahrten: ungültiges Paket'));
+          for (var o = 2; o < dv.byteLength; o += TRIP_REC) trips.push(parseTrip(dv, o));
+          chunks++;
+          return { state: 'more' };
+        }
+        if (kind === 2) {
+          if (dv.byteLength < 7) return err(_t('Fahrten: ungültiges Ende'));
+          if (dv.getUint8(6) !== 0) return err(_t('Fahrten vom Receiver abgebrochen'));
+          if (dv.getUint16(2, true) !== chunks || dv.getUint16(4, true) !== trips.length) return err(_t('Fahrten unvollständig'));
+          return { state: 'done' };
+        }
+        return err(_t('Fahrten: unbekanntes Paket'));
+      },
+      result: function () { return trips.slice(); }
+    };
+  }
+
   function nextCmdId(id) { return id >= 255 || id < 1 ? 1 : id + 1; }
 
   function resultText(r) { return RESULT_TEXT[r] ? _t(RESULT_TEXT[r]) : _t('Ergebnis {0}', r); }
@@ -278,7 +319,7 @@
     STATUS_LEN: STATUS_LEN, STATUS_LEN_VEHICLE: STATUS_LEN_VEHICLE, STATUS_LEN_BODY: STATUS_LEN_BODY, GEAR: GEAR, OP: OP, TX_DBM_MIN: TX_DBM_MIN, TX_DBM_MAX: TX_DBM_MAX, TX_DBM_DEFAULT: TX_DBM_DEFAULT, TX_DBM_LEGAL: TX_DBM_LEGAL,
     isTxDbm: isTxDbm, txMilliwatt: txMilliwatt, txMilliwattText: txMilliwattText, txNeedsConfirm: txNeedsConfirm, txSettingText: txSettingText, txControlState: txControlState, STAGE: STAGE, get PHASE_TEXT() { return PHASE_TEXT.map(_t); }, get CLIMATE_TEXT() { return CLIMATE_TEXT.map(_t); },
     parseStatus: parseStatus, parseInfo: parseInfo, parseResult: parseResult, encodeCommand: encodeCommand, updateText: updateText,
-    createHistoryReader: createHistoryReader, parseHistoryRecord: parseHistoryRecord, nextCmdId: nextCmdId, errorText: errorText, resultText: resultText, formatDuration: formatDuration,
+    createHistoryReader: createHistoryReader, createTripReader: createTripReader, parseTrip: parseTrip, parseHistoryRecord: parseHistoryRecord, nextCmdId: nextCmdId, errorText: errorText, resultText: resultText, formatDuration: formatDuration,
     hexToBytes: hexToBytes, bytesToHex: bytesToHex
   };
 }));

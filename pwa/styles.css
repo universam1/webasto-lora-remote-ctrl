@@ -327,3 +327,10 @@ input[type=range]:disabled { opacity: .45; }
 .pair-help li { margin: 4px 0; }
 .pair-help p { margin: 6px 0 0; }
 .pair-help code { font-family: ui-monospace, monospace; }
+
+.trip-list { display: flex; flex-direction: column; gap: 2px; margin: 4px 0 8px; }
+.trip-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.trip-row:last-child { border-bottom: 0; }
+.trip-row .t { font-weight: 600; }
+.trip-row .d { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.trip-row .m { color: var(--muted); font-size: .85rem; grid-column: 1 / -1; }
