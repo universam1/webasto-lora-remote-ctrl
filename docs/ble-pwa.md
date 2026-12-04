@@ -87,6 +87,7 @@ Status notification timing: a change of flags, error, climate state, target, las
 | 5 | Query | none |
 | 6 | TxPower | `[dbm u8 2..20, 0 = Auto]`, sets the radio of the device the PWA is connected to, nothing goes over the air |
 | 7 | HistoryGet | `[maxAgeMin u16 LE, 0 = everything]`, receiver only |
+| 8 | TimeSet | `[epoch u32 LE]` seconds since 1970 UTC, receiver only. Ok sets the time for the history anchors; NotAdopted when NTP already set it; Unsupported for a value before 2023-11 or on the sender. The PWA sends it before every history download |
 
 `cmdId` is non-zero. Ops 0x30 to 0x32 are the provisioning ops (section Provisioning), 0x33 starts a firmware update (section Firmware update), 0x34 and 0x35 change WiFi and MQTT on the normal connection (section Provisioning), the others from 0x20 up are reserved. Result stages: 0 QUEUED, 1 SENT, 2 ACKED, 3 DONE, 4 FAILED. Result codes (`CmdResult`): 0 Pending, 1 Ok, 2 OkUnconfirmed, 3 NotAdopted, 4 Unsupported, 5 Busy, 6 NoBus, 7 BusOff, 8 Timeout, 9 LowMemory. The detail byte is 0. A command with an unknown op, bad length or out-of-range argument is answered FAILED with Unsupported when the cmdId is known. A full command queue answers Busy. Ventilation is not available over CAN.
 
@@ -96,11 +97,15 @@ The PWA subscribes to History, then writes HistoryGet. Result shows QUEUED when 
 
 Each History notification is `[kind u8][seq u8][payload]`. `seq` starts at 0 with the header and counts up per notification, oldest sample first.
 
-- kind 0 header: `[ver u8][cmdId u8][total u16][n1min u16][ageT1 u32][ageT2 u32][periodT1 u8 s][periodT2 u8 s][recBytes u8]`. `total` records follow, the first `n1min` are tier-2 buckets (120 s), the rest are 10 s samples. `ageT1` is the ms since the newest tier-1 sample, `ageT2` the ms since the start of the newest bucket.
+- kind 0 header: `[ver u8][cmdId u8][total u16][n1min u16][ageT1 u32][ageT2 u32][periodT1 u8 s][periodT2 u8 s][recBytes u8]`. `ver` is 2. `total` records follow, the first `n1min` come from the flash log (buckets of 120 s and markers), the rest are 10 s samples from RAM. `ageT1` is the ms since the newest tier-1 sample, `ageT2` the ms since the start of the newest flash bucket of the current run, `0xFFFFFFFF` if there is none. The PWA also accepts `ver` 1.
 - kind 1 data: records of 8 bytes (`history_ring.h` `packRecord`), at most (MTU - 3 - 2) / 8 per notification.
 - kind 2 end: `[chunks u16][records u16][status u8: 0 ok, 1 cut short]`.
 
-Record age: tier 1 record j (0 = oldest) is `ageT1 + (n1 - 1 - j) * periodT1`; tier 2 record j is `ageT2 + (n2 - 1 - j) * periodT2` (start of the bucket). The PWA subtracts the age from its receive time.
+Record age: tier 1 record j (0 = oldest) is `ageT1 + (n1 - 1 - j) * periodT1`. In the flash part the PWA walks backwards: the non-marker records after the last RunStart are the buckets of the current run, the newest has age `ageT2`, each earlier one `periodT2` more. The PWA subtracts the age from its receive time. Earlier runs are dated by their Anchor markers; a run without one is left out and the chart line breaks there.
+
+Marker records have flags bit 5 set and are never valid. RunStart (flags `0x20`) marks a restart or resync, the time before it is unknown. Anchor (flags `0x60`, epoch u32 in bytes 2..5) gives the epoch of the start of the next bucket of that run.
+
+`maxAgeMin` limits the flash part by an estimate of the bucket count; markers add a few records, so the PWA filters by real time. One download carries at most 65535 records (about 91 days of buckets).
 
 ## Handshake (Auth characteristic, no BLE security)
 

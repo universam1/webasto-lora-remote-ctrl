@@ -142,6 +142,7 @@ void startBleTask() {
   g_ble.setUpdateHandler(fwu::requestBle);
   g_ble.setNetHandler(prov::handleNet);
   g_ble.setHistorySource(historySource());
+  g_ble.setTimeHandler(historySetPhoneTime);
   ctx().bleOk.store(true);
   rt::TaskSpec spec = {"bleTask", bleTaskFn, rt::kStackBle, 2, 0, nullptr};
   rt::startTask(spec);

@@ -8,8 +8,9 @@ const H = require('../history.js');
 const MIN = 60000, T0 = Date.UTC(2026, 0, 1, 12, 0, 0);
 const hex = (s) => P.hexToBytes(s.replace(/\s+/g, ''));
 const mk = (t, o) => Object.assign({ t, phase: 1, powerW: 0, fuelUsedMl: 0, coolant: 20, interior: 18, outside: 5, voltage: 12.6, climateStatus: 0, targetC: null }, o || {});
+const marker = (o) => Object.assign({ valid: false, phase: 0, aggregate: false, powerW: 0, fuelUsedMl: 0, interior: null, outside: null, weight: 0, marker: true, anchor: false, anchorMs: null }, o || {});
 const rrec = (o) => Object.assign({ valid: true, phase: 1, aggregate: false, powerW: 0, fuelUsedMl: 0, interior: 18, outside: 5, weight: 1 }, o || {});
-const dl = (recvAt, records, n2) => ({ recvAt, records, n2: n2 || 0, ageT1Ms: 4000, ageT2Ms: 480000, periodT1Ms: 10000, periodT2Ms: 240000 });
+const dl = (recvAt, records, n2, ageT2Ms) => ({ recvAt, records, n2: n2 || 0, ageT1Ms: 4000, ageT2Ms: ageT2Ms === undefined ? 480000 : ageT2Ms, periodT1Ms: 10000, periodT2Ms: 240000 });
 const remoteOf = (t, o) => Object.assign(H.norm(mk(t, o)), { r: 1 });
 
 // header: ver 1, cmd 9, total 3, n2 1, ageT1 4000 ms, ageT2 125000 ms, 10 s, 240 s (4-min buckets), 8 bytes
@@ -51,7 +52,7 @@ test('history reader detects lost, reordered and cut-short data', () => {
   r = P.createHistoryReader();
   assert.strictEqual(r.feed(hex(DATA), 0).state, 'error');                          // data before the header
   r = P.createHistoryReader();
-  assert.strictEqual(r.feed(hex(HDR.replace('00 00 01', '00 00 02')), 0).state, 'error'); // unknown format version
+  assert.strictEqual(r.feed(hex(HDR.replace('00 00 01', '00 00 03')), 0).state, 'error'); // unknown format version
   r = P.createHistoryReader(); r.feed(hex(HDR), 0);
   assert.strictEqual(r.feed(hex('01 01 aabb'), 0).state, 'error');                  // partial record
 });
@@ -174,4 +175,46 @@ test('the tier period survives rows() / load() and merge; old rows without it st
   const old = H.pack(H.norm(mk(T0))).slice(0, -1);  // row written by an older PWA version
   assert.strictEqual(H.unpack(old).p, undefined);
   assert.strictEqual(H.merge([H.norm(mk(T0, { r: 1, p: 10000 })), H.norm(mk(T0 + 1, { r: 1, p: 240000 }))]).p, 240000);
+});
+
+test('OP.TIME_SET encodes the epoch little endian', () => {
+  assert.strictEqual(P.OP.TIME_SET, 8);
+  assert.deepStrictEqual(Array.from(P.encodeCommand(8, 3, { epochS: 0x6A1B2C3D })), [8, 3, 0x3D, 0x2C, 0x1B, 0x6A]);
+});
+
+test('history reader accepts version 2 and parses markers and anchors', () => {
+  const r = P.createHistoryReader();
+  // v2 header, 2 flash records (RunStart, Anchor 0x6A1B2C3D), 0 tier 1
+  assert.strictEqual(r.feed(hex('00 00 02 09 0200 0200 a00f0000 ffffffff 0a f0 08'), 0).state, 'more');
+  assert.strictEqual(r.feed(hex('01 01 20 00 0000 0000 ff 00   60 00 3d2c 1b6a ff 00'), 0).state, 'more');
+  assert.strictEqual(r.feed(hex('02 02 0200 0200 00'), 0).state, 'done');
+  const [a, b] = r.result().records;
+  assert.deepStrictEqual([a.marker, a.anchor, a.valid], [true, false, false]);
+  assert.deepStrictEqual([b.marker, b.anchor, b.anchorMs], [true, true, 0x6A1B2C3D * 1000]);
+  assert.strictEqual(r.result().ageT2Ms, 0xFFFFFFFF);
+});
+
+test('fromReceiver: earlier runs are dated by their anchors, an undated run is left out', () => {
+  const NOW = T0 + 600 * MIN, E = 1700000000000;
+  const b = (o) => rrec(Object.assign({ aggregate: true, weight: 24 }, o));
+  const recs = [
+    marker(), b({ interior: 10 }), marker({ anchor: true, anchorMs: E + 240000 }), b({ interior: 11 }), b({ interior: 12 }),  // run 1: anchor says bucket 1 starts at E + 4 min
+    marker(), b({ interior: 20 }), b({ interior: 21 }),                                                                        // run 2 without anchor
+    marker(), b({ interior: 30 }), b({ interior: 31 }), rrec({ interior: 40 })                                                 // current run
+  ];
+  const s = H.fromReceiver(dl(NOW, recs, 11, 480000));
+  assert.deepStrictEqual(s.map((x) => x.interior), [10, 11, 12, 30, 31, 40]);
+  assert.strictEqual(s[0].t, E + 115000);
+  assert.strictEqual(s[1].t, E + 240000 + 115000);
+  assert.strictEqual(s[2].t, s[1].t + 240000);
+  assert.strictEqual(s[4].t, NOW - 480000 + 115000);   // newest bucket of the current run: ageT2
+  assert.strictEqual(s[3].t, s[4].t - 240000);
+  assert.deepStrictEqual(s.map((x) => x.g), [1, 0, 0, 1, 0, 0]);  // run 2 was dropped and the current run starts a new line
+});
+
+test('fromReceiver: no bucket of the current run in the stream', () => {
+  const NOW = T0 + 60 * MIN;
+  const s = H.fromReceiver(dl(NOW, [marker(), rrec({ aggregate: true, interior: 5 }), marker(), rrec()], 3, 0xFFFFFFFF));
+  assert.strictEqual(s.length, 1);
+  assert.strictEqual(s[0].interior, 18);  // only the tier-1 record: the first run has no anchor
 });

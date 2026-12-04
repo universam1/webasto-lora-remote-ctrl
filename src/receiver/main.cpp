@@ -98,7 +98,7 @@ void setup() {
   rt::logHeap("netTask (WiFi/MQTT objects)");
 #endif
   rx::startPowerTask();  // after BLE and the net task: it switches them
-  rx::historyBegin();  // mutex only; the buffers are allocated by ctrlTask after the first WiFi connect
+  rx::historyBegin();  // opens the flash log (scans the sector headers)
   Serial.println("[setup] tasks started. Serial: txpower <2..20>|min|std|power|auto | sleep | update");
   // The Arduino loopTask (8 KB stack, CONFIG_ARDUINO_LOOP_STACK_SIZE) only ran setup(): loop() has no work, the
   // serial console is read by uiTask and serialEvent() is not used. Deleting it returns its stack and TCB to the

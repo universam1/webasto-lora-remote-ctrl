@@ -184,8 +184,8 @@
   function requestHistory() {
     histAsked = true;
     var last = hist.last(), now = Date.now(), age = last ? Math.ceil((now - last.t) / MIN) + 2 : 0;
-    if (age >= 24 * 60) age = 0;  // 0 = everything the receiver has (24 h at most)
-    ble.fetchHistory(age).then(function (r) {
+    if (age >= 24 * 60) age = 24 * 60;  // the app keeps 24 h
+    (ble.setTime ? ble.setTime() : Promise.resolve()).then(function () { return ble.fetchHistory(age); }).then(function (r) {
       if (!r.ok && !r.unsupported) toast(_t('Verlauf vom Receiver konnte nicht geladen werden: {0}', r.text), 'err');
     });
   }

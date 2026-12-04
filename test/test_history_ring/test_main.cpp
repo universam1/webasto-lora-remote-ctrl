@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <vector>
+#include "../../lib/webasto_core/history_core.h"
 #include "../../lib/webasto_core/history_download.h"
 
 using namespace wh::hist;
@@ -10,7 +11,6 @@ void setUp() {}
 void tearDown() {}
 
 static Record g_t1[kT1Slots];
-static Record g_t2[kT2Slots];
 
 static Sample mk(uint8_t phase, int16_t in, int16_t out, uint8_t power = 0, uint16_t fuel = 0) {
   Sample s;
@@ -23,23 +23,6 @@ static Sample mk(uint8_t phase, int16_t in, int16_t out, uint8_t power = 0, uint
   return s;
 }
 
-static Ring* newRing() {
-  static Ring r;
-  memset(g_t1, 0, sizeof(g_t1));
-  memset(g_t2, 0, sizeof(g_t2));
-  TEST_ASSERT_TRUE(r.init(g_t1, kT1Slots, g_t2, kT2Slots));
-  return &r;
-}
-
-static std::vector<Record> readAll(const Ring& r, const Plan& p) {
-  std::vector<Record> v;
-  for (uint16_t i = 0; i < p.total(); i++) {
-    Record x;
-    TEST_ASSERT_TRUE(r.read(p, i, x));
-    v.push_back(x);
-  }
-  return v;
-}
 
 void test_record_size_and_pack() {
   TEST_ASSERT_EQUAL(8, sizeof(Record));
@@ -71,242 +54,289 @@ void test_outside_encoding() {
   TEST_ASSERT_EQUAL(254, encodeOutside(3000));
 }
 
-void test_ordering_tier1_only() {
-  Ring* r = newRing();
-  uint32_t t = 1000;
-  for (int i = 0; i < 100; i++) {
-    r->advance(t, mk(1, (int16_t)(100 + i), 50));
-    t += kPeriodMs;
+
+// ---- fake NOR: writes only clear bits, erase per sector, optional cut-off ----
+struct FakeNor : NorIo {
+  std::vector<uint8_t> m;
+  uint32_t n;
+  int failWriteAfter = -1;  // number of writes that still work, -1 = all
+  explicit FakeNor(uint32_t sectors) : m(sectors * kSectorBytes, 0xFF), n(sectors) {}
+  uint32_t sectorCount() override { return n; }
+  bool read(uint32_t off, void* b, size_t l) override { memcpy(b, &m[off], l); return true; }
+  bool write(uint32_t off, const void* b, size_t l) override {
+    if (failWriteAfter == 0) {  // torn: half of the bytes land
+      for (size_t i = 0; i < l / 2; i++) m[off + i] &= ((const uint8_t*)b)[i];
+      return false;
+    }
+    if (failWriteAfter > 0) failWriteAfter--;
+    for (size_t i = 0; i < l; i++) m[off + i] &= ((const uint8_t*)b)[i];
+    return true;
   }
-  Plan p = r->makePlan(t - kPeriodMs, 0);
-  TEST_ASSERT_EQUAL(100, p.n1);
-  TEST_ASSERT_EQUAL(0, p.n2);
-  std::vector<Record> v = readAll(*r, p);
-  for (int i = 0; i < 100; i++) TEST_ASSERT_EQUAL(100 + i, v[i].interior_dC);
-  TEST_ASSERT_EQUAL(0, p.ageT1Ms);
+  bool eraseSector(uint32_t s) override { memset(&m[s * kSectorBytes], 0xFF, kSectorBytes); return true; }
+};
+
+static void rec8(uint8_t* o, uint32_t v) { memset(o, 0, 8); memcpy(o, &v, 4); }
+static uint32_t val(const uint8_t* o) { uint32_t v; memcpy(&v, o, 4); return v; }
+
+void test_log_append_read_and_reboot() {
+  FakeNor nor(4);
+  FlashLog l;
+  TEST_ASSERT_TRUE(l.begin(&nor));
+  TEST_ASSERT_EQUAL(0, l.head());
+  uint8_t b[8];
+  for (uint32_t i = 0; i < 1000; i++) { rec8(b, i); TEST_ASSERT_TRUE(l.append(b)); }
+  TEST_ASSERT_EQUAL(1000, l.head());
+  FlashLog l2;
+  TEST_ASSERT_TRUE(l2.begin(&nor));
+  TEST_ASSERT_EQUAL(1000, l2.head());
+  TEST_ASSERT_EQUAL(0, l2.oldest());
+  for (uint32_t i = 0; i < 1000; i += 37) { TEST_ASSERT_TRUE(l2.read(i, b)); TEST_ASSERT_EQUAL(i, val(b)); }
+  TEST_ASSERT_FALSE(l2.read(1000, b));
 }
 
-void test_empty() {
-  Ring* r = newRing();
-  Plan p = r->makePlan(5000, 0);
-  TEST_ASSERT_EQUAL(0, p.total());
-  TEST_ASSERT_TRUE(r->empty());
+void test_log_wraps_and_drops_oldest() {
+  FakeNor nor(3);
+  FlashLog l;
+  l.begin(&nor);
+  uint8_t b[8];
+  const uint32_t total = kEntriesPerSector * 5 + 17;
+  for (uint32_t i = 0; i < total; i++) { rec8(b, i); l.append(b); }
+  TEST_ASSERT_EQUAL(total, l.head());
+  FlashLog r;
+  r.begin(&nor);
+  TEST_ASSERT_EQUAL(total, r.head());
+  TEST_ASSERT_EQUAL(l.oldest(), r.oldest());
+  TEST_ASSERT_TRUE(r.oldest() >= total - 3 * kEntriesPerSector);
+  TEST_ASSERT_FALSE(r.read(r.oldest() - 1, b));
+  TEST_ASSERT_TRUE(r.read(r.oldest(), b));
+  TEST_ASSERT_EQUAL(r.oldest(), val(b));
+  TEST_ASSERT_TRUE(r.read(total - 1, b));
+  TEST_ASSERT_EQUAL(total - 1, val(b));
 }
 
-void test_tier_handover_and_aggregation() {
-  Ring* r = newRing();
-  uint32_t t = 0;
-  const uint32_t B = kBucketSlots;
-  for (uint32_t i = 0; i < kT1Slots + 2 * B; i++) {
-    Sample s = mk(i == 2 ? 2 : 1, (int16_t)(100 + i), 20, (uint8_t)(i * 2), (uint16_t)(i * 3));
-    r->advance(t, s);
-    t += kPeriodMs;
+void test_log_torn_entry_is_skipped() {
+  FakeNor nor(4);
+  FlashLog l;
+  l.begin(&nor);
+  uint8_t b[8];
+  for (uint32_t i = 0; i < 5; i++) { rec8(b, i); l.append(b); }
+  nor.failWriteAfter = 0;
+  rec8(b, 5);
+  TEST_ASSERT_FALSE(l.append(b));  // cut by a power loss
+  FlashLog r;
+  r.begin(&nor);
+  TEST_ASSERT_EQUAL(6, r.head());  // the dirty entry is not reused
+  TEST_ASSERT_FALSE(r.read(5, b));
+  rec8(b, 6);
+  nor.failWriteAfter = -1;
+  TEST_ASSERT_TRUE(r.append(b));
+  TEST_ASSERT_TRUE(r.read(6, b));
+  TEST_ASSERT_EQUAL(6, val(b));
+  TEST_ASSERT_TRUE(r.read(4, b));
+}
+
+void test_log_garbage_and_empty_flash() {
+  FakeNor nor(4);
+  for (auto& x : nor.m) x = 0x5A;  // not a log
+  FlashLog l;
+  TEST_ASSERT_TRUE(l.begin(&nor));
+  TEST_ASSERT_EQUAL(0, l.head());
+  uint8_t b[8];
+  rec8(b, 42);
+  TEST_ASSERT_TRUE(l.append(b));  // opens (erases) sector 0
+  TEST_ASSERT_TRUE(l.read(0, b));
+  TEST_ASSERT_EQUAL(42, val(b));
+  FakeNor one(1);
+  FlashLog bad;
+  TEST_ASSERT_FALSE(bad.begin(&one));
+  TEST_ASSERT_FALSE(bad.begin(nullptr));
+}
+
+void test_log_sector_opened_but_empty_at_reboot() {
+  FakeNor nor(4);
+  FlashLog l;
+  l.begin(&nor);
+  uint8_t b[8];
+  for (uint32_t i = 0; i < kEntriesPerSector; i++) { rec8(b, i); l.append(b); }
+  nor.failWriteAfter = 1;  // the next sector is erased and gets its header, the entry is cut
+  rec8(b, 999);
+  l.append(b);
+  FlashLog r;
+  r.begin(&nor);
+  TEST_ASSERT_TRUE(r.head() >= kEntriesPerSector);
+  TEST_ASSERT_TRUE(r.read(kEntriesPerSector - 1, b));
+  TEST_ASSERT_EQUAL(kEntriesPerSector - 1, val(b));
+}
+
+static Record g_t1b[kT1Slots];
+
+struct Hist {
+  FakeNor nor;
+  History h;
+  uint32_t t = 100000;
+  explicit Hist(uint32_t sectors = 8) : nor(sectors) {
+    TEST_ASSERT_TRUE(h.init(g_t1b, kT1Slots));
+    h.attach(&nor);
   }
-  TEST_ASSERT_EQUAL(kT1Slots, r->count1());
-  TEST_ASSERT_EQUAL(2, r->count2());
-  Plan p = r->makePlan(t - kPeriodMs, 0);
-  TEST_ASSERT_EQUAL(2, p.n2);
-  TEST_ASSERT_EQUAL(kT1Slots, p.n1);
-  Record b0, b1;
-  TEST_ASSERT_TRUE(r->read(p, 0, b0));
-  TEST_ASSERT_TRUE(r->read(p, 1, b1));
-  TEST_ASSERT_EQUAL(2, phaseOf(b0));  // a heating bucket stays a heating bucket
-  TEST_ASSERT_EQUAL(1, phaseOf(b1));
-  // interior 100..100+B-1: mean 100 + (B-1)/2, a .5 is rounded up (B even: 100 + B/2)
-  TEST_ASSERT_EQUAL(0, B % 2);
-  TEST_ASSERT_EQUAL(100 + B / 2, b0.interior_dC);
-  TEST_ASSERT_EQUAL((B - 1) * 3, b0.fuelUsedMl);  // max
-  TEST_ASSERT_EQUAL(B - 1, b0.powerRaw);          // mean of 0,2,..,2(B-1) = B-1
-  TEST_ASSERT_EQUAL(B, b0.weight);
-  TEST_ASSERT_TRUE(b0.flags & kFlagAggregate);
-  Record f;
-  TEST_ASSERT_TRUE(r->read(p, 2, f));  // first tier-1 record follows the last bucket
-  TEST_ASSERT_EQUAL(100 + 2 * B, f.interior_dC);
-  TEST_ASSERT_EQUAL((kT1Slots + 2 * B - 1 - B) * kPeriodMs, p.ageT2Ms);
-}
-
-void test_partial_bucket_in_download() {
-  Ring* r = newRing();
-  uint32_t t = 0;
-  for (uint32_t i = 0; i < kT1Slots + kBucketSlots + 2u; i++) {  // bucket 0 complete, bucket 1 holds 2
-    r->advance(t, mk(1, 200, 50));
-    t += kPeriodMs;
+  void run(uint32_t slots, int16_t base = 100) {
+    for (uint32_t i = 0; i < slots; i++) { h.advance(t, mk(1, (int16_t)(base + i), 50)); t += kPeriodMs; }
   }
-  Plan p = r->makePlan(t - kPeriodMs, 0);
-  TEST_ASSERT_EQUAL(2, p.n2);  // includes the accumulator
-  Record b1;
-  TEST_ASSERT_TRUE(r->read(p, 1, b1));
-  TEST_ASSERT_EQUAL(2, b1.weight);
-  TEST_ASSERT_EQUAL(200, b1.interior_dC);
-}
+};
 
-void test_invalid_slots_and_gap_catchup() {
-  Ring* r = newRing();
-  uint32_t t = 0;
-  r->advance(t, mk(1, 200, 50));
-  t += kPeriodMs;
-  Sample bad;  // invalid
-  r->advance(t, bad);
-  t += kPeriodMs;
-  t += 4 * kPeriodMs;  // the caller stalls: missed slots are invalid, the first one carries the sample
-  uint32_t n = r->advance(t, mk(1, 210, 50));
-  TEST_ASSERT_EQUAL(5, n);
-  Plan p = r->makePlan(t, 0);
-  TEST_ASSERT_EQUAL(7, p.n1);
-  std::vector<Record> v = readAll(*r, p);
-  TEST_ASSERT_TRUE(isValid(v[0]));
-  TEST_ASSERT_FALSE(isValid(v[1]));
-  TEST_ASSERT_TRUE(isValid(v[2]));
-  TEST_ASSERT_FALSE(isValid(v[3]));
-  TEST_ASSERT_FALSE(isValid(v[6]));
-  TEST_ASSERT_EQUAL(kUnknownDC, v[1].interior_dC);
-}
-
-void test_bucket_all_invalid_and_unknown_values() {
-  Ring* r = newRing();
-  uint32_t t = 0;
-  Sample bad;
-  for (uint32_t i = 0; i < kT1Slots + 2u * kBucketSlots; i++) {
-    if (i < kBucketSlots) r->advance(t, bad);
-    else r->advance(t, mk(1, i == kBucketSlots ? kUnknownDC : 150, kUnknownDC));
-    t += kPeriodMs;
+static std::vector<Record> all(History& h, const Plan& p) {
+  std::vector<Record> v;
+  for (uint16_t i = 0; i < p.total(); i++) {
+    Record r;
+    TEST_ASSERT_TRUE(h.read(p, i, r));
+    v.push_back(r);
   }
-  Plan p = r->makePlan(t - kPeriodMs, 0);
-  Record b0, b1;
-  r->read(p, 0, b0);
-  r->read(p, 1, b1);
-  TEST_ASSERT_FALSE(isValid(b0));
-  TEST_ASSERT_TRUE(isValid(b1));
-  TEST_ASSERT_EQUAL(150, b1.interior_dC);  // the unknown slot does not pull the mean down
-  TEST_ASSERT_EQUAL(0xFF, b1.outsideRaw);
+  return v;
 }
 
-void test_phase_dominant_without_heating() {
-  Acc a;
-  a.reset(0);
-  a.add(makeRecord(mk(1, 100, 0)));
-  a.add(makeRecord(mk(4, 100, 0)));
-  a.add(makeRecord(mk(4, 100, 0)));
-  TEST_ASSERT_EQUAL(4, phaseOf(a.finish()));
+void test_history_buckets_go_to_flash_at_once() {
+  Hist x;
+  x.run(30);  // 2 complete buckets, nothing aged out of tier 1 yet
+  TEST_ASSERT_EQUAL(1 + 2, x.h.log().head());  // RunStart + 2 buckets
+  Plan p = x.h.plan(x.t, 0);
+  TEST_ASSERT_EQUAL(30, p.n1);  // flash part ends where tier 1 begins: the boundary is before slot 0
 }
 
-void test_max_age_filter() {
-  Ring* r = newRing();
-  uint32_t t = 0;
-  for (uint32_t i = 0; i < kT1Slots + 10u * kBucketSlots; i++) {  // 10 buckets in tier 2
-    r->advance(t, mk(1, (int16_t)i, 50));
-    t += kPeriodMs;
-  }
-  uint32_t now = t - kPeriodMs + 3000;  // 3 s after the newest sample
-  Plan all = r->makePlan(now, 0);
-  TEST_ASSERT_EQUAL(10, all.n2);
-  TEST_ASSERT_EQUAL(kT1Slots, all.n1);
-  // 5 min = 300 s: 3 s + 29 * 10 s = 293 s fits, 30 * 10 s does not -> 30 slots
-  Plan p5 = r->makePlan(now, 5 * 60000);
-  TEST_ASSERT_EQUAL(0, p5.n2);
-  TEST_ASSERT_EQUAL(30, p5.n1);
-  Record f;
-  r->read(p5, 0, f);
-  TEST_ASSERT_EQUAL(kT1Slots + 10 * kBucketSlots - 30, f.interior_dC);
-  Plan p2 = r->makePlan(now, kT1Slots * kPeriodMs + 5 * 60000UL);  // all of tier 1 and 5 min of tier 2
-  TEST_ASSERT_EQUAL(kT1Slots, p2.n1);
-  TEST_ASSERT_TRUE(p2.n2 > 0 && p2.n2 < 10);
-  Plan none = r->makePlan(now + 3600000UL, 60000);
+void test_history_plan_ordering_and_overlap() {
+  Hist x;
+  x.run(kT1Slots + 100);
+  Plan p = x.h.plan(x.t, 0);
+  // tier 1 starts at a bucket boundary, the flash part holds the buckets before it, no duplicates
+  TEST_ASSERT_EQUAL(0, p.firstSeq % kBucketSlots);
+  TEST_ASSERT_EQUAL(kT1Slots + 100 - p.firstSeq, p.n1);
+  std::vector<Record> v = all(x.h, p);
+  TEST_ASSERT_TRUE(isMarker(v[0]));  // RunStart
+  const uint32_t buckets = p.n2 - 1;
+  TEST_ASSERT_EQUAL(p.firstSeq / kBucketSlots, buckets);
+  TEST_ASSERT_EQUAL(100 + p.firstSeq, v[p.n2].interior_dC);  // first tier-1 record follows
+  TEST_ASSERT_EQUAL((int16_t)(100 + p.firstSeq - kBucketSlots + 6), v[p.n2 - 1].interior_dC);  // mean of 12 slots
+  TEST_ASSERT_TRUE(v[p.n2 - 1].flags & kFlagAggregate);
+  // age of the newest flash bucket = age of its first slot
+  TEST_ASSERT_EQUAL(x.h.ring().ageMs(x.t, p.firstSeq - kBucketSlots), p.ageT2Ms);
+}
+
+void test_history_max_age() {
+  Hist x;
+  x.run(kT1Slots + 600);
+  Plan a = x.h.plan(x.t, 0);
+  Plan p30 = x.h.plan(x.t, 5 * 60 * 1000);  // 5 min: tier 1 only
+  TEST_ASSERT_EQUAL(0, p30.n2);
+  TEST_ASSERT_EQUAL(30, p30.n1);
+  Plan p2h = x.h.plan(x.t, 2 * 3600 * 1000);
+  TEST_ASSERT_TRUE(p2h.n2 > 0 && p2h.n2 < a.n2);
+  TEST_ASSERT_EQUAL(a.n1, p2h.n1);
+  Plan none = x.h.plan(x.t + 10 * 3600000u, 60000);
   TEST_ASSERT_EQUAL(0, none.total());
 }
 
-void test_wraparound_tier2() {
-  Ring* r = newRing();
-  uint32_t t = 0;
-  const uint32_t slots = (uint32_t)kT1Slots + (uint32_t)kT2Slots * kBucketSlots + 5 * kBucketSlots + 3;
-  for (uint32_t i = 0; i < slots; i++) {
-    r->advance(t, mk(1, (int16_t)(i / kBucketSlots % 1000), 50));
-    t += kPeriodMs;
-  }
-  TEST_ASSERT_EQUAL(kT2Slots, r->count2());
-  Plan p = r->makePlan(t - kPeriodMs, 0);
-  TEST_ASSERT_EQUAL(kT2Slots + 1, p.n2);  // + partial accumulator
-  std::vector<Record> v = readAll(*r, p);
-  for (size_t i = 1; i < p.n2; i++) TEST_ASSERT_EQUAL((v[i - 1].interior_dC + 1) % 1000, v[i].interior_dC);
+void test_history_restart_adds_run_start_and_keeps_data() {
+  Hist x;
+  x.run(100);
+  const uint32_t before = x.h.log().head();
+  History h2;
+  static Record t1[kT1Slots];
+  h2.init(t1, kT1Slots);
+  h2.attach(&x.nor);
+  TEST_ASSERT_EQUAL(before + 1, h2.log().head());
+  h2.advance(5000, mk(1, 1, 1));
+  Plan p = h2.plan(5000, 0);
+  TEST_ASSERT_EQUAL(1, p.n1);
+  TEST_ASSERT_TRUE(p.n2 >= before);  // old run is still in the stream
+  Record r;
+  TEST_ASSERT_TRUE(h2.read(p, p.n2 - 1, r));
+  TEST_ASSERT_TRUE(isMarker(r) && !isAnchor(r));  // RunStart of the new run
 }
 
-void test_48h_simulation() {
-  Ring* r = newRing();
-  const uint32_t period = kPeriodMs;
-  uint32_t t = 12345;
-  const uint32_t total = (48UL * 3600 * 1000) / period;
-  for (uint32_t i = 0; i < total; i++) {
-    const uint32_t min = i * period / 60000;
-    const bool heat = (min % 180) < 20;
-    Sample s = mk(heat ? 2 : 1, (int16_t)(150 + (i % 50)), 30, heat ? 90 : 0, (uint16_t)(i % 5000));
-    if (i % 997 == 0) s.valid = false;
-    r->advance(t, s);
-    t += period;
-    TEST_ASSERT_TRUE(r->count1() <= kT1Slots);
-    TEST_ASSERT_TRUE(r->count2() <= kT2Slots);
+void test_history_anchors() {
+  Hist x;
+  x.run(5);
+  TEST_ASSERT_TRUE(x.h.setTime(1750000000u, x.t));
+  TEST_ASSERT_FALSE(x.h.setTime(1000, x.t));  // below kMinEpoch
+  x.run(60);
+  uint8_t b[8];
+  uint32_t anchors = 0, firstEpoch = 0;
+  for (uint32_t i = x.h.log().oldest(); i < x.h.log().head(); i++) {
+    TEST_ASSERT_TRUE(x.h.log().read(i, b));
+    Record r = unpackRecord(b);
+    if (isAnchor(r)) { if (!anchors) firstEpoch = anchorEpoch(r); anchors++; }
   }
-  uint32_t now = t - period;
-  Plan p = r->makePlan(now, 0);
+  TEST_ASSERT_EQUAL(1, anchors);  // first one only, the clock stays consistent afterwards
+  // slot 12 starts the 2nd bucket: 7 slots after setTime (now is slot 5): epoch + 70 s
+  TEST_ASSERT_EQUAL(1750000000u + 7 * 10, firstEpoch);
+  // a clock jump of 10 minutes writes a new anchor
+  x.h.setTime(1750000000u + 600 + 65 * 10, x.t);
+  x.run(30);
+  anchors = 0;
+  for (uint32_t i = x.h.log().oldest(); i < x.h.log().head(); i++) {
+    x.h.log().read(i, b);
+    if (isAnchor(unpackRecord(b))) anchors++;
+  }
+  TEST_ASSERT_EQUAL(2, anchors);
+}
+
+void test_history_without_partition_is_tier1_only() {
+  History h;
+  static Record t1[kT1Slots];
+  h.init(t1, kT1Slots);
+  h.attach(nullptr);
+  TEST_ASSERT_FALSE(h.logReady());
+  uint32_t t = 0;
+  for (int i = 0; i < 400; i++) { h.advance(t, mk(1, i, 0)); t += kPeriodMs; }
+  Plan p = h.plan(t, 0);
+  TEST_ASSERT_EQUAL(0, p.n2);
   TEST_ASSERT_EQUAL(kT1Slots, p.n1);
-  TEST_ASSERT_TRUE(p.n2 >= kT2Slots - 1);
-  const uint32_t span = p.ageT2Ms + (uint32_t)(p.n2 - 1) * kBucketSlots * period;
-  TEST_ASSERT_TRUE(span >= 23UL * 3600 * 1000);
-  TEST_ASSERT_TRUE(span <= 25UL * 3600 * 1000);
-  Record x;
-  uint32_t prevAge = 0xFFFFFFFFu;
-  int heatBuckets = 0;
-  for (uint16_t i = 0; i < p.total(); i++) {
-    TEST_ASSERT_TRUE(r->read(p, i, x));
-    uint32_t age = i < p.n2 ? p.ageT2Ms + (uint32_t)(p.n2 - 1 - i) * kBucketSlots * period
-                            : p.ageT1Ms + (uint32_t)(p.n2 + p.n1 - 1 - i) * period;
-    TEST_ASSERT_TRUE(age < prevAge);
-    prevAge = age;
-    if (i < p.n2 && isValid(x) && phaseOf(x) == 2) heatBuckets++;
+}
+
+void test_history_stall_starts_new_run() {
+  Hist x;
+  x.run(20);
+  const uint32_t h0 = x.h.log().head();
+  x.t += (kT1Slots + 50) * kPeriodMs;
+  x.h.advance(x.t, mk(1, 5, 5));
+  TEST_ASSERT_TRUE(x.h.log().head() > h0);
+  uint8_t b[8];
+  x.h.log().read(x.h.log().head() - 1, b);
+  TEST_ASSERT_TRUE(isMarker(unpackRecord(b)));
+  TEST_ASSERT_EQUAL(1, x.h.ring().count1());
+}
+
+void test_history_millis_wrap() {
+  Hist x;
+  x.t = 0xFFFFFFFFu - 50 * kPeriodMs;
+  x.run(200);
+  Plan p = x.h.plan(x.t, 0);
+  TEST_ASSERT_EQUAL(200 - p.firstSeq, p.n1);
+  TEST_ASSERT_EQUAL(20000, x.h.ring().ageMs(x.t, 198));
+}
+
+void test_history_flash_lap_keeps_plan_valid() {
+  Hist x(3);  // 3 sectors = about 1200 entries
+  x.run(kEntriesPerSector * 3 * kBucketSlots + 500);
+  Plan p = x.h.plan(x.t, 0);
+  TEST_ASSERT_TRUE(p.n2 > 0 && p.n2 <= 3 * kEntriesPerSector);
+  std::vector<Record> v = all(x.h, p);
+  TEST_ASSERT_EQUAL(p.total(), v.size());
+}
+
+struct TestSource : Source {
+  History* h;
+  bool ok = true;
+  bool allowed() override { return ok; }
+  Plan plan(uint32_t now, uint32_t maxAge) override { return h->plan(now, maxAge); }
+  uint8_t read(const Plan& p, uint16_t from, Record* out, uint8_t max) override {
+    uint8_t n = 0;
+    for (; n < max && from + n < p.total(); n++) {
+      Record x;
+      if (!h->read(p, (uint16_t)(from + n), x)) x = makeInvalid();
+      out[n] = x;
+    }
+    return n;
   }
-  TEST_ASSERT_TRUE(heatBuckets > 20);
-}
-
-void test_millis_wrap() {
-  Ring* r = newRing();
-  uint32_t t = 0xFFFFFFFFu - 25 * kPeriodMs + 1;  // wraps after 25 slots
-  for (int i = 0; i < 100; i++) {
-    r->advance(t, mk(1, (int16_t)i, 50));
-    t += kPeriodMs;
-  }
-  uint32_t now = t - kPeriodMs + 4000;
-  Plan p = r->makePlan(now, 0);
-  TEST_ASSERT_EQUAL(100, p.n1);
-  TEST_ASSERT_EQUAL(4000, p.ageT1Ms);
-  TEST_ASSERT_EQUAL(4000 + 99 * kPeriodMs, r->ageMs(now, 0));
-  Plan q = r->makePlan(now, 4000 + 10 * kPeriodMs);
-  TEST_ASSERT_EQUAL(11, q.n1);
-  Record f;
-  r->read(q, 0, f);
-  TEST_ASSERT_EQUAL(89, f.interior_dC);
-}
-
-void test_stall_longer_than_tier1_resyncs() {
-  Ring* r = newRing();
-  r->advance(0, mk(1, 1, 1));
-  uint32_t n = r->advance(100UL * 3600 * 1000, mk(1, 2, 2));  // 100 h later
-  TEST_ASSERT_TRUE(n <= (uint32_t)kT1Slots + kBucketSlots + 1);
-  Plan p = r->makePlan(100UL * 3600 * 1000, 0);
-  TEST_ASSERT_TRUE(p.n1 > 0);
-  Record x;
-  TEST_ASSERT_TRUE(r->read(p, (uint16_t)(p.total() - 1), x));
-}
-
-void test_read_after_aging_out() {
-  Ring* r = newRing();
-  uint32_t t = 0;
-  for (uint32_t i = 0; i < kT1Slots; i++) { r->advance(t, mk(1, (int16_t)i, 50)); t += kPeriodMs; }
-  Plan p = r->makePlan(t, 0);
-  for (int i = 0; i < 3; i++) { r->advance(t, mk(1, 999, 50)); t += kPeriodMs; }  // slot 0 is overwritten
-  Record x;
-  TEST_ASSERT_FALSE(r->read(p, 0, x));
-  TEST_ASSERT_TRUE(r->read(p, 3, x));
-  TEST_ASSERT_EQUAL(3, x.interior_dC);
-}
+};
 
 void test_ble_header_and_chunks() {
   Plan p;
@@ -319,7 +349,7 @@ void test_ble_header_and_chunks() {
   TEST_ASSERT_EQUAL(19, n);
   TEST_ASSERT_EQUAL(kKindHeader, b[0]);
   TEST_ASSERT_EQUAL(0, b[1]);
-  TEST_ASSERT_EQUAL(1, b[2]);
+  TEST_ASSERT_EQUAL(2, b[2]);
   TEST_ASSERT_EQUAL(9, b[3]);
   TEST_ASSERT_EQUAL(1020, get16(b + 4));
   TEST_ASSERT_EQUAL(300, get16(b + 6));
@@ -353,82 +383,6 @@ void test_ble_header_and_chunks() {
   TEST_ASSERT_FALSE(decodeHistoryRequest(req, 3, 7, id, m));
 }
 
-void test_full_download_chunk_count() {
-  const size_t per = recordsPerChunk(244);
-  const size_t chunks = (size_t)(kT1Slots + kT2Slots + per - 1) / per;
-  TEST_ASSERT_EQUAL((kT1Slots + kT2Slots + 29) / 30, chunks);
-  TEST_ASSERT_EQUAL(35, chunks);  // 1050 records / 30
-}
-
-void test_sizes_24h_in_8400_bytes() {
-  TEST_ASSERT_EQUAL(120000, kBucketPeriodMs);
-  TEST_ASSERT_EQUAL(3600000UL, (uint32_t)kT1Slots * kPeriodMs);              // tier 1: 1 h
-  TEST_ASSERT_EQUAL(23UL * 3600000UL, (uint32_t)kT2Slots * kBucketPeriodMs);  // tier 2: 23 h
-  TEST_ASSERT_EQUAL(8400, (size_t)(kT1Slots + kT2Slots) * kRecordBytes);
-}
-
-void test_choose_sizes() {
-  Sizes f, h, q;
-  f.t1 = kT1Slots;
-  f.t2 = kT2Slots;
-  h.t1 = kT1Slots / 2;
-  h.t2 = kT2Slots / 2;
-  q.t1 = kT1Slots / 4;
-  q.t2 = kT2Slots / 4;
-  const size_t full = f.bytes(), half = h.bytes(), quarter = q.bytes();
-  TEST_ASSERT_EQUAL((kT1Slots + kT2Slots) * kRecordBytes, full);
-  TEST_ASSERT_EQUAL(8400, full);
-  TEST_ASSERT_TRUE(half < full && quarter < half && quarter > 0);
-  const size_t m = 24 * 1024;
-  Sizes s = chooseSizes(100000, 60000, m);
-  TEST_ASSERT_EQUAL(kT1Slots, s.t1);
-  TEST_ASSERT_EQUAL(kT2Slots, s.t2);
-  s = chooseSizes(m + full, m + full, m);  // exactly the margin left: full
-  TEST_ASSERT_EQUAL(kT1Slots, s.t1);
-  s = chooseSizes(m + full - 1, 60000, m);  // full does not leave the margin, half does
-  TEST_ASSERT_EQUAL(kT1Slots / 2, s.t1);
-  TEST_ASSERT_EQUAL(kT2Slots / 2, s.t2);
-  s = chooseSizes(m + half - 1, 60000, m);  // quarter fits
-  TEST_ASSERT_EQUAL(kT1Slots / 4, s.t1);
-  TEST_ASSERT_EQUAL(kT2Slots / 4, s.t2);
-  s = chooseSizes(m + quarter - 1, 60000, m);  // nothing fits
-  TEST_ASSERT_EQUAL(0, s.t1);
-  s = chooseSizes(m - 1, 60000, m);  // already under the margin (no unsigned underflow)
-  TEST_ASSERT_EQUAL(0, s.t1);
-  s = chooseSizes(200000, half - 1, m);  // largest block too small for full and half
-  TEST_ASSERT_EQUAL(kT1Slots / 4, s.t1);
-  s = chooseSizes(200000, quarter - 1, m);  // too small for everything
-  TEST_ASSERT_EQUAL(0, s.t1);
-}
-
-void test_alloc_trigger_mqtt() {
-  AllocTrigger a(60000, 10000);
-  const uint32_t t0 = 0xFFFFFFFFu - 20000;  // survives the millis() wrap
-  TEST_ASSERT_EQUAL(AllocTrigger::NotYet, a.update(t0, 0));
-  TEST_ASSERT_EQUAL(AllocTrigger::NotYet, a.update(t0 + 15000, 1));  // WiFi up (PEAP done)
-  TEST_ASSERT_EQUAL(AllocTrigger::NotYet, a.update(t0 + 20000, 2));  // MQTT up: settle first
-  TEST_ASSERT_EQUAL(AllocTrigger::NotYet, a.update(t0 + 29999, 2));
-  TEST_ASSERT_EQUAL(AllocTrigger::Mqtt, a.update(t0 + 30000, 2));
-  TEST_ASSERT_EQUAL(AllocTrigger::Mqtt, a.update(t0 + 31000, 0));  // stays due after a later disconnect
-}
-
-void test_alloc_trigger_wifi_only_and_no_wifi() {
-  AllocTrigger a(60000, 10000);
-  TEST_ASSERT_EQUAL(AllocTrigger::NotYet, a.update(1000, 0));
-  TEST_ASSERT_EQUAL(AllocTrigger::NotYet, a.update(50000, 1));        // WiFi, broker never answers
-  TEST_ASSERT_EQUAL(AllocTrigger::NotYet, a.update(70000, 1));        // 60 s counts from the WiFi connect
-  TEST_ASSERT_EQUAL(AllocTrigger::WifiOnly, a.update(110000, 0));
-  AllocTrigger b(60000, 10000);
-  TEST_ASSERT_EQUAL(AllocTrigger::NotYet, b.update(1000, 0));
-  TEST_ASSERT_EQUAL(AllocTrigger::NotYet, b.update(60999, 0));
-  TEST_ASSERT_EQUAL(AllocTrigger::NoWifi, b.update(61000, 0));        // 60 s after the first call
-  AllocTrigger c(60000, 10000);
-  c.update(0, 0);
-  TEST_ASSERT_EQUAL(AllocTrigger::NotYet, c.update(55000, 2));        // WiFi + MQTT just before the deadline
-  TEST_ASSERT_EQUAL(AllocTrigger::NotYet, c.update(61000, 2));        // the no-WiFi deadline no longer applies
-  TEST_ASSERT_EQUAL(AllocTrigger::Mqtt, c.update(65000, 2));
-}
-
 void test_heap_gate() {
   HeapGate g(40000, 46000);
   TEST_ASSERT_FALSE(g.update(50000));
@@ -441,21 +395,6 @@ void test_heap_gate() {
 }
 
 
-struct TestSource : Source {
-  Ring* ring;
-  bool ok = true;
-  bool allowed() override { return ok; }
-  Plan plan(uint32_t now, uint32_t maxAge) override { return ring->makePlan(now, maxAge); }
-  uint8_t read(const Plan& p, uint16_t from, Record* out, uint8_t max) override {
-    uint8_t n = 0;
-    for (; n < max && from + n < p.total(); n++) {
-      Record x;
-      if (!ring->read(p, (uint16_t)(from + n), x)) x = makeInvalid();
-      out[n] = x;
-    }
-    return n;
-  }
-};
 struct Sink {
   std::vector<std::vector<uint8_t>> msgs;
   int failEvery = 0;  // reject every n-th attempt
@@ -470,27 +409,22 @@ static bool sinkSend(void* c, const uint8_t* d, size_t n) {
   return true;
 }
 
-static void fillRing(Ring* r, uint32_t slots, uint32_t& t) {
-  for (uint32_t i = 0; i < slots; i++) { r->advance(t, mk(1, (int16_t)(i % 3000), 50)); t += kPeriodMs; }
-}
 
 void test_download_full_with_retries() {
-  Ring* r = newRing();
-  uint32_t t = 0;
-  fillRing(r, kT1Slots + 600, t);
+  Hist x;
+  x.run(kT1Slots + 600);
   TestSource src;
-  src.ring = r;
+  src.h = &x.h;
   Download d;
-  Plan p = src.plan(t, 0);
-  d.start(7, p, 244, t);
+  Plan p = src.plan(x.t, 0);
+  d.start(7, p, 244, x.t);
   Sink sink;
   sink.failEvery = 3;
   int ticks = 0;
   Download::Outcome o = Download::None;
-  while (o == Download::None && ticks < 1000) { o = d.step(src, t + ticks * 100, sinkSend, &sink); ticks++; }
+  while (o == Download::None && ticks < 1000) { o = d.step(src, x.t + ticks * 100, sinkSend, &sink); ticks++; }
   TEST_ASSERT_EQUAL(Download::Finished, o);
   TEST_ASSERT_FALSE(d.active());
-  // header + data + end, sequence numbers consecutive, record count matches
   TEST_ASSERT_EQUAL(kKindHeader, sink.msgs.front()[0]);
   TEST_ASSERT_EQUAL(kKindEnd, sink.msgs.back()[0]);
   uint32_t recs = 0;
@@ -503,62 +437,60 @@ void test_download_full_with_retries() {
   TEST_ASSERT_EQUAL(sink.msgs.size() - 1, get16(&e[2]));
   TEST_ASSERT_EQUAL(p.total(), get16(&e[4]));
   TEST_ASSERT_EQUAL(p.total(), get16(&sink.msgs.front()[4]));
-  // content in order: last data record is the newest slot
   const std::vector<uint8_t>& last = sink.msgs[sink.msgs.size() - 2];
   Record lr = unpackRecord(&last[last.size() - 8]);
-  TEST_ASSERT_EQUAL((kT1Slots + 600 - 1) % 3000, lr.interior_dC);
+  TEST_ASSERT_EQUAL((int16_t)(100 + kT1Slots + 600 - 1), lr.interior_dC);
 }
 
 void test_download_small_mtu_and_empty() {
-  Ring* r = newRing();
-  uint32_t t = 0;
+  Hist x;
   TestSource src;
-  src.ring = r;
+  src.h = &x.h;
   Download d;
   Sink sink;
   d.start(1, src.plan(0, 0), 20, 0);  // empty history: header + end only
   TEST_ASSERT_EQUAL(Download::Finished, d.step(src, 0, sinkSend, &sink));
   TEST_ASSERT_EQUAL(2, sink.msgs.size());
-  fillRing(r, 5, t);
+  x.run(5);
   Sink s2;
-  d.start(2, src.plan(t, 0), 20, t);  // 2 records per chunk
+  Plan p = src.plan(x.t, 0);
+  d.start(2, p, 20, x.t);  // 2 records per chunk
   Download::Outcome o = Download::None;
-  while (o == Download::None) o = d.step(src, t, sinkSend, &s2);
-  TEST_ASSERT_EQUAL(1 + 3 + 1, s2.msgs.size());
+  while (o == Download::None) o = d.step(src, x.t, sinkSend, &s2);
+  TEST_ASSERT_EQUAL(1 + (p.total() + 1) / 2 + 1, s2.msgs.size());
   for (auto& m : s2.msgs) TEST_ASSERT_TRUE(m.size() <= 20);
 }
 
 void test_download_stall_aborts() {
-  Ring* r = newRing();
-  uint32_t t = 0;
-  fillRing(r, 50, t);
+  Hist x;
+  x.run(50);
   TestSource src;
-  src.ring = r;
+  src.h = &x.h;
   Download d;
   Sink sink;
-  sink.failEvery = 1;  // nothing is ever accepted
-  d.start(3, src.plan(t, 0), 244, t);
-  TEST_ASSERT_EQUAL(Download::None, d.step(src, t + 5000, sinkSend, &sink));
+  sink.failEvery = 1;
+  d.start(3, src.plan(x.t, 0), 244, x.t);
+  TEST_ASSERT_EQUAL(Download::None, d.step(src, x.t + 5000, sinkSend, &sink));
   TEST_ASSERT_TRUE(d.active());
-  TEST_ASSERT_EQUAL(Download::Stalled, d.step(src, t + kStallMs, sinkSend, &sink));
+  TEST_ASSERT_EQUAL(Download::Stalled, d.step(src, x.t + kStallMs, sinkSend, &sink));
   TEST_ASSERT_FALSE(d.active());
 }
 
-void test_download_survives_millis_wrap_and_aging() {
-  Ring* r = newRing();
-  uint32_t t = 0xFFFFFFFFu - 100 * kPeriodMs;
-  fillRing(r, kT1Slots + 30, t);
+void test_download_survives_millis_wrap_and_running_sampler() {
+  Hist x;
+  x.t = 0xFFFFFFFFu - 100 * kPeriodMs;
+  x.run(kT1Slots + 30);
   TestSource src;
-  src.ring = r;
+  src.h = &x.h;
   Download d;
   Sink sink;
   sink.failEvery = 2;
-  d.start(4, src.plan(t, 0), 244, t);
+  d.start(4, src.plan(x.t, 0), 244, x.t);
   int ticks = 0;
   Download::Outcome o = Download::None;
   while (o == Download::None && ticks < 1000) {
-    if (ticks == 3) { r->advance(t, mk(1, 1, 1)); t += kPeriodMs; }  // sampler keeps running meanwhile
-    o = d.step(src, t, sinkSend, &sink);
+    if (ticks == 3) x.run(1);
+    o = d.step(src, x.t, sinkSend, &sink);
     ticks++;
   }
   TEST_ASSERT_EQUAL(Download::Finished, o);
@@ -568,29 +500,25 @@ int main() {
   UNITY_BEGIN();
   RUN_TEST(test_record_size_and_pack);
   RUN_TEST(test_outside_encoding);
-  RUN_TEST(test_ordering_tier1_only);
-  RUN_TEST(test_empty);
-  RUN_TEST(test_tier_handover_and_aggregation);
-  RUN_TEST(test_partial_bucket_in_download);
-  RUN_TEST(test_invalid_slots_and_gap_catchup);
-  RUN_TEST(test_bucket_all_invalid_and_unknown_values);
-  RUN_TEST(test_phase_dominant_without_heating);
-  RUN_TEST(test_max_age_filter);
-  RUN_TEST(test_wraparound_tier2);
-  RUN_TEST(test_48h_simulation);
-  RUN_TEST(test_millis_wrap);
-  RUN_TEST(test_stall_longer_than_tier1_resyncs);
-  RUN_TEST(test_read_after_aging_out);
+  RUN_TEST(test_log_append_read_and_reboot);
+  RUN_TEST(test_log_wraps_and_drops_oldest);
+  RUN_TEST(test_log_torn_entry_is_skipped);
+  RUN_TEST(test_log_garbage_and_empty_flash);
+  RUN_TEST(test_log_sector_opened_but_empty_at_reboot);
+  RUN_TEST(test_history_buckets_go_to_flash_at_once);
+  RUN_TEST(test_history_plan_ordering_and_overlap);
+  RUN_TEST(test_history_max_age);
+  RUN_TEST(test_history_restart_adds_run_start_and_keeps_data);
+  RUN_TEST(test_history_anchors);
+  RUN_TEST(test_history_without_partition_is_tier1_only);
+  RUN_TEST(test_history_stall_starts_new_run);
+  RUN_TEST(test_history_millis_wrap);
+  RUN_TEST(test_history_flash_lap_keeps_plan_valid);
   RUN_TEST(test_ble_header_and_chunks);
-  RUN_TEST(test_full_download_chunk_count);
-  RUN_TEST(test_sizes_24h_in_8400_bytes);
-  RUN_TEST(test_choose_sizes);
-  RUN_TEST(test_alloc_trigger_mqtt);
-  RUN_TEST(test_alloc_trigger_wifi_only_and_no_wifi);
   RUN_TEST(test_heap_gate);
   RUN_TEST(test_download_full_with_retries);
   RUN_TEST(test_download_small_mtu_and_empty);
   RUN_TEST(test_download_stall_aborts);
-  RUN_TEST(test_download_survives_millis_wrap_and_aging);
+  RUN_TEST(test_download_survives_millis_wrap_and_running_sampler);
   return UNITY_END();
 }
