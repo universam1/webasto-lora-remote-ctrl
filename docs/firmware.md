@@ -289,4 +289,4 @@ Code: `lib/webasto_core/history_ring.h` (tier 1, bucket aggregation, markers), `
 - At boot the receiver reads the sector headers, takes the highest sequence and finds the next free entry. An entry cut by a power loss fails its CRC, is skipped and not reused. A RunStart marker is appended at every boot and after a stall longer than tier 1.
 - Time: SNTP starts when WiFi is up (`pool.ntp.org`, `time.cloudflare.com`); the phone sends `TimeSet` before a download. NTP wins. An Anchor marker is written for the first bucket after a time is known, at every newly opened sector, and when the predicted epoch is off by more than 60 s.
 - Without the partition the history is tier 1 only and is lost at restart (log line `[hist] no usable partition`).
-- The PWA asks for the gap to its own last sample, at most 24 h.
+- The PWA asks for the gap to its own last sample, at most 30 days (`maxAgeMin` 43200). It keeps 2 h at 5 s and 30 days at 1 min, and offers the ranges 30 min, 2 h, 12 h, 24 h, 7 d and 30 d.

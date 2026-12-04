@@ -239,7 +239,7 @@
     "Gesamt {0} ml": "Total {0} ml",
     "Verbrauch je Heizlauf in ml": "Fuel per heating run in ml",
     "{0} Messpunkte seit {1}": "{0} samples since {1}",
-    ", davon {0} Messpunkte vom Receiver (letzte 24 h)": ", {0} of them from the receiver (last 24 h)",
+    ", davon {0} Messpunkte vom Receiver": ", {0} of them from the receiver",
     " (nur im Arbeitsspeicher)": " (in memory only)",
     "Noch kein Verlauf aufgezeichnet.": "No history recorded yet.",
     "CSV exportiert": "CSV exported",

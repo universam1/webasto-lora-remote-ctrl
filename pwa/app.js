@@ -19,6 +19,8 @@
   function haptic(p) { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) { /* unsupported */ } }
   function nf(n) { return n.toLocaleString(I.locale); }
   function clockFmt(t) { return U.clock(t, !settings.clock24); }
+  function dayFmt(t) { var d = new Date(t); return d.getDate() + '.' + (d.getMonth() + 1) + '.'; }
+  function dateClockFmt(t) { return dayFmt(t) + ' ' + clockFmt(t); }
 
   // ---------- number tween ----------
   function setNum(el, v, fmt) {
@@ -184,7 +186,7 @@
   function requestHistory() {
     histAsked = true;
     var last = hist.last(), now = Date.now(), age = last ? Math.ceil((now - last.t) / MIN) + 2 : 0;
-    if (age >= 24 * 60) age = 24 * 60;  // the app keeps 24 h
+    if (age >= H.DEFAULTS.maxMs / MIN) age = Math.floor(H.DEFAULTS.maxMs / MIN);  // the app keeps 30 days; the receiver holds more
     (ble.setTime ? ble.setTime() : Promise.resolve()).then(function () { return ble.fetchHistory(age); }).then(function (r) {
       if (!r.ok && !r.unsupported) toast(_t('Verlauf vom Receiver konnte nicht geladen werden: {0}', r.text), 'err');
     });
@@ -449,7 +451,7 @@
   }
 
   // ---------- charts ----------
-  var RANGES = [[30, '30 min'], [120, '2 h'], [720, '12 h'], [1440, '24 h']];
+  var RANGES = [[30, '30 min'], [120, '2 h'], [720, '12 h'], [1440, '24 h'], [10080, '7 d'], [43200, '30 d']];
   var SERIES = [
     { key: 'interior', name: _t('Innen'), color: 'var(--s1)' }, { key: 'outside', name: _t('Außen'), color: 'var(--s3)' },
     { key: 'coolant', name: _t('Kühlmittel'), color: 'var(--s2)' }, { key: 'targetC', name: _t('Ziel'), color: 'var(--muted)', dash: true }
@@ -477,7 +479,7 @@
     if (tab !== 'verlauf') return;
     Array.prototype.forEach.call($('rangeChips').children, function (b) { b.setAttribute('aria-pressed', +b.dataset.min === rangeMin); });
     var now = Date.now(), t0 = now - rangeMin * MIN, samples = hist.since(t0), w = Math.max(240, $('chTemp').clientWidth || 320);
-    var common = { t0: t0, t1: now, fmtX: clockFmt, animate: animate, emptyText: _t('Noch keine Daten in diesem Zeitraum'), runName: _t('Lauf') };
+    var common = { t0: t0, t1: now, fmtX: rangeMin > 1440 ? dateClockFmt : clockFmt, fmtTick: rangeMin > 2880 ? dayFmt : null, animate: animate, emptyText: _t('Noch keine Daten in diesem Zeitraum'), runName: _t('Lauf') };
     function opt(o) { for (var k in common) o[k] = common[k]; return o; }
     // keep an open tooltip while the user reads values
     function redraw(id, fn) { var h = $(id); if (!animate && h.querySelector('.tip:not([hidden])')) return; fn(h); }
@@ -508,7 +510,7 @@
       C.bars(h, opt({ height: 160, label: _t('Verbrauch je Heizlauf in ml'), runs: fr.runs, color: 'var(--s2)', fmtY: String, fmtV: function (v) { return nf(Math.round(v)) + ' ml'; } }));
     });
     var first = hist.samples()[0];
-    $('histInfo').textContent = hist.size() ? _t('{0} Messpunkte seit {1}', nf(hist.size()), clockFmt(first.t)) + (hist.remoteCount() ? _t(', davon {0} Messpunkte vom Receiver (letzte 24 h)', nf(hist.remoteCount())) : '') + (db && storageOk === false ? _t(' (nur im Arbeitsspeicher)') : '') : _t('Noch kein Verlauf aufgezeichnet.');
+    $('histInfo').textContent = hist.size() ? _t('{0} Messpunkte seit {1}', nf(hist.size()), clockFmt(first.t)) + (hist.remoteCount() ? _t(', davon {0} Messpunkte vom Receiver', nf(hist.remoteCount())) : '') + (db && storageOk === false ? _t(' (nur im Arbeitsspeicher)') : '') : _t('Noch kein Verlauf aufgezeichnet.');
     $('btnCsv').disabled = !hist.size();
   }
 

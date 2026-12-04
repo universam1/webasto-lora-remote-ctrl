@@ -184,7 +184,7 @@
     xTicks.forEach(function (t) {
       var x = plot.xf(t);
       el('line', { x1: x, x2: x, y1: plot.bottom, y2: plot.bottom + 4, class: 'axis' }, g);
-      el('text', { x: x, y: plot.bottom + 17, 'text-anchor': 'middle', class: 'tick' }, g).textContent = o.fmtX(t);
+      el('text', { x: x, y: plot.bottom + 17, 'text-anchor': 'middle', class: 'tick' }, g).textContent = (o.fmtTick || o.fmtX)(t);
     });
     el('line', { x1: plot.left, x2: plot.right, y1: plot.bottom, y2: plot.bottom, class: 'axis' }, g);
   }
@@ -213,7 +213,7 @@
       var x0 = Math.max(plot.left, plot.xf(b[0])), x1 = Math.min(plot.right, plot.xf(b[1]));
       if (x1 > x0 || (b[1] >= o.t0 && b[0] <= o.t1)) el('rect', { x: x0, y: plot.top, width: Math.max(2, x1 - x0), height: plot.bottom - plot.top, class: 'band' }, f.svg);
     });
-    axes(f, plot, yAxis, timeTicks(o.t0, o.t1, Math.floor((plot.right - plot.left) / 62)).ticks, { fmtY: o.fmtY, fmtX: o.fmtX });
+    axes(f, plot, yAxis, timeTicks(o.t0, o.t1, Math.floor((plot.right - plot.left) / 62)).ticks, { fmtY: o.fmtY, fmtX: o.fmtX, fmtTick: o.fmtTick });
     var g = el('g', { 'clip-path': 'url(#' + id + ')' }, f.svg);
     vis.forEach(function (s) {
       var st = 'color:' + s.color;
@@ -240,7 +240,7 @@
     if (!runs.length) { emptyChart(host, o, o.emptyText); return; }
     var max = 0; runs.forEach(function (r) { if (r.ml > max) max = r.ml; });
     var yAxis = niceTicks(0, max, 3), f = frame(host, o), plot = makePlot(f, o.t0, o.t1, yAxis, o.leftPad);
-    axes(f, plot, yAxis, timeTicks(o.t0, o.t1, Math.floor((plot.right - plot.left) / 62)).ticks, { fmtY: o.fmtY, fmtX: o.fmtX });
+    axes(f, plot, yAxis, timeTicks(o.t0, o.t1, Math.floor((plot.right - plot.left) / 62)).ticks, { fmtY: o.fmtY, fmtX: o.fmtX, fmtTick: o.fmtTick });
     var bw = Math.max(6, Math.min(26, (plot.right - plot.left) / Math.max(8, runs.length * 2.2)));
     var geo = runs.map(function (r) {
       var mid = plot.xf((r.t0 + r.t1) / 2), x = Math.max(plot.left, Math.min(plot.right - bw, mid - bw / 2)), y = plot.yf(r.ml);

@@ -108,7 +108,7 @@ test('fill puts receiver samples only into gaps, never over own samples', () => 
 test('fill: empty history, before the first own sample; old and future samples are ignored', () => {
   const NOW = T0 + 30 * MIN;
   const remote = [10, 20, 30].map((m) => remoteOf(NOW - m * MIN));
-  remote.push(remoteOf(NOW - 25 * 3600000), remoteOf(NOW + 5 * MIN));
+  remote.push(remoteOf(NOW - 31 * 24 * 3600000), remoteOf(NOW + 5 * MIN));
   let h = H.create();
   assert.strictEqual(h.fill(remote, NOW), 3);
   h = H.create();
