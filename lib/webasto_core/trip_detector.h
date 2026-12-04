@@ -28,6 +28,7 @@ struct Input {
   uint16_t speed_dKmh = 0;
   bool odoFresh = false;      // 0x65D within the last 3 s
   uint32_t odo_km = 0;
+  bool homeWifi = false;      // connected to the first configured WiFi (the home network)
 };
 
 struct Event {
@@ -35,6 +36,7 @@ struct Event {
   uint32_t km = kKmUnknown;
   uint32_t atMs = 0;          // millis() of the departure / arrival
   bool recovered = false;     // closed after a restart, the arrival is a guess
+  bool home = false;          // Start: the home WiFi was connected while the engine ran before the departure
 };
 
 class Detector {
@@ -76,6 +78,7 @@ class Detector {
         if (in.ignFresh && in.engineRunning) {
           state_ = Armed;
           armedMs_ = now;
+          homeAtStart_ = in.homeWifi;
           startKm_ = in.odoFresh ? lastKm_ : kKmUnknown;
           haveStartKm_ = in.odoFresh && haveKm_;
           moveSince_ = 0;
@@ -84,6 +87,7 @@ class Detector {
         }
         break;
       case Armed: {
+        homeAtStart_ = homeAtStart_ || in.homeWifi;
         if (!haveStartKm_ && in.odoFresh && haveKm_) {
           startKm_ = lastKm_;
           haveStartKm_ = true;
@@ -106,6 +110,7 @@ class Detector {
           state_ = Moving;
           ev.kind = Event::Start;
           ev.km = haveStartKm_ ? startKm_ : kKmUnknown;
+          ev.home = homeAtStart_;
           ev.atMs = moveSeen_ ? moveSince_ : now;
           stillSeen_ = false;
           break;
@@ -185,6 +190,7 @@ class Detector {
   }
 
   State state_ = Idle;
+  bool homeAtStart_ = false;
   bool haveIgn_ = false, haveKm_ = false, haveStartKm_ = false, ignOnly_ = false, vehicleOn_ = false;
   bool offSeen_ = false, moveSeen_ = false, engOffSeen_ = false, stillSeen_ = false, recovered_ = false;
   uint32_t lastIgnMs_ = 0, lastKmMs_ = 0, ignOnlyMs_ = 0, offMs_ = 0, armedMs_ = 0, moveSince_ = 0, engOffMs_ = 0,

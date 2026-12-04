@@ -12,6 +12,9 @@
 #include "history_store.h"
 #include "receiver_ctx.h"
 #include "trip_log.h"
+#ifdef ENABLE_MQTT_CONTROL
+#include "net_task.h"
+#endif
 
 namespace rx {
 namespace {
@@ -57,7 +60,8 @@ void kmText(char* o, size_t n, uint32_t km) {
   else snprintf(o, n, "%u", (unsigned)km);
 }
 
-// {"id":12,"start_km":296314,"end_km":296356,"km":42,"start":1750000000,"end":1750002400,"dated":true,"recovered":false}
+// {"id":12,"start_km":296314,"end_km":296356,"km":42,"start":1750000000,"end":1750002400,"dated":true,"recovered":false,
+//  "start_home":true,"end_home":true}
 // start and end are epoch seconds, 0 and "dated":false when the run never had a time.
 size_t tripJson(const Trip& t, char* buf, size_t n) {
   char a[12], b[12];
@@ -65,10 +69,11 @@ size_t tripJson(const Trip& t, char* buf, size_t n) {
   kmText(b, sizeof b, t.endKm);
   return (size_t)snprintf(buf, n,
                           "{\"id\":%u,\"start_km\":%s,\"end_km\":%s,\"km\":%u,\"start\":%u,\"end\":%u,"
-                          "\"dated\":%s,\"recovered\":%s}",
+                          "\"dated\":%s,\"recovered\":%s,\"start_home\":%s,\"end_home\":%s}",
                           (unsigned)t.id, a, b, (unsigned)t.distanceKm(), (unsigned)t.startEpoch,
                           (unsigned)t.endEpoch, t.startEpoch ? "true" : "false",
-                          (t.flags & (Trip::Recovered | Trip::EndLost)) ? "true" : "false");
+                          (t.flags & (Trip::Recovered | Trip::EndLost)) ? "true" : "false",
+                          (t.flags & Trip::StartHome) ? "true" : "false", (t.flags & Trip::EndHome) ? "true" : "false");
 }
 
 class CacheSource : public TripSource {
@@ -116,6 +121,9 @@ void tripService(uint32_t nowMs, const wh::SystemSnapshot& s) {
   in.speed_dKmh = h.speed_dKmh.v;
   in.odoFresh = h.odometer_km.fresh(nowMs, kFreshOdoMs);
   in.odo_km = h.odometer_km.v;
+#ifdef ENABLE_MQTT_CONTROL
+  in.homeWifi = netTaskHomeWifi();
+#endif
   Lock l;
   if ((uint32_t)(nowMs - g_lastClock) >= kClockPollMs) {
     g_lastClock = nowMs;

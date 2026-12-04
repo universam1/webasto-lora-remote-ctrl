@@ -260,7 +260,7 @@
     var km = function (p) { var v = dv.getUint8(p) | (dv.getUint8(p + 1) << 8) | (dv.getUint8(p + 2) << 16); return v === 0xFFFFFF ? null : v; };
     var fl = dv.getUint8(o + 18), s = dv.getUint32(o + 4, true), e = dv.getUint32(o + 8, true);
     return {
-      id: dv.getUint32(o, true), startKm: km(o + 12), endKm: km(o + 15), dated: !!(fl & 4), open: !!(fl & 1), guess: !!(fl & 2),
+      id: dv.getUint32(o, true), startKm: km(o + 12), endKm: km(o + 15), dated: !!(fl & 4), open: !!(fl & 1), guess: !!(fl & 2), startHome: !!(fl & 8), endHome: !!(fl & 16),
       start: fl & 4 ? s * 1000 : null, end: fl & 4 && e ? e * 1000 : null,
       km: km(o + 12) !== null && km(o + 15) !== null && km(o + 15) >= km(o + 12) ? km(o + 15) - km(o + 12) : null
     };

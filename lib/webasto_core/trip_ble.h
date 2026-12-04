@@ -5,7 +5,8 @@
 //   kind 2 end : as in history_ble.h ([chunks u16][records u16][status u8])
 // seq starts at 0 with the first data chunk. One trip is 19 bytes, little endian:
 //   id u32, start epoch u32, end epoch u32, start km u24, end km u24, flags u8
-//   flags b0 = open (still driving), b1 = recovered or arrival lost, b2 = dated (epochs are real time)
+//   flags b0 = open (still driving), b1 = recovered or arrival lost, b2 = dated (epochs are real time),
+//   b3 = departure at home (home WiFi connected), b4 = arrival at home
 // An epoch of 0 is unknown. km 0xFFFFFF is unknown.
 #include <stddef.h>
 #include <stdint.h>
@@ -18,7 +19,7 @@ namespace trip {
 
 constexpr uint8_t kKindTrips = 3;
 constexpr size_t kTripBytes = 19;
-constexpr uint8_t kTripFlagOpen = 1, kTripFlagGuess = 2, kTripFlagDated = 4;
+constexpr uint8_t kTripFlagOpen = 1, kTripFlagGuess = 2, kTripFlagDated = 4, kTripFlagStartHome = 8, kTripFlagEndHome = 16;
 
 class TripSource {
  public:
@@ -36,7 +37,8 @@ inline void putTrip(const Trip& t, uint8_t* o) {
     o[15 + i] = (uint8_t)(t.endKm >> (8 * i));
   }
   o[18] = (uint8_t)((t.open() ? kTripFlagOpen : 0) | ((t.flags & (Trip::Recovered | Trip::EndLost)) ? kTripFlagGuess : 0) |
-                    (t.startEpoch ? kTripFlagDated : 0));
+                    (t.startEpoch ? kTripFlagDated : 0) | ((t.flags & Trip::StartHome) ? kTripFlagStartHome : 0) |
+                    ((t.flags & Trip::EndHome) ? kTripFlagEndHome : 0));
 }
 
 inline bool decodeTripsRequest(const uint8_t* d, size_t len, uint8_t opCode, uint8_t& cmdId) {

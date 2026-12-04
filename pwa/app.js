@@ -210,7 +210,7 @@
       var d = document.createElement('span'); d.className = 'd';
       d.textContent = t.km !== null ? nf(t.km) + ' km' : '–';
       var m = document.createElement('span'); m.className = 'm';
-      m.textContent = (t.startKm !== null ? nf(t.startKm) : '?') + ' → ' + (t.endKm !== null ? nf(t.endKm) : '?') + ' km' + (t.guess ? _t(', Ankunft geschätzt') : '');
+      m.textContent = (t.startKm !== null ? nf(t.startKm) : '?') + ' → ' + (t.endKm !== null ? nf(t.endKm) : '?') + ' km' + (t.guess ? _t(', Ankunft geschätzt') : '') + (t.startHome && t.endHome ? _t(', von und nach Hause') : t.startHome ? _t(', ab Zuhause') : t.endHome ? _t(', zu Hause angekommen') : '');
       row.appendChild(a); row.appendChild(d); row.appendChild(m);
       list.appendChild(row);
     });
@@ -218,10 +218,10 @@
   }
   function csvCell(v) { return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
   function downloadTripCsv() {
-    var rows = [['Abfahrt', 'Ankunft', 'km_Start', 'km_Ende', 'km'].join(';')];
+    var rows = [['Abfahrt', 'Ankunft', 'km_Start', 'km_Ende', 'km', 'Start_Zuhause', 'Ziel_Zuhause'].join(';')];
     trips.forEach(function (t) {
       rows.push([t.start ? new Date(t.start).toISOString() : '', t.end ? new Date(t.end).toISOString() : '',
-        t.startKm === null ? '' : t.startKm, t.endKm === null ? '' : t.endKm, t.km === null ? '' : t.km].map(String).map(csvCell).join(';'));
+        t.startKm === null ? '' : t.startKm, t.endKm === null ? '' : t.endKm, t.km === null ? '' : t.km, t.startHome ? 1 : 0, t.endHome ? 1 : 0].map(String).map(csvCell).join(';'));
     });
     try {
       var url = URL.createObjectURL(new Blob(['\ufeff' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8' })), a = document.createElement('a');

@@ -235,6 +235,8 @@ test('trip list: parse, sequence check and end marker', () => {
   const [a, b] = r.result();
   assert.deepStrictEqual([a.id, a.start, a.end, a.startKm, a.endKm, a.km, a.dated, a.open], [7, 1750000000000, 1750002400000, 296314, 296356, 42, true, false]);
   assert.deepStrictEqual([b.id, b.start, b.end, b.endKm, b.km, b.dated, b.open, b.guess], [8, null, null, null, null, false, true, true]);
+  const h = P.parseTrip(new DataView(trip(9, 0, 0, 1, 2, 8 | 16).buffer.slice(0, 19)), 0);
+  assert.deepStrictEqual([h.startHome, h.endHome, a.startHome, a.endHome], [true, true, false, false]);
   const bad = P.createTripReader();
   assert.strictEqual(bad.feed(chunk(1, t1)).state, 'error');                       // sequence gap
   const short = P.createTripReader(); short.feed(chunk(0, t1));

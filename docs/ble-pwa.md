@@ -110,7 +110,7 @@ Marker records have flags bit 5 set and are never valid. RunStart (flags `0x20`)
 
 ### Trip list (receiver)
 
-The PWA writes TripsGet (`[0x20][cmdId]`) after the history download. The answer comes on the History characteristic, oldest trip first, and is refused with Busy while a download runs: kind 3 data `[3][seq][trip * k]` with at most (MTU - 3 - 20 - 2) / 19 trips per notification, then kind 2 end `[chunks u16][trips u16][status u8]` as for the history. One trip is 19 bytes, little endian: `id u32`, `start epoch u32`, `end epoch u32`, `start km u24`, `end km u24`, `flags u8` (b0 open, b1 arrival lost or estimated, b2 dated). An epoch of 0 and km `0xFFFFFF` mean unknown. Old firmware answers Unsupported and the PWA shows no trip card. The receiver keeps the newest 128 trips in RAM for this answer.
+The PWA writes TripsGet (`[0x20][cmdId]`) after the history download. The answer comes on the History characteristic, oldest trip first, and is refused with Busy while a download runs: kind 3 data `[3][seq][trip * k]` with at most (MTU - 3 - 20 - 2) / 19 trips per notification, then kind 2 end `[chunks u16][trips u16][status u8]` as for the history. One trip is 19 bytes, little endian: `id u32`, `start epoch u32`, `end epoch u32`, `start km u24`, `end km u24`, `flags u8` (b0 open, b1 arrival lost or estimated, b2 dated, b3 departure at home, b4 arrival at home). An epoch of 0 and km `0xFFFFFF` mean unknown. Old firmware answers Unsupported and the PWA shows no trip card. The receiver keeps the newest 128 trips in RAM for this answer.
 
 ## Handshake (Auth characteristic, no BLE security)
 

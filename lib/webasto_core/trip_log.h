@@ -5,8 +5,9 @@
 // Record (8 bytes): [type u8] then
 //   RunStart (1): zeros. Written at every boot.
 //   TimeFix  (2): [up u24 s][epoch u32]  uptime seconds (esp_timer, 24 bit, compared modulo 2^24) and real time.
-//   Start    (3): [flags u8][up u24][km u24]   departure
+//   Start    (3): [flags u8][up u24][km u24]   departure; flags b0 = home WiFi connected
 //   End      (4): [flags u8][up u24][km u24]   arrival; flags b0 = recovered (closed after a restart)
+//   EndHome  (5): zeros. The home WiFi connected within kHomeWindowMs after the newest trip's End.
 // A trip knows its time only through a TimeFix of the same run (the closest one, before or after). Without one the
 // trip stays undated (epoch 0). The trip id is the log index of its Start record: unique, increasing, never reused.
 #include <stdint.h>
@@ -23,15 +24,17 @@ using hist::FlashLog;
 using hist::NorIo;
 using hist::kTripMagic;
 
-constexpr uint8_t kRecRunStart = 1, kRecTimeFix = 2, kRecStart = 3, kRecEnd = 4;
-constexpr uint8_t kFlagRecovered = 1;
+constexpr uint8_t kRecRunStart = 1, kRecTimeFix = 2, kRecStart = 3, kRecEnd = 4, kRecEndHome = 5;
+constexpr uint8_t kFlagRecovered = 1;  // End: closed after a restart
+constexpr uint8_t kFlagHome = 1;       // Start: the home WiFi was connected before the departure
+constexpr uint32_t kHomeWindowMs = 3UL * 60000;  // after an arrival the home WiFi may take this long to connect
 constexpr size_t kCacheTrips = 128;
 constexpr uint32_t kFixMinGapS = 3600;      // a second TimeFix in a run needs this much uptime between ...
 constexpr uint32_t kFixDriftS = 60;         // ... and a predicted epoch off by more than this
 constexpr uint32_t kDistNone = 0xFFFFFFFFu;
 
 struct Trip {
-  enum Flags : uint8_t { Open = 1, Recovered = 2, EndLost = 4 };
+  enum Flags : uint8_t { Open = 1, Recovered = 2, EndLost = 4, StartHome = 8, EndHome = 16 };
   uint32_t id = 0;
   uint32_t startUp = 0, endUp = 0;       // uptime seconds
   uint32_t startKm = kKmUnknown, endKm = kKmUnknown;
@@ -93,14 +96,15 @@ class TripLog {
   }
   const FlashLog& log() const { return log_; }
 
-  void start(uint32_t km, uint32_t upS) {
+  void start(uint32_t km, uint32_t upS, bool home = false) {
     Trip* o = openMut();
     if (o) {  // the previous trip never got an End
       o->flags = (uint8_t)((o->flags & ~Trip::Open) | Trip::EndLost);
     }
     const uint32_t idx = log_.head();
-    append(kRecStart, 0, upS, km, 0);
+    append(kRecStart, home ? kFlagHome : 0, upS, km, 0);
     pushTrip(logOk_ ? idx : nextTrip_++, upS, km);
+    if (home) at(count_ - 1).flags |= Trip::StartHome;
     fixesToTrips();
   }
 
@@ -113,6 +117,15 @@ class TripLog {
     append(kRecEnd, recovered ? kFlagRecovered : 0, upS, km, 0);
     fixesToTrips();
   }
+
+  // The home WiFi connected shortly after the newest trip ended: the arrival was at home.
+  void markEndHome() {
+    if (!count_ || at(count_ - 1).open()) return;
+    at(count_ - 1).flags |= Trip::EndHome;
+    append(kRecEndHome, 0, 0, 0, 0);
+  }
+  // While set, the newest finished trip is not offered for delivery: its EndHome flag may still change.
+  void holdNewest(bool hold) { hold_ = hold; }
 
   // Time source (NTP or phone). Writes a TimeFix for the first time in a run and when the clocks drift apart.
   void setTime(uint32_t epochS, uint32_t upS) {
@@ -135,7 +148,7 @@ class TripLog {
   const Trip* nextToPublish(bool hasCursor, uint32_t cursor) const {
     for (size_t i = 0; i < count_; i++) {
       const Trip& t = trip(i);
-      if (t.open()) continue;
+      if (t.open() || held(i)) continue;
       if (!hasCursor || t.id > cursor) return &t;
     }
     return nullptr;
@@ -144,7 +157,7 @@ class TripLog {
     size_t n = 0;
     for (size_t i = 0; i < count_; i++) {
       const Trip& t = trip(i);
-      if (!t.open() && (!hasCursor || t.id > cursor)) n++;
+      if (!t.open() && !held(i) && (!hasCursor || t.id > cursor)) n++;
     }
     return n;
   }
@@ -200,6 +213,7 @@ class TripLog {
         Trip* o = openMut();
         if (o) o->flags = (uint8_t)((o->flags & ~Trip::Open) | Trip::EndLost);
         pushTrip(idx, up, km);
+        if (b[1] & kFlagHome) at(count_ - 1).flags |= Trip::StartHome;
         fixesToTrips();
         break;
       }
@@ -213,9 +227,13 @@ class TripLog {
         fixesToTrips();
         break;
       }
+      case kRecEndHome:
+        if (count_ && !at(count_ - 1).open()) at(count_ - 1).flags |= Trip::EndHome;
+        break;
       default: break;
     }
   }
+  bool held(size_t i) const { return hold_ && i + 1 == count_; }
 
   // Keeps the fixes of the current run (the newest few) so that trips written later can be dated, too.
   void applyFix(uint32_t upS, uint32_t epochS) {
@@ -250,6 +268,7 @@ class TripLog {
   static constexpr size_t kFixes = 8;
   FlashLog log_;
   bool logOk_ = false;
+  bool hold_ = false;
   Trip cache_[kCacheTrips];
   size_t first_ = 0, count_ = 0;
   uint16_t run_ = 0;
@@ -290,18 +309,44 @@ class Recorder {
       }
     }
     const Event ev = det_.step(in);
+    if (window_) {  // the arrival at home shows as the home WiFi connecting shortly after the trip ended
+      if (in.homeWifi) {
+        log_.markEndHome();
+        closeWindow();
+      } else if ((uint32_t)(in.nowMs - windowStartMs_) >= kHomeWindowMs) {
+        closeWindow();
+      }
+    }
     if (ev.kind == Event::None) return;
     const uint32_t evUp = upS - (uint32_t)(in.nowMs - ev.atMs) / 1000;
-    if (ev.kind == Event::Start) log_.start(ev.km, evUp);
-    else log_.end(ev.km, evUp, ev.recovered);
+    if (ev.kind == Event::Start) {
+      closeWindow();
+      log_.start(ev.km, evUp, ev.home);
+    } else {
+      log_.end(ev.km, evUp, ev.recovered);
+      window_ = true;
+      windowStartMs_ = in.nowMs;
+      log_.holdNewest(true);
+      if (in.homeWifi) {
+        log_.markEndHome();
+        closeWindow();
+      }
+    }
   }
 
   const Detector& detector() const { return det_; }
   bool vehicleOn() const { return det_.vehicleOn(); }
 
  private:
+  void closeWindow() {
+    window_ = false;
+    log_.holdNewest(false);
+  }
+
   TripLog& log_;
   Detector det_;
+  bool window_ = false;
+  uint32_t windowStartMs_ = 0;
   bool pending_ = false;
   uint32_t bootMs_ = 0;
 };
