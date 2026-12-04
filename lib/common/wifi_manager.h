@@ -47,6 +47,8 @@ public:
   // Get connection info
   IPAddress getLocalIP() const;
   const char* getSSID() const;
+  // Slot of the connected network (0 = the first, the home network), -1 when not connected.
+  int connectedSlot() const { return state_ == CONNECTED ? current_ : -1; }
 
   // Force disconnect
   void disconnect();

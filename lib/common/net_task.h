@@ -29,6 +29,8 @@ void netTaskSetDiagnostics(int loraRssi, float loraSnr, const char* cmdSource, b
 
 // Link state for the OLED: 0 = no WiFi, 1 = WiFi only, 2 = WiFi and MQTT. Wait-free, any task.
 uint8_t netTaskLinkState();
+// True while the receiver is connected to the first configured network (the home network). Wait-free, any task.
+bool netTaskHomeWifi();
 // WiFi RSSI in dBm while associated, 0 when not connected. Any task.
 int8_t netTaskWifiRssi();
 

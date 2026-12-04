@@ -29,7 +29,7 @@ struct Car {
   Detector d;
   uint32_t t = 1000;
   uint32_t km = 296314;
-  bool ign = false, eng = false, bus = true;
+  bool ign = false, eng = false, bus = true, home = false;
   uint16_t speed = 0;
   std::vector<Event> ev;
   Input in() const {
@@ -42,6 +42,7 @@ struct Car {
     i.speed_dKmh = speed;
     i.odoFresh = bus;
     i.odo_km = km;
+    i.homeWifi = home;
     return i;
   }
   void run(uint32_t ms) {
@@ -289,6 +290,11 @@ void test_ble_trip_encoding() {
   TEST_ASSERT_EQUAL(1750002400u, wh::hist::get32(b + 8));
   TEST_ASSERT_EQUAL(296314, b[12] | (b[13] << 8) | (b[14] << 16));
   TEST_ASSERT_EQUAL(296356, b[15] | (b[16] << 8) | (b[17] << 16));
+  t.flags = Trip::StartHome | Trip::EndHome;
+  putTrip(t, b);
+  TEST_ASSERT_EQUAL(kTripFlagDated | kTripFlagStartHome | kTripFlagEndHome, b[18]);
+  t.flags = 0;
+  putTrip(t, b);
   TEST_ASSERT_EQUAL(kTripFlagDated, b[18]);
   t.flags = Trip::Open;
   t.startEpoch = 0;
@@ -328,6 +334,92 @@ void test_ble_trip_download() {
   TEST_ASSERT_EQUAL(1, out.size());
 }
 
+void test_start_at_home_flag() {
+  Car c;
+  c.home = true;                      // parked in front of the house, WiFi associated
+  c.ign = true; c.eng = true; c.run(2000);
+  c.home = false; c.speed = 300; c.run(5000);   // out of range once rolling
+  TEST_ASSERT_EQUAL(1, c.ev.size());
+  TEST_ASSERT_TRUE(c.ev[0].home);
+  Car d;                              // departure from a parking lot
+  d.ign = true; d.eng = true; d.speed = 300; d.run(5000);
+  TEST_ASSERT_EQUAL(1, d.ev.size());
+  TEST_ASSERT_FALSE(d.ev[0].home);
+}
+
+struct Drive {
+  FakeNor nor{8};
+  TripLog log;
+  Recorder rec{log};
+  uint32_t t = 1000;
+  uint32_t km = 5000;
+  bool ign = false, eng = false, home = false;
+  uint16_t speed = 0;
+  Drive() { log.begin(&nor, 0); rec.begin(0); }
+  void run(uint32_t ms) {
+    for (uint32_t k = 0; k < ms; k += 100) {
+      Input i;
+      i.nowMs = t; i.ignFresh = true; i.ignitionOn = ign; i.engineRunning = eng;
+      i.speedFresh = true; i.speed_dKmh = speed; i.odoFresh = true; i.odo_km = km; i.homeWifi = home;
+      rec.step(i, t / 1000);
+      t += 100;
+    }
+  }
+};
+
+void test_arrival_home_flag_within_window() {
+  Drive x;
+  x.home = true; x.ign = true; x.eng = true; x.run(2000);
+  x.home = false; x.speed = 300; x.run(5000);
+  x.km += 20; x.run(30000);
+  x.speed = 0; x.eng = false; x.ign = false; x.run(3000);
+  TEST_ASSERT_EQUAL(1, x.log.count());
+  TEST_ASSERT_FALSE(x.log.trip(0).flags & Trip::EndHome);
+  TEST_ASSERT_NULL(x.log.nextToPublish(false, 0));          // held back: the flag may still arrive
+  TEST_ASSERT_EQUAL(0, x.log.pendingCount(false, 0));
+  x.run(40000);
+  x.home = true; x.run(1000);                                // the home WiFi connects 45 s after arrival
+  TEST_ASSERT_TRUE(x.log.trip(0).flags & Trip::StartHome);
+  TEST_ASSERT_TRUE(x.log.trip(0).flags & Trip::EndHome);
+  TEST_ASSERT_NOT_NULL(x.log.nextToPublish(false, 0));       // released at once
+}
+
+void test_arrival_without_home_released_after_window() {
+  Drive x;
+  x.ign = true; x.eng = true; x.speed = 300; x.run(5000);
+  x.km += 5; x.speed = 0; x.eng = false; x.ign = false; x.run(3000);
+  TEST_ASSERT_NULL(x.log.nextToPublish(false, 0));
+  x.run(kHomeWindowMs);
+  TEST_ASSERT_NOT_NULL(x.log.nextToPublish(false, 0));
+  TEST_ASSERT_FALSE(x.log.trip(0).flags & (Trip::StartHome | Trip::EndHome));
+  x.home = true; x.run(1000);                                // too late: a later connect says nothing
+  TEST_ASSERT_FALSE(x.log.trip(0).flags & Trip::EndHome);
+}
+
+void test_home_flags_survive_restart() {
+  Drive x;
+  x.home = true; x.ign = true; x.eng = true; x.run(2000);
+  x.speed = 300; x.run(5000);
+  x.km += 9; x.speed = 0; x.eng = false; x.ign = false; x.run(3000);
+  x.run(20000);
+  TripLog l2;
+  l2.begin(&x.nor, 0);
+  TEST_ASSERT_EQUAL(1, l2.count());
+  TEST_ASSERT_TRUE(l2.trip(0).flags & Trip::StartHome);
+  TEST_ASSERT_TRUE(l2.trip(0).flags & Trip::EndHome);
+}
+
+void test_new_trip_closes_the_window() {
+  Drive x;
+  x.ign = true; x.eng = true; x.speed = 300; x.run(5000);
+  x.km += 5; x.speed = 0; x.eng = false; x.ign = false; x.run(3000);
+  x.ign = true; x.eng = true; x.speed = 300; x.km += 1; x.run(8000);   // a fuel stop: on again within the window
+  TEST_ASSERT_EQUAL(2, x.log.count());
+  x.home = true; x.run(1000);
+  TEST_ASSERT_FALSE(x.log.trip(0).flags & Trip::EndHome);   // not marked on the wrong trip
+  TEST_ASSERT_NOT_NULL(x.log.nextToPublish(false, 0));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_normal_trip);
@@ -345,6 +437,11 @@ int main() {
   RUN_TEST(test_cache_keeps_the_newest);
   RUN_TEST(test_no_flash_keeps_trips_in_ram);
   RUN_TEST(test_uptime_wrap_dating);
+  RUN_TEST(test_start_at_home_flag);
+  RUN_TEST(test_arrival_home_flag_within_window);
+  RUN_TEST(test_arrival_without_home_released_after_window);
+  RUN_TEST(test_home_flags_survive_restart);
+  RUN_TEST(test_new_trip_closes_the_window);
   RUN_TEST(test_ble_trip_encoding);
   RUN_TEST(test_ble_trip_download);
   return UNITY_END();
