@@ -96,6 +96,8 @@ PubSubClient publishes with QoS 0, so there is no broker acknowledgement. The co
 
 `trip/last` feeds the Home Assistant sensors. The consumer that keeps the logbook (Node-RED, n8n, a Home Assistant automation) subscribes to `trips/event`, stores the trip and answers on `trips/ack`.
 
+The reference consumer runs in Home Assistant (helpers `webasto_last_trip_id`, `webasto_journey_*`, script `webasto_journey_flush`, automations "Webasto Fahrtenbuch: ..."). It acknowledges every trip, ignores an id it has already stored and merges trips into one journey while the pause to the previous trip stays below `input_number.webasto_journey_gap_min` (30 min). It does not merge when the previous trip ended at home or the new one started at home. A journey is closed when it ended at home or when the pause has passed without a new trip, written to the logbook and published retained on `journey/last` (`start`, `end`, `start_km`, `end_km`, `km`, `start_home`, `end_home`). Trips without a time are logged one by one. Not tested with a real receiver.
+
 ### Commands accepted
 
 Payloads are text, at most 63 characters. Text compares are case insensitive. A payload that does not match is ignored and logged.

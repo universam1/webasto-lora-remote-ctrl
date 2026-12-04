@@ -160,6 +160,6 @@ Open: a WLAN with internet is rarely in range of a parked car, a hotspot fixes t
 - Drive test (FW 2.3.0, nothing measured in the car yet): start, drive, stop, ignition off, with the cluster odometer written down. Check the departure km, the arrival km, the 2 s ignition-off end, a fuel stop (engine off, ignition on) and a stall.
 - Check that the CAN peek sees a wake in the hold-off: lock the car, unlock, wait 2 minutes, start the engine; the trip must have a departure.
 - Measure the parked current with the peek (one look every 10 to 60 s while another unit keeps the bus awake).
-- The logbook consumer is not built: Node-RED, n8n or a Home Assistant automation that stores `trips/event` and answers on `trips/ack`. Decide the target and where the trips are kept.
-- Merge short stops (fuel, loading) into one journey: do it in the consumer, the firmware keeps every trip.
+- The Home Assistant logbook consumer is built (see mqtt-ha.md) but has not seen a real `trips/event`. Open: a persistent logbook beyond the HA logbook (calendar or database), and a home flag from the second WiFi.
+- Check the merge in the car: a fuel stop must stay one journey, a stop at home must split it.
 - `TimeSet` from the PWA only reaches the car when the phone connects; a trip logged before that and without NTP stays undated until the next fix of the same run.
