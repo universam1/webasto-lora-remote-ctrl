@@ -74,7 +74,6 @@ Open: a WLAN with internet is rarely in range of a parked car, a hotspot fixes t
 - Clock counters: check whether 0x62B and 0x62D d4 wrap at 59/60 or at 255.
 - 0x58C: read d0 and d7 in the captures against the Up! cluster layout.
 - Stalk key frames: the wiper stalk (MFA+ up/down/reset) and cruise control stalk keys are not on 0x5C1 in our captures. Press every key twice with a marker in a `cansniffer` capture to find their frames (needed for the BAP cluster experiment).
-- Trip log: use speed 0x359 and odometer 0x65D from the Komfort-CAN instead of GPS once the speed scale is settled.
 - Outside temperature 0x527 needs a reference.
 - Drive test on the Komfort-CAN: ignition off/on/off against a multimeter (0x571), engine start and 2000 rpm, doors, lights, turn signals, reverse (0x470), steady 30, 50 and 80 km/h against GPS for speed (0x351/0x320) and RPM (0x353), coasting steps with a marker each.
 
@@ -110,7 +109,7 @@ Open: a WLAN with internet is rarely in range of a parked car, a hotspot fixes t
   - Duration of a full download over BLE, and the PWA with 65535 records.
   - SNTP on the PEAP network: public NTP may be blocked there; use the DHCP-provided server.
   - Wear: one erase per sector per lap, a lap takes years (estimate).
-- History backfill to MQTT / Fahrtenschreiber (plan). With absolute time per bucket (anchors) the receiver can publish the records the broker has not seen. Home Assistant stamps states with their arrival time, so late points need a batch topic (JSON array with epoch per record) read by an external client (InfluxDB, own tool), or `recorder.import_statistics` for hourly values. Needs a persistent cursor (last published log index in NVS or flash), batches of about 50 records after the broker ACK (QoS 1), and no backfill for runs without an anchor. Decide the target and the batch format first.
+- History backfill to MQTT (plan, the trip delivery is built, see mqtt-ha.md). With absolute time per bucket (anchors) the receiver can publish the records the broker has not seen. Home Assistant stamps states with their arrival time, so late points need a batch topic (JSON array with epoch per record) read by an external client (InfluxDB, own tool), or `recorder.import_statistics` for hourly values. Needs a persistent cursor (last published log index in NVS or flash), batches of about 50 records after the broker ACK (QoS 1), and no backfill for runs without an anchor. Decide the target and the batch format first.
 - `backoffMs[2]` (10 min) in `ClimateParams` is never reached, because `maxFailures` 3 latches `Failed` on the third failed start. Drop the entry or raise `maxFailures`. `Failed` clears only with a new session. Decide whether a latched session should retry after a longer pause.
 - The menu item Klima starten on the sender uses the sender's own remembered target and duration (20 degC, 120 min after every reset). A `ClimateSet` from the PWA does not update them, and only the serial command `climate <C> <min>` does. Decide whether the sender should adopt the values of the last BLE `ClimateSet` or the receiver's stored session.
 - The receiver menu sends commands without reporting their result. The overlay reads Gesendet whenever the command was queued, also when the heater later refuses it.
@@ -155,3 +154,12 @@ Open: a WLAN with internet is rarely in range of a parked car, a hotspot fixes t
 - Print the current version and measure the tab stiffness (estimate: about 0.8 N per mm of travel). Adjust `BEAM_L` and `BEAM_W` afterwards.
 - Look at a cross-section of the tabs and clips. Only numbers and screenshots have checked them so far.
 - Check button and USB positions against the real board (they come from a product photo).
+
+## Trip logger ([firmware.md](firmware.md))
+
+- Drive test (FW 2.3.0, nothing measured in the car yet): start, drive, stop, ignition off, with the cluster odometer written down. Check the departure km, the arrival km, the 2 s ignition-off end, a fuel stop (engine off, ignition on) and a stall.
+- Check that the CAN peek sees a wake in the hold-off: lock the car, unlock, wait 2 minutes, start the engine; the trip must have a departure.
+- Measure the parked current with the peek (one look every 10 to 60 s while another unit keeps the bus awake).
+- The logbook consumer is not built: Node-RED, n8n or a Home Assistant automation that stores `trips/event` and answers on `trips/ack`. Decide the target and where the trips are kept.
+- Merge short stops (fuel, loading) into one journey: do it in the consumer, the firmware keeps every trip.
+- `TimeSet` from the PWA only reaches the car when the phone connects; a trip logged before that and without NTP stays undated until the next fix of the same run.

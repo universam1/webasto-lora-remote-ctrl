@@ -87,6 +87,7 @@ Status notification timing: a change of flags, error, climate state, target, las
 | 5 | Query | none |
 | 6 | TxPower | `[dbm u8 2..20, 0 = Auto]`, sets the radio of the device the PWA is connected to, nothing goes over the air |
 | 7 | HistoryGet | `[maxAgeMin u16 LE, 0 = everything]`, receiver only |
+| 0x20 | TripsGet | `[]`, receiver only. The trip list arrives on History, see "Trip list" |
 | 8 | TimeSet | `[epoch u32 LE]` seconds since 1970 UTC, receiver only. Ok sets the time for the history anchors; NotAdopted when NTP already set it; Unsupported for a value before 2023-11 or on the sender. The PWA sends it before every history download |
 
 `cmdId` is non-zero. Ops 0x30 to 0x32 are the provisioning ops (section Provisioning), 0x33 starts a firmware update (section Firmware update), 0x34 and 0x35 change WiFi and MQTT on the normal connection (section Provisioning), the others from 0x20 up are reserved. Result stages: 0 QUEUED, 1 SENT, 2 ACKED, 3 DONE, 4 FAILED. Result codes (`CmdResult`): 0 Pending, 1 Ok, 2 OkUnconfirmed, 3 NotAdopted, 4 Unsupported, 5 Busy, 6 NoBus, 7 BusOff, 8 Timeout, 9 LowMemory. The detail byte is 0. A command with an unknown op, bad length or out-of-range argument is answered FAILED with Unsupported when the cmdId is known. A full command queue answers Busy. Ventilation is not available over CAN.
@@ -106,6 +107,10 @@ Record age: tier 1 record j (0 = oldest) is `ageT1 + (n1 - 1 - j) * periodT1`. I
 Marker records have flags bit 5 set and are never valid. RunStart (flags `0x20`) marks a restart or resync, the time before it is unknown. Anchor (flags `0x60`, epoch u32 in bytes 2..5) gives the epoch of the start of the next bucket of that run.
 
 `maxAgeMin` limits the flash part by an estimate of the bucket count; markers add a few records, so the PWA filters by real time. One download carries at most 65535 records (about 91 days of buckets).
+
+### Trip list (receiver)
+
+The PWA writes TripsGet (`[0x20][cmdId]`) after the history download. The answer comes on the History characteristic, oldest trip first, and is refused with Busy while a download runs: kind 3 data `[3][seq][trip * k]` with at most (MTU - 3 - 20 - 2) / 19 trips per notification, then kind 2 end `[chunks u16][trips u16][status u8]` as for the history. One trip is 19 bytes, little endian: `id u32`, `start epoch u32`, `end epoch u32`, `start km u24`, `end km u24`, `flags u8` (b0 open, b1 arrival lost or estimated, b2 dated). An epoch of 0 and km `0xFFFFFF` mean unknown. Old firmware answers Unsupported and the PWA shows no trip card. The receiver keeps the newest 128 trips in RAM for this answer.
 
 ## Handshake (Auth characteristic, no BLE security)
 

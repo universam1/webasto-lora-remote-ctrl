@@ -39,6 +39,9 @@ The receiver build publishes its state to an MQTT broker and accepts commands fr
 | `lora_rssi/state` | dBm, integer | yes | every 60 s, diagnostic build |
 | `lora_snr/state` | dB, two decimals | yes | every 60 s, diagnostic build |
 | `last_cmd_source/state` | `menu`, `lora`, `mqtt`, `ble`, `climate` or `none` | yes | every 60 s, diagnostic build |
+| `trips/event` | one finished trip as JSON, below | no | every 2 s check; the oldest unacknowledged trip, resent every 60 s |
+| `trip/last` | the newest finished trip as JSON | yes | when it changes, after every connect |
+| `trip/pending` | number of trips without an acknowledgement | yes | when it changes |
 | `wbus_health/state` and `bus_health/state` | `{"status":"healthy"}` or `{"status":"unhealthy","details":"transport"}` | yes | every 60 s, diagnostic build |
 
 `bus_health/state` carries the same payload as `wbus_health/state`; only the second has a discovery entity. Both report the health of the active heater transport (CAN or W-BUS).
@@ -85,6 +88,14 @@ The receiver build publishes its state to an MQTT broker and accepts commands fr
 
 Vehicle values and `gear` exist only in the CAN build. The JSON is built into a 512 byte buffer.
 
+### Trip logger
+
+The receiver records departure and arrival (odometer and time) itself, also without WiFi, and delivers them here. A trip is one JSON message on `trips/event`: `{"id":12,"start_km":296314,"end_km":296356,"km":42,"start":1750000000,"end":1750002400,"dated":true,"recovered":false}`. `start` and `end` are epoch seconds (UTC); `dated` is false and both are 0 when the run never had a time. `recovered` is true when the arrival was lost or guessed (restart in the car, `end_km` may be `null`). `id` rises with every trip and is never reused.
+
+PubSubClient publishes with QoS 0, so there is no broker acknowledgement. The consumer confirms a trip by publishing its `id` (plain number) on `trips/ack`. The receiver then moves its cursor (NVS key `trips/cur`) and sends the next trip. Until the confirmation arrives the same trip is sent again every 60 s and after every reconnect, so the consumer must ignore an `id` it has already stored. The log keeps the newest 128 trips in RAM and every trip in flash until the flash wraps (years).
+
+`trip/last` feeds the Home Assistant sensors. The consumer that keeps the logbook (Node-RED, n8n, a Home Assistant automation) subscribes to `trips/event`, stores the trip and answers on `trips/ack`.
+
 ### Commands accepted
 
 Payloads are text, at most 63 characters. Text compares are case insensitive. A payload that does not match is ignored and logged.
@@ -129,6 +140,12 @@ Sensors, all reading the `state` JSON unless a topic is given:
 | `fuel_level` | Fuel level | `fuel_l` | L |
 | `gear` | Gear (derived) | `gear` | enum |
 | `error` | Heater error | `error` | diagnostic |
+| `trip_distance` | Last trip distance | `trip/last`, `km` | km, attributes from the JSON |
+| `trip_start` | Last trip departure | `trip/last`, `start` | timestamp, unknown without time |
+| `trip_end` | Last trip arrival | `trip/last`, `end` | timestamp, unknown without time |
+| `trip_start_km` | Last trip odometer at departure | `trip/last`, `start_km` | km |
+| `trip_end_km` | Last trip odometer at arrival | `trip/last`, `end_km` | km |
+| `trips_pending` | Trips not yet stored | `trip/pending` | diagnostic |
 | `lora_rssi` | LoRa RSSI | `lora_rssi/state` | dBm, diagnostic build |
 | `lora_snr` | LoRa SNR | `lora_snr/state` | dB, diagnostic build |
 | `last_cmd_source` | Last Command Source | `last_cmd_source/state` | diagnostic build |
