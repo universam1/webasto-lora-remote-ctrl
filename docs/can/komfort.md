@@ -1,6 +1,6 @@
 # VW T5.2 Komfort-CAN: IDs, vehicle signals, overrun detection
 
-Status 2026-11-30. All IDs at the radio tap; heater evidence is in [webasto.md](webasto.md).
+Status 2026-12-04. All IDs at the radio tap; heater evidence is in [webasto.md](webasto.md).
 
 ## Conventions and setup facts
 
@@ -16,7 +16,7 @@ Status 2026-11-30. All IDs at the radio tap; heater evidence is in [webasto.md](
   - unknown: only period and DLC are known.
 - Firmware: decoders live in `lib/webasto_core/can_frames.cpp`. "fw" in the tables means the receiver decodes the signal.
 - Period and presence are measured in three states. "ign off" means ignition off with the bus awake (it sleeps about 20 s after the last activity).
-- The radio (RCD 310) was removed. An Android head unit with a SimpleSoft CAN box sits in its place and only listens. It decodes speed, RPM, odometer and fuel from the same line, so these values travel on this bus in the right vehicle state.
+- The radio (RCD 310) was removed. An Android head unit (type "ZA001", CAN box Simple Soft XP, profile "VW Polo XP01") sits in its place. Switching the box profile to "universal all_xp01" changed nothing on the bus (no ID new or gone, 0x66C and 0x66F identical). The cluster is a 7E0920870G (software H060605, coding 160E01); VCDS address 17 has no adaptation channels for the radio or audio menu. It decodes speed, RPM, odometer and fuel from the same line, so these values travel on this bus in the right vehicle state.
 - The PQ DBC (opendbc `vw_pq.dbc`, 86 messages) is for the Antrieb-CAN and Kombi messages. Only 0x470, 0x497, 0x550 and 0x60E of our 66 IDs appear in it. For the Komfort-CAN the only references are reverse-engineering notes from other VW models (Touran, Polo 9N, Passat B6/B7, Audi, e-Up). Nothing exists for the T5.2.
 - The same ID means different things on different platforms: 0x65D is the odometer on the e-Up and the T5, "date and time" in a Passat B6 note and `ESP_20` on the ID.4. 0x658 is `Licht_vorne_01` on the ID.4. 0x550 is `Airbag_2` in the PQ DBC. IDs and layouts can also differ between software versions of the same module. A number from another platform counts only after it matches a measurement of ours.
 
@@ -142,9 +142,18 @@ The other streams (0x62C, 0x63B, 0x66F, 0x67D, 0x6C7, 0x6D2) are cyclic heartbea
 
 ### Experiment: display in the cluster through BAP
 
-Status: planned, nothing run on a cluster. Firmware exists (environment `cansniffer_bap`, needs `tx on`); host tests only.
+Status: observed read-only in the car, plus one injected audio text message (see below). Komfort-CAN 100 kbit/s, T5.2. The FSG firmware (environment `cansniffer_bap`, needs `tx on`) has host tests only and has not run on a cluster. Captures: `mfa_bap_readonly`, `mfa_phone_menu_markers`, `canbox_profile_wechsel`, `wischer_audio_wiederholung`, `vcds_diag_56_c`.
 
-Goal: with the radio gone and the head unit only listening, the cluster's BAP side towards a radio and a phone module may be unanswered. A foreign module could take the phone module's role (LSG 0x2B `UHV_SecondaryDisplay`, IDs 0x66F phone to cluster and 0x67C cluster to phone) and put text pages into the cluster's MFA+. The sources are all from PQ Golf/Passat, none from a T5. The gateway must be coded for it in a car (one source). The user's cluster is coded for radio and phone. The car has no steering wheel keys; the phone module reads them on plain CAN 0x5C1, and the wiper stalk and cruise control stalk keys are not on 0x5C1 in our captures.
+Goal: a foreign module puts text pages into the cluster's MFA+, either as phone FSG (LSG 0x2B `UHV_SecondaryDisplay`, IDs 0x66F FSG to cluster and 0x67C cluster to FSG) or as audio FSG (LSG 0x31, ID 0x66C). The sources are all from PQ Golf/Passat, none from a T5. The gateway must be coded for it in a car (one source).
+
+Measured in the car:
+
+- The phone FSG (LSG 0x2B) is present and answers completely. It sends a heartbeat in a 1 s grid (header `0x3A..`). The cluster selects the page with 0x67C function 0x15 (values 1, 2, 3, 5). The FSG answers with segmented FrameData (function 0x14) made of cells with UTF-8 text, for example "Benutzer Media Player", "Aktives Gerät", "Gekopp. Gerät", "Suche", "Zurück", "keine gekoppelten Geräte". The cell headers carry type and attribute (`04 83` = menu item). There is no unanswered phone channel. A foreign module on 0x66F/0x67C collides with the existing sender, whose identity is not established.
+- 0x67A is not the audio menu. It is only the radio's switch for the PDC display and does not occur in this car's menu captures.
+- The audio FSG (LSG 0x31) sends on 0x66C. Without a source, function 0x12 is `05 00` and everything else is heartbeat; the MFA+ then shows no audio menu entry. With music playing, function 0x12 steps through `04 01`, `03 01`, `02 01`, `01 01` to `00 01`, and function 0x15 carries segmented text: source "USB", title line "1-1" and play time "1:20", renewed every second. A cell is a type byte (`03` or `09`), the text, padded with spaces to 24 bytes. The audio menu entry appears as soon as the radio plays music and does not depend on the CAN box profile. The header assignment (`0x4C55` = status function 0x15, `0x4C52`, `0x4C5A` and so on) is derived from the bits and matches the phone headers; the meaning of the type byte is a guess.
+- The wiper stalk keys (MFA+ up, down, reset) are plain frames on 0x5BF and 0x5C1 (DLC 4): `22 00 00 00` up, `23 00 00 00` down, `28 00 00 00` reset. These are the Passat B7 codes for up, down and OK. Both IDs carry the same payload, 0x5C1 in bursts of several frames, 0x5BF once. `00 00 00 00` is the idle value. Each of the six presses in `canbox_profile_wechsel` (2 x up, 2 x down, 2 x reset) produced these frames 2.6 to 3.9 s before its marker, because the marker was set after the press. The frame group repeats once about 6 to 7 s later (reason unknown). The keys arrive the same with the audio menu hidden (music stopped), so they do not depend on the menu.
+- With the audio menu active, the cluster also forwards up and down to the radio over BAP: 0x67C `2C 57 01 00 00` for up and `2C 57 02 00 00` for down (SetGet, LSG 0x31, function 0x17). The reset key produced no BAP frame (3 presses; nothing on 0x67C besides the heartbeat `0AD701`, nothing new on 0x66C or 0x66F). With the audio menu hidden (music stopped) up and down produced no BAP frame, only the plain frames on 0x5BF/0x5C1.
+- Diagnostics (VCDS): address 56 cannot be selected. On the bus the gateway always opens the TP 2.0 channel to logical address 0x52 (0x200: `52 C0 00 10 00 03 01`, answer 0x252: `00 D0 00 03 DA 04 01`, data on 0x4DA/0x300, KWP2000). The device reports F187/F191 = "3TD035156", F189 = "0010", F1A3 = "006", F1A5 = `00 00 06 2C 00 4E`, F197 = "RadioSK46MID" and answers service 0x1A with `7F 1A 11`. The role of 0x52 is unclear; no source explains an address mapping.
 
 Risks (BAP_RE):
 
@@ -152,9 +161,24 @@ Risks (BAP_RE):
 - A wrong BAP version can store a fault in the cluster (clear with VCDS).
 - The cluster drops all data of an LSG 5 s after the heartbeat stops and asks again.
 - A FrameStatus echo closes the page.
-- Sending on an ID that a module already uses disturbs that module.
+- Sending on an ID that a module already uses disturbs that module. On 0x66C the audio sender of the head unit and a foreign sender would collide, on 0x66F the phone sender.
 
-Next step: bench with a spare cluster only, never in a driving car. Start read-only with the stock `cansniffer` and markers: what the cluster sends on 0x67C (`GetAll` and `Get BAP_Config` for LSG 0x2B, repeated bursts every about 20 s mean "no phone module here"), who sends 0x66F and at which period, and which frames the stalk keys produce.
+Injected text (capture `bap_inject_1796408214`, script `mcp-can-capture/scratch/bap_audio_inject.py`): with music playing and the audio menu showing "1-1" and the play time, one status message LSG 0x31 function 0x15 was sent on 0x66C, in the layout of the box's "USB" line (type byte `03`), with the text "HEIZUNG": `80 18 4C 55 03 48 45 49`, `C0 5A 55 4E 47 00 20 20`, `C1 20 20 20 20 20 20 20`, `C2 20 20 20 20 20 00 00`, 20 ms apart, 4 ms after the end of a box message. No heartbeat or FSG emulation, the CAN box stays the audio FSG. The MFA+ showed "HEIZUNG". The box kept sending as before, `bus_errors` stayed 0.
+
+Audio menu without a playing source (script `mcp-can-capture/scratch/bap_audio_hold.py`, captures `opstate_heizung_1796408533`, `bap_audio_hold_1796408693`, `bap_audio_hold_1796409011`, `bap_audio_hold_1796409388`, `bap_audio_hold_1796409525`):
+
+- Function 0x0F (status, 1 byte) switches the audio menu entry: `00` shows it, `01` hides it. The box sends `00` while music plays and `01` when it stops, in its heartbeat about every 9.9 s; no other value differs between the two states. With music stopped, one `66C#4C4F00` plus a type `09` text line made the menu appear until the box's next `3C 4F 01`, under 1 s later.
+- Holding the menu: `4C 4F 00` every 500 ms and 5 ms after each box `3C 4F 01`, plus the text line once per second, for 30 s (65 to 181 frames per run, `bus_errors` 0, no warning in the cluster). The menu stayed available and showed the text, but the cluster left the open audio page at every box `01` (seen at about 11, 21 and 29 s on a once-per-second counter), and the page could be opened again right away. A text renewed every second did not prevent this. While the page was held, the cluster forwarded the wiper stalk up and down keys to the audio FSG over 0x67C. With the end of the run the menu entry disappeared. Keeping the page open for good would need the box's `01` to be blocked, for example by a gateway between box and bus.
+- Line width: a 20-character type `09` line `1234567890ABCDEFGHIJ` shows as two lines, characters 1 to 9 on the first and 11 to 20 on the second; character 10 is not shown. No scrolling.
+- Live values: a line `Kuehl 8C  Auss 8.0C` (coolant 0x35B d3 x 0.75 - 48, outside 0x527 d5 / 2 - 50, renewed every second) showed as "Kuehl 8C" over "Auss 8.0C" and matched the cluster.
+- A one-per-second cycle through all decodable signals works too (script `mcp-can-capture/scratch/bap_can_dashboard.py`, capture `bap_can_dashboard_1796410169`): ignition and engine (0x575), board voltage (0x571), coolant and rpm (0x35B), outside (0x527), speed (0x359), fuel (0x621), odometer (0x65D), driver door, lights and reverse (0x470), cabin blower (0x5E1) and heater state (0x3E5), each decoded as in `lib/webasto_core/can_frames.cpp`. Two full cycles showed correct values on the standing car.
+- Bus errors from answering the box: sending `4C 4F 00` about 5 ms after each box `3C 4F 01` eventually collides with a box frame. In the dashboard run the controller reported 19 bus errors after about 25 s (two frames on 0x66C at the same 24.56 s), and the script stopped itself. The cluster stored no fault. Holding the page against the box is therefore not safe over minutes from the sniffer; it needs a gateway between box and bus, or sending only in a gap with no box frame on 0x66C.
+
+Navigation page: the navigation FSG on 0x67D (LSG 0x32, probably the CAN box) sends only heartbeat with constant values, function 0x0F = `01` about every 11.2 s. One `67D#4C8F00` (function 0x0F = `00`, capture `navi_opstate_1796409801`) brought no navigation entry into the MFA+ within the 7.7 s until the box's next `01`; the cluster sent nothing to LSG 0x32. The gateway installation list has address 37 (navigation) disabled.
+
+After all send tests, including the dashboard run with 19 bus errors, VCDS showed no fault in addresses 17 and 19.
+
+Open measurements are in [ideas](../ideas.md).
 
 ## IDs not decoded yet
 
@@ -173,7 +197,7 @@ Rows with observations. "Seen" lists where the ID appeared. Candidates come from
 | 0x555 | 8 | 100 ms | all states | d1 rises slowly with time (temperature?), d7 counts up slowly, d3/d4 small changes | |
 | 0x58C | 8 | 100 ms | ign on and drive | d4 mirrors 0x3E1 d2 (`13/14/15`) | Up! cluster project: d0 start/stop text, d7 b0 brake pedal lamp, b6/b7 cruise lamp; weak, the T5.2 has no start/stop |
 | 0x5B5 | 8 | 200 ms | all states | d0/d1 alternate in pairs (`08/07`, `0E/01`, `02/0D`) | |
-| 0x5BF, 0x5C1 | 4 | sporadic | ign on, seen briefly | Steering wheel buttons on Golf 5/6 and Passat B7 (0x5C1; DLC 1 on Golf 5, 4 on Golf 6); 0x5BF only from a forum thread title | irrelevant for this car, it has no steering wheel keys |
+| 0x5BF, 0x5C1 | 4 | sporadic | ign on, seen briefly | Steering wheel buttons on Golf 5/6 and Passat B7 (0x5C1; DLC 1 on Golf 5, 4 on Golf 6); 0x5BF only from a forum thread title | in this car the wiper stalk keys (MFA+ up `22`, down `23`, reset `28`) are on both IDs, see "Experiment: display in the cluster through BAP" |
 | 0x60E | 2 | 1 s | ign on and drive | static | `Einheiten_1` in the DBC (speed unit, d0 bit 0) |
 | 0x629 | 8 | 1 s | ign on and drive | d2 bits 1/3 toggle | |
 | 0x62B | 8 | 1 s | ign on and drive | d0 counts up about 1-2 per 6 s; d4 +1 per minute with ign on | d4 clock minute counter (hypothesis) |
@@ -253,5 +277,8 @@ When a drive protocol is used, write down for every step: time, outside temperat
 | Engine speed in 0x353 (Audi notes) | Drive and stationary captures | 0x353 never appeared; rpm is in 0x35B. |
 | 0x550 is `Airbag_2` | DBC comparison | DBC has DLC 2, ours has DLC 8 and is static; another message on another bus. |
 | Rule B alone detects overrun | `fahrt_2026-11-29`, 4 phases | Precision 0.92, recall 0.19, see "Detecting overrun". |
+| The phone side of the cluster (0x66F/0x67C) is unanswered in the car | Read-only captures `mfa_bap_readonly`, `mfa_phone_menu_markers` | Wrong. A phone FSG answers with heartbeat and FrameData pages. |
+| 0x67A shows the audio menu | Audio menu captures with and without music | Wrong. 0x67A only switches the PDC display; the audio menu is 0x66C (LSG 0x31). |
+| The wiper stalk keys are not on 0x5BF/0x5C1 | Captures without a marker per key | Wrong. Up `22`, down `23` and reset `28` are on both IDs. |
 
 Open items: see [ideas](../ideas.md).
