@@ -98,6 +98,8 @@ PubSubClient publishes with QoS 0, so there is no broker acknowledgement. The co
 
 The reference consumer runs in Home Assistant (helpers `webasto_last_trip_id`, `webasto_journey_*`, script `webasto_journey_flush`, automations "Webasto Fahrtenbuch: ..."). It acknowledges every trip, ignores an id it has already stored and merges trips into one journey while the pause to the previous trip stays below `input_number.webasto_journey_gap_min` (30 min). It does not merge when the previous trip ended at home or the new one started at home. A journey is closed when it ended at home or when the pause has passed without a new trip, written to the logbook and published retained on `journey/last` (`start`, `end`, `start_km`, `end_km`, `km`, `start_home`, `end_home`). Trips without a time are logged one by one. Not tested with a real receiver.
 
+The durable journey log is the Nextcloud Tables table "Fahrtenbuch" (id 1, app Tables 2.5.0). `webasto_journey_flush` appends one row per journey with `rest_command.webasto_nextcloud_trip` (POST `/index.php/apps/tables/api/1/tables/1/rows`, app password of a Nextcloud user in `secrets.yaml`). Columns: 1 Fahrt-ID (start epoch), 2 Abfahrt, 3 Ankunft (`YYYY-MM-DD HH:MM`), 4 Start km, 5 Ende km, 6 Distanz km, 7 Start daheim, 8 Ziel daheim, 9 Geschätzt (check boxes, `"true"`/`"false"`). The script continues only on HTTP 200 or 201. Otherwise the journey stays open and the 2-minute automation runs the script again. Tables does not reject a duplicate Fahrt-ID, so a lost response can create a second row.
+
 ### Commands accepted
 
 Payloads are text, at most 63 characters. Text compares are case insensitive. A payload that does not match is ignored and logged.
