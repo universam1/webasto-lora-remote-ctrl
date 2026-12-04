@@ -218,3 +218,26 @@ test('fromReceiver: no bucket of the current run in the stream', () => {
   assert.strictEqual(s.length, 1);
   assert.strictEqual(s[0].interior, 18);  // only the tier-1 record: the first run has no anchor
 });
+
+test('trip list: parse, sequence check and end marker', () => {
+  const trip = (id, s, e, k0, k1, fl) => {
+    const b = Buffer.alloc(19);
+    b.writeUInt32LE(id, 0); b.writeUInt32LE(s, 4); b.writeUInt32LE(e, 8);
+    b.writeUIntLE(k0, 12, 3); b.writeUIntLE(k1, 15, 3); b[18] = fl;
+    return b;
+  };
+  const chunk = (seq, ...ts) => Buffer.concat([Buffer.from([3, seq]), ...ts]);
+  const r = P.createTripReader();
+  const t1 = trip(7, 1750000000, 1750002400, 296314, 296356, 4);
+  const t2 = trip(8, 0, 0, 296400, 0xFFFFFF, 1 | 2);
+  assert.strictEqual(r.feed(chunk(0, t1, t2)).state, 'more');
+  assert.strictEqual(r.feed(hex('02 01 0100 0200 00')).state, 'done');
+  const [a, b] = r.result();
+  assert.deepStrictEqual([a.id, a.start, a.end, a.startKm, a.endKm, a.km, a.dated, a.open], [7, 1750000000000, 1750002400000, 296314, 296356, 42, true, false]);
+  assert.deepStrictEqual([b.id, b.start, b.end, b.endKm, b.km, b.dated, b.open, b.guess], [8, null, null, null, null, false, true, true]);
+  const bad = P.createTripReader();
+  assert.strictEqual(bad.feed(chunk(1, t1)).state, 'error');                       // sequence gap
+  const short = P.createTripReader(); short.feed(chunk(0, t1));
+  assert.strictEqual(short.feed(hex('02 01 0100 0200 00')).state, 'error');        // wrong count
+  assert.deepStrictEqual(Array.from(P.encodeCommand(0x20, 6)), [0x20, 6]);
+});
