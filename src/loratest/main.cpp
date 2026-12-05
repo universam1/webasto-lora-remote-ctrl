@@ -8,6 +8,8 @@
  *   Type 'f' to cycle through frequencies
  *   Type 'p' to toggle TX power (low/high) - use low when boards are close!
  *   Type 'n' to scan the 433 MHz SRD band for noise and activity (RSSI per 125 kHz channel)
+ *   Type 'v' on the receiving board, then 'w' on the transmitting board: link sweep over the same channels
+ *     (RSSI and SNR of probe packets per channel, both boards running this tool)
  */
 
 #include <Arduino.h>
@@ -229,6 +231,131 @@ static void bandScan() {
   initLoRa();
 }
 
+// Link sweep ('w' transmits, 'v' receives): the same channel grid as the band scan. The transmitting board sends
+// three start packets on kSweepHomeHz, each with the time left until slot 0. From there both boards follow the
+// same schedule: slot k lasts kSlotMs on channel k % kScanCh, kSweepPasses rounds. In each slot the transmitter
+// waits kGuardMs (absorbs the airtime of the start packet and the retune) and sends kProbes probe packets at
+// the current TX power ('p'). The receiver logs RSSI and SNR of every probe whose slot matches its own.
+// Result per channel: packets received of expected, average and minimum RSSI, average SNR. Both TX and RX
+// matching are in the result, as in the real link.
+static const long kSweepHomeHz = 433175000L;
+static const uint32_t kSlotMs = 600, kGuardMs = 120, kProbeGapMs = 80, kStartLeadMs = 1500;
+static const int kProbes = 4, kSweepPasses = 3, kStartPackets = 3;
+
+static void sweepTx() {
+  LoRa.onReceive(NULL);
+  receiveMode = false;
+  callbackMode = false;
+  LoRa.idle();
+  LoRa.setFrequency(kSweepHomeHz);
+  const uint32_t slot0 = millis() + kStartLeadMs;
+  Serial.printf("SWEEP tx: %d channels x %d passes, %u ms per slot, %d probes, %d dBm\n", kScanCh, kSweepPasses,
+                (unsigned)kSlotMs, kProbes, txPower);
+  for (int i = 0; i < kStartPackets; i++) {
+    const uint32_t left = slot0 - millis();
+    const uint8_t pkt[7] = {'S', 'W', 'S', (uint8_t)(left & 0xFF), (uint8_t)(left >> 8), (uint8_t)kScanCh,
+                            (uint8_t)kSweepPasses};
+    LoRa.beginPacket();
+    LoRa.write(pkt, sizeof pkt);
+    LoRa.endPacket();  // blocking, about 30 ms at SF7
+    delay(250);
+  }
+  const int slots = kScanCh * kSweepPasses;
+  for (int k = 0; k < slots; k++) {
+    const uint32_t start = slot0 + (uint32_t)k * kSlotMs;
+    while ((int32_t)(millis() - start) < 0) delay(1);
+    LoRa.idle();
+    LoRa.setFrequency(kScanFirstHz + (k % kScanCh) * kScanStepHz);
+    while ((int32_t)(millis() - (start + kGuardMs)) < 0) delay(1);
+    for (int n = 0; n < kProbes; n++) {
+      const uint8_t pkt[5] = {'S', 'W', 'P', (uint8_t)k, (uint8_t)n};
+      LoRa.beginPacket();
+      LoRa.write(pkt, sizeof pkt);
+      LoRa.endPacket();
+      delay(kProbeGapMs - 30);
+    }
+    if (k % kScanCh == kScanCh - 1) Serial.printf("SWEEP tx pass %d of %d done\n", k / kScanCh + 1, kSweepPasses);
+  }
+  Serial.println("SWEEP tx done");
+  initLoRa();
+}
+
+static void sweepRx() {
+  LoRa.onReceive(NULL);
+  receiveMode = false;
+  callbackMode = false;
+  LoRa.idle();
+  LoRa.setFrequency(kSweepHomeHz);
+  LoRa.receive();
+  Serial.printf("SWEEP rx: waiting up to 120 s for the start packet on %ld Hz (press 'w' on the other board)\n",
+                kSweepHomeHz);
+  uint32_t slot0 = 0;
+  const uint32_t waitStart = millis();
+  while (millis() - waitStart < 120000) {
+    const int size = LoRa.parsePacket();
+    if (size == 7) {
+      uint8_t b[7];
+      for (int i = 0; i < 7; i++) b[i] = (uint8_t)LoRa.read();
+      if (b[0] == 'S' && b[1] == 'W' && b[2] == 'S' && b[5] == kScanCh && b[6] == kSweepPasses) {
+        slot0 = millis() + (uint32_t)(b[3] | (b[4] << 8));
+        Serial.printf("SWEEP rx: start packet rssi=%d snr=%.1f, slot 0 in %u ms\n", LoRa.packetRssi(),
+                      LoRa.packetSnr(), (unsigned)(slot0 - millis()));
+        break;
+      }
+    }
+    delay(1);
+  }
+  if (!slot0) {
+    Serial.println("SWEEP rx: no start packet, aborted");
+    initLoRa();
+    return;
+  }
+  static int cnt[kScanCh], minRssi[kScanCh];
+  static long sumRssi[kScanCh];
+  static float sumSnr[kScanCh];
+  for (int c = 0; c < kScanCh; c++) { cnt[c] = 0; sumRssi[c] = 0; sumSnr[c] = 0; minRssi[c] = 0; }
+  const int slots = kScanCh * kSweepPasses;
+  for (int k = 0; k < slots; k++) {
+    const uint32_t start = slot0 + (uint32_t)k * kSlotMs;
+    while ((int32_t)(millis() - start) < 0) delay(1);
+    const int c = k % kScanCh;
+    LoRa.idle();
+    LoRa.setFrequency(kScanFirstHz + c * kScanStepHz);
+    LoRa.receive();
+    while ((int32_t)(millis() - (start + kSlotMs - 10)) < 0) {
+      const int size = LoRa.parsePacket();
+      if (size == 5) {
+        uint8_t b[5];
+        for (int i = 0; i < 5; i++) b[i] = (uint8_t)LoRa.read();
+        if (b[0] == 'S' && b[1] == 'W' && b[2] == 'P' && b[3] == (uint8_t)k) {
+          const int r = LoRa.packetRssi();
+          if (cnt[c] == 0 || r < minRssi[c]) minRssi[c] = r;
+          cnt[c]++;
+          sumRssi[c] += r;
+          sumSnr[c] += LoRa.packetSnr();
+        }
+      }
+      delay(1);
+    }
+    if (c == kScanCh - 1) Serial.printf("SWEEP rx pass %d of %d done\n", k / kScanCh + 1, kSweepPasses);
+  }
+  const int expected = kProbes * kSweepPasses;
+  int best = -1;
+  Serial.println("SWEEP freq_kHz rx_of_expected avg_rssi_dBm min_rssi_dBm avg_snr_dB");
+  for (int c = 0; c < kScanCh; c++) {
+    const long f = kScanFirstHz + c * kScanStepHz;
+    if (cnt[c] == 0) {
+      Serial.printf("SWEEP %ld 0/%d -- -- --\n", f / 1000L, expected);
+      continue;
+    }
+    Serial.printf("SWEEP %ld %d/%d %.1f %d %.1f\n", f / 1000L, cnt[c], expected, (float)sumRssi[c] / cnt[c],
+                  minRssi[c], sumSnr[c] / cnt[c]);
+    if (best < 0 || (float)sumRssi[c] / cnt[c] > (float)sumRssi[best] / cnt[best]) best = c;
+  }
+  if (best >= 0) Serial.printf("SWEEP best (highest avg RSSI): %ld Hz\n", kScanFirstHz + best * kScanStepHz);
+  initLoRa();
+}
+
 void loop() {
   // Check for serial commands
   if (Serial.available()) {
@@ -319,6 +446,14 @@ void loop() {
       case 'n':
       case 'N':
         bandScan();
+        break;
+      case 'w':
+      case 'W':
+        sweepTx();
+        break;
+      case 'v':
+      case 'V':
+        sweepRx();
         break;
       case 'x':
       case 'X':
