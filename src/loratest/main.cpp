@@ -7,6 +7,7 @@
  *   Type 'r' to put into receive mode and wait for packets
  *   Type 'f' to cycle through frequencies
  *   Type 'p' to toggle TX power (low/high) - use low when boards are close!
+ *   Type 'n' to scan the 433 MHz SRD band for noise and activity (RSSI per 125 kHz channel)
  */
 
 #include <Arduino.h>
@@ -157,6 +158,77 @@ void checkReceive() {
   }
 }
 
+// Band scan ('n'): 433.05..434.79 MHz SRD band, channel centres every 50 kHz from 433.1125 so that a 125 kHz
+// channel stays inside the band. Per channel the radio sits in continuous RX and samples the current RSSI
+// (RegRssiValue) every 2 ms for kDwellMs. Reported: average, 95th percentile and maximum in dBm, and the share
+// of samples more than 6 dB above the quietest channel's average (activity). kPasses rounds over the band
+// spread a burst over time; the result is the mean of the rounds.
+static const long kScanFirstHz = 433112500L, kScanLastHz = 434737500L, kScanStepHz = 50000L;
+static const int kScanCh = (int)((kScanLastHz - kScanFirstHz) / kScanStepHz) + 1;
+static const uint32_t kDwellMs = 1500;
+static const int kPasses = 4;
+
+static void bandScan() {
+  LoRa.onReceive(NULL);
+  receiveMode = false;
+  callbackMode = false;
+  static int16_t samples[800];
+  static float avgSum[kScanCh], p95Sum[kScanCh], busySum[kScanCh];
+  static int maxAll[kScanCh];
+  for (int c = 0; c < kScanCh; c++) { avgSum[c] = p95Sum[c] = busySum[c] = 0; maxAll[c] = -200; }
+  Serial.printf("SCAN start: %d channels, %u ms each, %d passes (about %u s)\n", kScanCh, (unsigned)kDwellMs, kPasses,
+                (unsigned)(kScanCh * kDwellMs * kPasses / 1000));
+  for (int pass = 0; pass < kPasses; pass++) {
+    float avgPass[kScanCh];
+    int nPass[kScanCh];
+    float minAvg = 0;
+    static int16_t all[kScanCh][800];
+    for (int c = 0; c < kScanCh; c++) {
+      const long f = kScanFirstHz + c * kScanStepHz;
+      LoRa.idle();
+      LoRa.setFrequency(f);
+      LoRa.receive();
+      delay(5);
+      int n = 0;
+      long sum = 0;
+      const uint32_t t0 = millis();
+      while (millis() - t0 < kDwellMs && n < 800) {
+        const int r = LoRa.rssi();
+        all[c][n++] = (int16_t)r;
+        sum += r;
+        if (r > maxAll[c]) maxAll[c] = r;
+        delay(2);
+      }
+      nPass[c] = n;
+      avgPass[c] = n ? (float)sum / n : 0;
+      if (c == 0 || avgPass[c] < minAvg) minAvg = avgPass[c];
+      // 95th percentile by partial sort into samples[]
+      memcpy(samples, all[c], n * sizeof(int16_t));
+      for (int i = 0; i < n; i++)
+        for (int j = i + 1; j < n; j++)
+          if (samples[j] < samples[i]) { int16_t t = samples[i]; samples[i] = samples[j]; samples[j] = t; }
+      p95Sum[c] += n ? samples[(n * 95) / 100] : 0;
+      avgSum[c] += avgPass[c];
+    }
+    for (int c = 0; c < kScanCh; c++) {
+      int busy = 0;
+      for (int i = 0; i < nPass[c]; i++) busy += all[c][i] > minAvg + 6 ? 1 : 0;
+      busySum[c] += nPass[c] ? 100.0f * busy / nPass[c] : 0;
+    }
+    Serial.printf("SCAN pass %d of %d done\n", pass + 1, kPasses);
+  }
+  int best = 0;
+  Serial.println("SCAN freq_kHz avg_dBm p95_dBm max_dBm busy_pct");
+  for (int c = 0; c < kScanCh; c++) {
+    const long f = kScanFirstHz + c * kScanStepHz;
+    Serial.printf("SCAN %ld %.1f %.1f %d %.1f\n", f / 1000L, avgSum[c] / kPasses, p95Sum[c] / kPasses, maxAll[c],
+                  busySum[c] / kPasses);
+    if (p95Sum[c] < p95Sum[best] || (p95Sum[c] == p95Sum[best] && busySum[c] < busySum[best])) best = c;
+  }
+  Serial.printf("SCAN best (lowest p95): %ld Hz\n", kScanFirstHz + best * kScanStepHz);
+  initLoRa();
+}
+
 void loop() {
   // Check for serial commands
   if (Serial.available()) {
@@ -243,6 +315,10 @@ void loop() {
           LoRa.receive();
           Serial.println("Re-entered receive mode");
         }
+        break;
+      case 'n':
+      case 'N':
+        bandScan();
         break;
       case 'x':
       case 'X':
