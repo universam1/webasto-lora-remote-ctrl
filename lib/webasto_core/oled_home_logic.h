@@ -32,6 +32,8 @@ struct HomeInput {
   uint16_t batt_mV = 0;
   bool rssiValid = false;    // RSSI of the last packet from the other device (sender: status, receiver: command)
   int16_t rssi_dBm = 0;
+  bool snrValid = false;     // SNR of that same packet
+  int8_t snr_dB = 0;
   int8_t wifiRssi_dBm = 0;   // receiver: WiFi RSSI while associated, 0 unknown
 };
 
@@ -207,10 +209,10 @@ inline HomeText formatHome(const HomeInput& in) {
 
 // ---- Extra pages (short button press) ------------------------------------------------------------
 
-enum class HomePage : uint8_t { Home, Outside, Voltage, Battery, Fuel, Link, Count };
+enum class HomePage : uint8_t { Home, Outside, Voltage, Battery, Fuel, Link, Wifi, Count };
 
 inline bool homePageAvailable(HomePage pg, const HomeInput& in) {
-  if (!in.haveData && pg != HomePage::Home && pg != HomePage::Link && pg != HomePage::Battery) return false;
+  if (!in.haveData && pg != HomePage::Home && pg != HomePage::Link && pg != HomePage::Battery && pg != HomePage::Wifi) return false;
   switch (pg) {
     case HomePage::Home:
     case HomePage::Link: return true;
@@ -218,6 +220,7 @@ inline bool homePageAvailable(HomePage pg, const HomeInput& in) {
     case HomePage::Voltage: return in.p.voltageValid;
     case HomePage::Battery: return in.battValid;
     case HomePage::Fuel: return true;
+    case HomePage::Wifi: return in.net != HomeNet::None;
     default: return false;
   }
 }
@@ -281,19 +284,37 @@ inline PageText formatHomePage(HomePage pg, const HomeInput& in) {
       } else {
         setStr(t.value, sizeof(t.value), in.stale || !in.haveData ? "--" : "OK");
       }
-      if (in.net != HomeNet::None) {
-        const char* w = in.net == HomeNet::Up ? UI_TXT("WLAN ok", "WiFi ok") : UI_TXT("WLAN sucht", "WiFi...");
-        if (in.bleShown && in.bleName[0]) snprintf(t.sub, sizeof(t.sub), "%.10s  %.15s", w, in.bleName);
-        else setStr(t.sub, sizeof(t.sub), w);
-      } else if (in.bleShown && in.bleName[0]) {
-        setStr(t.sub, sizeof(t.sub), in.bleName);
-      } else if (in.battValid) {
-        unsigned tenths = ((unsigned)in.batt_mV + 50u) / 100u;
-        snprintf(t.sub, sizeof(t.sub), UI_TXT("Akku %u,%u V", "Battery %u.%u V"), tenths / 10u, tenths % 10u);
-      } else if (in.stale) {
-        setStr(t.sub, sizeof(t.sub), UI_TXT("Funk schwach", "Weak link"));
+      {
+        char snr[16] = {0};
+        if (in.loraOk && in.rssiValid && in.snrValid) snprintf(snr, sizeof(snr), "SNR %d dB", (int)in.snr_dB);
+        char rest[24] = {0};
+        if (in.bleShown && in.bleName[0]) {
+          setStr(rest, sizeof(rest), in.bleName);
+        } else if (in.battValid) {
+          unsigned tenths = ((unsigned)in.batt_mV + 50u) / 100u;
+          snprintf(rest, sizeof(rest), UI_TXT("Akku %u,%u V", "Battery %u.%u V"), tenths / 10u, tenths % 10u);
+        } else if (in.stale) {
+          setStr(rest, sizeof(rest), UI_TXT("Funk schwach", "Weak link"));
+        }
+        if (snr[0] && rest[0]) snprintf(t.sub, sizeof(t.sub), "%.10s  %.15s", snr, rest);
+        else setStr(t.sub, sizeof(t.sub), snr[0] ? snr : rest);
       }
       break;
+    case HomePage::Wifi: {
+      setStr(t.title, sizeof(t.title), UI_TXT("WLAN", "WIFI"));
+      if (in.net == HomeNet::Up && in.wifiRssi_dBm != 0) {
+        snprintf(t.value, sizeof(t.value), "%d", (int)in.wifiRssi_dBm);
+        setStr(t.unit, sizeof(t.unit), "dBm");
+        setStr(t.sub, sizeof(t.sub),
+               in.wifiRssi_dBm >= -67 ? UI_TXT("Qualitaet gut", "Quality good")
+               : in.wifiRssi_dBm >= -75 ? UI_TXT("Qualitaet mittel", "Quality fair")
+                                         : UI_TXT("Qualitaet schwach", "Quality weak"));
+      } else {
+        setStr(t.value, sizeof(t.value), "--");
+        setStr(t.sub, sizeof(t.sub), in.net == HomeNet::Up ? UI_TXT("WLAN verbunden", "WiFi connected") : UI_TXT("WLAN sucht", "WiFi searching"));
+      }
+      break;
+    }
     default: break;
   }
   return t;
