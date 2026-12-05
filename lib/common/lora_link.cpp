@@ -16,6 +16,9 @@ volatile uint32_t LoRaLink::isrCallCount = 0;
 volatile bool LoRaLink::txDoneFlag = false;
 bool LoRaLink::txInFlight = false;
 uint32_t LoRaLink::txStartMs = 0;
+volatile bool LoRaLink::irqPaused = false;
+volatile bool LoRaLink::rearmWanted = false;
+static volatile bool s_irqMode = false;  // enableInterrupt() ran (pauseIrq/resumeIrq are static)
 
 // Async TX notes (LoRa 0.8.0, checked in LoRa.cpp): endPacket(true) maps DIO0 to TxDone (REG_DIO_MAPPING_1=0x40)
 // and returns. onReceive() and onTxDone() attach the same DIO0 interrupt, and handleDio0Rise() dispatches on
@@ -69,7 +72,27 @@ static int payloadSizeForType(uint8_t type) {
 
 void LoRaLink::sleep() { LoRa.sleep(); }
 
+void LoRaLink::pauseIrq() {
+  if (!s_irqMode) return;
+  irqPaused = true;
+  detachInterrupt(digitalPinToInterrupt(LORA_DIO0));
+}
+
+void LoRaLink::resumeIrq() {
+  if (!s_irqMode || !irqPaused) return;
+  rearmWanted = true;  // service() attaches again, in the task that owns the radio
+}
+
 void LoRaLink::service() {
+  if (rearmWanted) {
+    rearmWanted = false;
+    irqPaused = false;
+    LoRa.onReceive(onReceiveISR);  // attachInterrupt on DIO0 again (onTxDone shares the same handler)
+    if (!txInFlight) {
+      writeRadioReg(kRegIrqFlags, 0xFF);  // a RxDone during the pause keeps DIO0 high: no new rising edge
+      restoreRx();
+    }
+  }
   if (!txInFlight) return;
   if (txDoneFlag || (uint32_t)(millis() - txStartMs) > kTxTimeoutMs) {
     if (!txDoneFlag) Serial.println("[LORA] TX timeout, re-arming RX");
@@ -283,6 +306,7 @@ void LoRaLink::enableInterrupt() {
   LoRa.onTxDone(onTxDoneISR);  // same DIO0 pin and attachInterrupt; dispatch by IRQ flag inside the library
   packetAvailable = false;
   interruptMode = true;  // Track that we're in interrupt mode
+  s_irqMode = true;
   
   delay(50);  // Give time for interrupt to register (timing jitter)
   
