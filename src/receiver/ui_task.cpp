@@ -199,6 +199,8 @@ wh::HomeInput makeHomeInput(const wh::SystemSnapshot& s, bool haveSnap) {
     const uint32_t lastRx = ctx().lastSenderRequestMs.load();
     in.rssiValid = lastRx != 0 && (uint32_t)(millis() - lastRx) < (uint32_t)LORA_SENDER_ACTIVE_MS;
     in.rssi_dBm = (int16_t)ctx().loraRssi.load();
+    in.snrValid = in.rssiValid;
+    in.snr_dB = (int8_t)ctx().loraSnr.load();
   }
   in.busFault = !h.healthy;
   in.faultDetail = h.healthDetail;

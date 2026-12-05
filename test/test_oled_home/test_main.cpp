@@ -222,8 +222,23 @@ static void test_page_text() {
   TEST_ASSERT_EQUAL_STRING("-97", t.value);
   TEST_ASSERT_EQUAL_STRING("dBm", t.unit);
   TEST_ASSERT_NOT_NULL(strstr(t.sub, "Webasto-RX-89CA"));
+  in.snrValid = true;
+  in.snr_dB = -7;
+  t = formatHomePage(HomePage::Link, in);
+  TEST_ASSERT_NOT_NULL(strstr(t.sub, "SNR -7 dB"));
+  TEST_ASSERT_NOT_NULL(strstr(t.sub, "Webasto-RX-89CA"));
+  // WiFi page: only with a WiFi state, RSSI with a quality word.
+  in.wifiRssi_dBm = -80;
+  t = formatHomePage(HomePage::Wifi, in);
+  TEST_ASSERT_EQUAL_STRING("-80", t.value);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("Qualitaet schwach", "Quality weak"), t.sub);
+  in.wifiRssi_dBm = -60;
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("Qualitaet gut", "Quality good"), formatHomePage(HomePage::Wifi, in).sub);
+  TEST_ASSERT_TRUE(homePageAvailable(HomePage::Wifi, in));
   in.net = HomeNet::None;
+  TEST_ASSERT_FALSE(homePageAvailable(HomePage::Wifi, in));
   in.bleShown = false;
+  in.snrValid = false;
   in.battValid = true;
   in.batt_mV = 3920;
   TEST_ASSERT_EQUAL_STRING(UI_TXT("Akku 3,9 V", "Battery 3.9 V"), formatHomePage(HomePage::Link, in).sub);

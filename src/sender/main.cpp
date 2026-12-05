@@ -563,6 +563,8 @@ static void renderOled(uint32_t now)
   in.batt_mV = gBatt.mV();
   in.rssiValid = in.haveData;
   in.rssi_dBm = gStatus.rssi;
+  in.snrValid = in.haveData;
+  in.snr_dB = gStatus.snr;
   if (in.haveData)
   {
     wh::OledPageInput &p = in.p;
