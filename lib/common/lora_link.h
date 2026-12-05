@@ -38,6 +38,11 @@ class LoRaLink {
   // Call from the main loop / LoRa task. Re-arms LoRa.receive() after TxDone (or after a TX timeout).
   // send() and recv() call it too, so a missing call delays only the re-arm, never blocks.
   void service();
+  // Firmware update: the DIO0 interrupt reads the radio over SPI, which asserts while the OTA writes flash.
+  // pauseIrq() detaches it for the download; resumeIrq() attaches it again and asks service() to clear the IRQ
+  // flags and re-arm RX (a packet that arrived meanwhile is dropped, the sender retries). Any task.
+  static void pauseIrq();
+  static void resumeIrq();
   void sleep();  // SX1276 sleep mode (about 0.2 uA), before deep sleep of the host
   bool recv(proto::Packet& pkt, int& rssi, float& snr);
 
@@ -94,6 +99,8 @@ class LoRaLink {
   static volatile bool txDoneFlag;            // Set by the TxDone callback (ISR)
   static bool txInFlight;                     // Async TX started and not yet re-armed (task context only)
   static uint32_t txStartMs;                  // For the lost-IRQ timeout
+  static volatile bool irqPaused;             // pauseIrq() .. resumeIrq()
+  static volatile bool rearmWanted;           // set by resumeIrq(), handled in service()
   
   static void onReceiveISR(int packetSize);   // ISR callback - reads packet immediately
   static void onTxDoneISR();                  // ISR callback - only sets txDoneFlag

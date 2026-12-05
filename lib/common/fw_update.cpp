@@ -21,6 +21,7 @@
 #if defined(ENABLE_MQTT_CONTROL)
 #include "net_task.h"
 #endif
+#include "lora_link.h"
 
 namespace fwu {
 namespace {
@@ -250,6 +251,8 @@ bool install(const char* url, bool& timedOut) {
   esp_https_ota_config_t oc = {};
   oc.http_config = &hc;
   esp_https_ota_handle_t h = nullptr;
+  LoRaLink::pauseIrq();  // no radio SPI in the DIO0 ISR while flash is written (assert in xQueueSemaphoreTake)
+  struct Resume { ~Resume() { LoRaLink::resumeIrq(); } } resume;
   esp_err_t e = esp_https_ota_begin(&oc, &h);
   if (e != ESP_OK) {
     Serial.printf("[fwu] ota begin: %s\n", esp_err_to_name(e));
