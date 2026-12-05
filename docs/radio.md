@@ -169,7 +169,7 @@ Counters: sent, ok, lost (no pong within the timeout), late (pong after the time
 
 ### Link test tool
 
-`pio run -e loratest -t upload` builds `src/loratest/main.cpp`, a standalone tool without protocol or encryption: SF7, BW125, CR4/5, sync word 0x12, 433 MHz. Serial keys: `t` transmit a test packet, `r` receive, `f` cycle through 433, 868, 866, 915 MHz and 869.5 MHz, `p` toggle TX power between 2 and 17 dBm. It starts at 2 dBm.
+`pio run -e loratest -t upload` builds `src/loratest/main.cpp`, a standalone tool without protocol or encryption: SF7, BW125, CR4/5, sync word 0x12, 433 MHz. Serial keys: `t` transmit a test packet, `r` receive, `f` cycle through 433, 868, 866, 915 MHz and 869.5 MHz, `p` toggle TX power between 2 and 17 dBm. It starts at 2 dBm. `n` scans the 433.05 to 434.79 MHz band: 33 channel centres 50 kHz apart from 433.1125 MHz, 1.5 s of RSSI samples per channel, 4 rounds, and prints average, 95th percentile, maximum and the share of samples 6 dB above the quietest channel. Bench (2026-12-05, sender on the desk, receiver silent): every channel averaged -110 to -112 dBm with a 95th percentile of -108 to -110.5 dBm. 433.175 MHz lies within 1 dB of the quietest channel. Only 433.862 MHz showed bursts (maximum -88 dBm, 3 % of samples).
 
 ## Disproved, do not retry
 
