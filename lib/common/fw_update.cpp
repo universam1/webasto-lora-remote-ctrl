@@ -33,7 +33,7 @@ constexpr const char* kRole = "receiver";
 
 constexpr uint32_t kStack = 12288;
 constexpr uint32_t kJoinMs = 25000;  // receiver: wait for its net task
-constexpr uint32_t kRestartDelayMs = 2000;
+constexpr uint32_t kRestartDelayMs = kResultShowMs + 500;  // BLE result leaves first, the OLED shows the result
 
 BusyCheck g_blocked = nullptr;
 rt::CommandQueue<rt::CmdEvent, 8>* g_sink = nullptr;
@@ -342,7 +342,7 @@ void begin(BusyCheck blocked, rt::CommandQueue<rt::CmdEvent, 8>* sink) {
 uint8_t requestBle(uint8_t tag) { return start(true, tag); }
 uint8_t requestMenu() { return start(false, 0); }
 bool blocked() { return g_blocked && g_blocked(); }
-bool active() { return g_active.load(); }
+bool active() { return g_active.load() && stage() != Stage::Installed; }  // Installed: result on the display until the restart
 Stage stage() { return (Stage)g_stage.load(); }
 uint32_t progressKb() { return g_kb.load(); }
 uint32_t finishedSeq() { return g_seq.load(); }

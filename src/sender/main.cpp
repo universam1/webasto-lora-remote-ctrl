@@ -378,7 +378,7 @@ static const char *menuLabel(MenuItem item)
   case MenuItem::RangeTest: return "Ping-Pong";
   case MenuItem::TxPower: return UI_TXT("TX-Leistung", "TX power");
   case MenuItem::Setup: return UI_TXT("Einrichten", "Setup");
-  case MenuItem::Update: return UI_TXT("FW aktualisieren", "FW update");
+  case MenuItem::Update: return updateMenuLabel();
   default: return "-";
   }
 }

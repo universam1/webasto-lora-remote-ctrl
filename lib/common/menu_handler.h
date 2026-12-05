@@ -3,6 +3,9 @@
 
 #include <Arduino.h>
 #include <cstdint>
+#include <cstdio>
+
+#include "project_config.h"
 
 #include "menu_clamp.h"
 
@@ -136,6 +139,14 @@ class MenuHandler
   bool readButton();
 };
 
+// "FW x.y.z akt." / "FW x.y.z update": the running version in the menu
+inline const char *updateMenuLabel()
+{
+  static char buf[28];
+  snprintf(buf, sizeof buf, UI_TXT("FW %s akt.", "FW %s update"), FW_VERSION);
+  return buf;
+}
+
 // Utility function to convert MenuItem to display string
 inline const char *menuItemToStr(MenuItem item)
 {
@@ -156,7 +167,7 @@ inline const char *menuItemToStr(MenuItem item)
   case MenuItem::Setup:
     return UI_TXT("Einrichten", "Setup");
   case MenuItem::Update:
-    return UI_TXT("FW aktualisieren", "FW update");
+    return updateMenuLabel();
   default:
     return "-";
   }
