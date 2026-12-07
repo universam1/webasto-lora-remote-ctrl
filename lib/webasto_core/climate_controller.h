@@ -28,7 +28,7 @@ struct ClimateParams {
   uint32_t backoffMs[3] = {2 * 60000UL, 5 * 60000UL, 10 * 60000UL};
   uint32_t sensorInvalidGraceMs = 5 * 60000UL;
   uint16_t lowVoltage_mV = 11500, lowVoltageRecover_mV = 11800;
-  int16_t hyst_dC = 0;  // start when T < target*10 - hyst
+  int16_t hyst_dC = 5;  // start when T < target*10 - hyst
 };
 
 struct ClimateInputs {

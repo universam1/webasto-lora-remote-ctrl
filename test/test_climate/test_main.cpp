@@ -46,7 +46,8 @@ void test_no_start_at_or_above_target() {
   ClimateOutput o = c->step(in(100, 215));
   TEST_ASSERT_FALSE(o.requestStart);
   TEST_ASSERT_EQUAL((int)ClimateStatus::Idle, (int)o.status);
-  TEST_ASSERT_TRUE(c->step(in(200, 199)).requestStart);
+  TEST_ASSERT_FALSE(c->step(in(200, 196)).requestStart);  // inside the 0.5 degC hysteresis
+  TEST_ASSERT_TRUE(c->step(in(300, 194)).requestStart);
 }
 
 void test_disabled_never_starts() {
@@ -77,7 +78,7 @@ void test_target_clamps() {
   c->configure(s);
   TEST_ASSERT_EQUAL(24, c->settings().targetC);
   c->enable(0);
-  TEST_ASSERT_TRUE(c->step(in(0, 239)).requestStart);
+  TEST_ASSERT_TRUE(c->step(in(0, 234)).requestStart);
 }
 
 static ClimateInputs untrusted(uint32_t now, int16_t t_dC = 100, HeaterPhase ph = HeaterPhase::Off) {

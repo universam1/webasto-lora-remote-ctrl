@@ -71,7 +71,7 @@ Application code in `src/sender` and `src/receiver` calls no `delay()`. Periodic
 
 `wh::ClimateController` (`lib/webasto_core/climate_controller.cpp`) is a pure step function that `ctrlTask` calls every 100 ms. It only ever requests a start. It never switches the heater off. When the session time is over it disables itself and leaves a running heater alone.
 
-Inputs are the DS18B20 interior temperature, the heater phase and error code, the heater supply voltage and the transport health. The DS18B20 is read every 5 s (`kPeriodMs`, 800 ms conversion, 12 bit). The filter (`ds18b20_filter.h`) accepts -40 to 60 degC, takes the median of 3 and smooths with an EMA of 0.3. The value is valid after 2 good samples and becomes invalid after 3 failed reads in a row or when the last good sample is older than 60 s.
+Inputs are the DS18B20 interior temperature, the heater phase and error code, the heater supply voltage and the transport health. The DS18B20 is the only device on its bus. The driver addresses it with SKIP ROM, does no ROM search and ignores the scratchpad CRC, so clones with a bad CRC work. It is read every 5 s (`kPeriodMs`, 800 ms conversion, the resolution the sensor is set to, 12 bit by default). The filter (`ds18b20_filter.h`) accepts -40 to 60 degC, takes the median of 3 and smooths with an EMA of 0.3. The value is valid after 2 good samples and becomes invalid after 3 failed reads in a row or when the last good sample is older than 60 s.
 
 Settings and timing, all in `ClimateSettings` and `ClimateParams`:
 
@@ -79,7 +79,7 @@ Settings and timing, all in `ClimateSettings` and `ClimateParams`:
 |---|---|---|
 | Target | 10 to 24 degC in whole degrees, default 20 | `ClimateSettings::targetC` |
 | Session duration | 10 to 480 min, default 120 | `ClimateSettings::durationMin` |
-| Start condition | interior below target, compared in 0.1 degC, no hysteresis | `hyst_dC` = 0 |
+| Start condition | interior at least 0.5 degC below target, compared in 0.1 degC | `hyst_dC` = 5 |
 | Pause after a run ends or a Stop | 120 s | `CLIMATE_MIN_PAUSE_MS` / `minPauseAfterOffMs` |
 | Pause after an early external stop | 60 min | `externalOffPauseMs` |
 | Run counts as an early external stop below | 25 min, only in an active session, when the firmware sent no Stop and an Off phase was seen since boot | `externalOffMinRunMs` |
