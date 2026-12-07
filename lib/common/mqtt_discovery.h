@@ -105,14 +105,12 @@ inline void addDevice(JsonDocument& doc) {
   device["sw_version"] = FW_VERSION;
 }
 
-// Common part of every entity: device block, availability, unique id. Serializes and emits.
+// Common part of every entity: device block, unique id. No availability_topic: the receiver reports only
+// every 12 h in Passive, so entities keep the last retained value and expire via expire_after instead. Serializes and emits.
 // objectId: discovery topic segment, uniqueId: unique_id.
 inline bool emitEntity(EmitFn emit, void* ctx, const char* component, const char* objectId,
                        const char* uniqueId, JsonDocument& doc) {
   doc["unique_id"] = uniqueId;
-  doc["availability_topic"] = MQTT_T_AVAILABILITY;
-  doc["payload_available"] = "online";
-  doc["payload_not_available"] = "offline";
   addDevice(doc);
 
   char topic[128];
@@ -126,8 +124,14 @@ inline bool emitEntity(EmitFn emit, void* ctx, const char* component, const char
   return ok;
 }
 
+// Sensors and binary sensors turn unavailable when no state arrived for this long: the passive interval
+// (12 h, RX_PASSIVE_INTERVAL_MS) plus one hour of reserve.
+#define MQTT_EXPIRE_AFTER_S 46800
+
 inline bool emitKeyed(EmitFn emit, void* ctx, const char* component, const char* key,
                       JsonDocument& doc) {
+  if ((!strcmp(component, "sensor") || !strcmp(component, "binary_sensor")) && strcmp(key, "update_status"))
+    doc["expire_after"] = MQTT_EXPIRE_AFTER_S;
   char id[64];
   snprintf(id, sizeof id, "%s_%s", MQTT_CLIENT_ID, key);
   return emitEntity(emit, ctx, component, id, id, doc);
