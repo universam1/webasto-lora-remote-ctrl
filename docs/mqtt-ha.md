@@ -17,7 +17,7 @@ The receiver build publishes its state to an MQTT broker and accepts commands fr
 
 - One task, `netTask` (core 0, priority 2, 50 ms loop), owns WiFi and the MQTT client. Other tasks reach it only through queues and a snapshot buffer.
 - Client ID is `MQTT_CLIENT_ID`. User name and password are sent only when the user name from the setup is not empty.
-- Last will: `availability` = `offline`, retained, QoS 1. After the connect and the discovery messages the receiver publishes `online` (retained).
+- Last will: `availability` = `offline`, retained, QoS 1. After the connect and the discovery messages the receiver publishes `online` (retained). The discovery entities do not use this topic (see State publishing); it is for external monitoring.
 - Keep-alive 60 s. Socket timeout 2 s, so one connect attempt can block the net task for up to about 2 s. Client buffer 1280 bytes.
 - Reconnect back-off: 1 s, 2 s, 4 s, up to 30 s, reset after a successful connect.
 - On every (re)connect the receiver subscribes to the command topics, republishes all discovery messages (retry every 5 s while one fails) and forces a state publish.
@@ -53,7 +53,7 @@ The receiver build publishes its state to an MQTT broker and accepts commands fr
 - `state` is published on change at most every 10 s, and at least every 60 s. It is also published at once after a reconnect, after a command result, after a duration was stored while the climate was off, and when the power task asks for it.
 - Values that are unknown or stale are omitted from the JSON. Home Assistant shows them as unknown through the `is defined` check in each value template.
 - Freshness: outside temperature, voltage, ignition, engine running and engine coolant are omitted when older than 10 min. Engine speed, vehicle speed, clutch, brake and the door, low beam and reverse signals are omitted when older than 5 s. The cabin blower needs the ignition seen within the last 120 s and on. Odometer and fuel level stay after the last value, also while parked.
-- `state` is retained, so Home Assistant has the last document right after its own restart. The availability topic marks the entities unavailable while the receiver is offline.
+- `state` is retained, so Home Assistant has the last document right after its own restart. The entities have no `availability_topic`, so they keep the last value while the receiver sleeps. Sensors and binary sensors carry `expire_after` 46800 s (13 h: the 12 h passive interval plus 1 h), so they turn unavailable when the receiver has not reported for that long. `update_status` does not expire.
 
 ### State JSON fields
 
@@ -120,7 +120,7 @@ Target and duration default to the values of the system snapshot until one has b
 
 ### Discovery entities
 
-Each entity is published retained to `<prefix>/<component>/<id>/config`. The device is "Webasto ThermoTop C" with identifiers `MQTT_CLIENT_ID`. Every entity uses the `availability` topic. Sensor unique IDs are `<MQTT_CLIENT_ID>_<key>`.
+Each entity is published retained to `<prefix>/<component>/<id>/config`. The device is "Webasto ThermoTop C" with identifiers `MQTT_CLIENT_ID`. Sensor unique IDs are `<MQTT_CLIENT_ID>_<key>`.
 
 Climate entity "Webasto Heater" (unique ID `webasto_ttgo_receiver`): modes `off` and `heat` on `mode/set` and `mode/state`, target 10 to 24 degC in steps of 1 on `climate/target/set`, target state from `state.target`, current temperature from `temperature/state`.
 
