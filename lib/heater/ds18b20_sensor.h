@@ -1,5 +1,7 @@
 #pragma once
-// Non blocking DS18B20 driver. Call step(millis()) from one task every ~100 ms (ctrlTask).
+// Non blocking DS18B20 driver for a single sensor on the bus (SKIP ROM, no ROM search). The
+// scratchpad CRC is not checked: clones often fail it. The filter rejects implausible values.
+// Non blocking. Call step(millis()) from one task every ~100 ms (ctrlTask).
 //
 // OneWire bit banging disables interrupts for short moments (bit slots of about 70 us, a
 // reset/presence sequence up to ~1 ms in total with interrupts masked in places). That can
@@ -17,7 +19,6 @@
 #error "DS18B20_USE_RMT is a placeholder for the RMT OneWire fallback and not implemented"
 #endif
 
-#include <DallasTemperature.h>
 #include <OneWire.h>
 
 #include "ds18b20_filter.h"
@@ -36,12 +37,10 @@ class Ds18b20 {
  private:
   enum class State : uint8_t { Idle, Converting };
   OneWire ow_;
-  DallasTemperature dt_;
   wh::Ds18b20Filter filter_;
+  bool readScratchpad(float& c);
   State state_ = State::Idle;
   bool began_ = false;
-  bool haveAddr_ = false;
-  DeviceAddress addr_;
   uint32_t lastStart_ = 0;
   bool everStarted_ = false;
   bool valid_ = false;
