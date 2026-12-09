@@ -518,6 +518,10 @@
     { key: 'coolant', name: _t('Kühlmittel'), color: 'var(--s2)' }, { key: 'targetC', name: _t('Ziel'), color: 'var(--muted)', dash: true }
   ];
 
+  var BATT_SERIES = [
+    { key: 'voltage', name: _t('Starterbatterie'), color: 'var(--s1)' }, { key: 'solarBattV', name: _t('Boardbatterie'), color: 'var(--s3)' }
+  ];
+
   function pts(samples, key, scale) { return samples.map(function (s) { return { t: s.t, v: s[key] === null ? null : s[key] * (scale || 1), g: s.g, p: s.p }; }); }
   function thin(data, t0, t1, width) { return data.length > width * 1.5 ? C.bucketize(data, t0, t1, Math.round(width)) : data; }
 
@@ -527,12 +531,14 @@
       b.addEventListener('click', function () { rangeMin = r[0]; store('range', rangeMin); renderCharts(true); });
       $('rangeChips').appendChild(b);
     });
-    SERIES.forEach(function (s) {
-      var b = document.createElement('button'); b.dataset.key = s.key; b.setAttribute('aria-pressed', 'true');
-      b.innerHTML = '<i class="sw' + (s.dash ? ' dashsw' : '') + '"></i><span></span>'; b.lastChild.textContent = s.name;
-      if (!s.dash) b.firstChild.style.background = s.color;
-      b.addEventListener('click', function () { hidden[s.key] = !hidden[s.key]; b.setAttribute('aria-pressed', !hidden[s.key]); renderCharts(false); });
-      $('legTemp').appendChild(b);
+    [[SERIES, 'legTemp'], [BATT_SERIES, 'legBatt']].forEach(function (g) {
+      g[0].forEach(function (s) {
+        var b = document.createElement('button'); b.dataset.key = s.key; b.setAttribute('aria-pressed', 'true');
+        b.innerHTML = '<i class="sw' + (s.dash ? ' dashsw' : '') + '"></i><span></span>'; b.lastChild.textContent = s.name;
+        if (!s.dash) b.firstChild.style.background = s.color;
+        b.addEventListener('click', function () { hidden[s.key] = !hidden[s.key]; b.setAttribute('aria-pressed', !hidden[s.key]); renderCharts(false); });
+        $(g[1]).appendChild(b);
+      });
     });
   }
 
@@ -558,18 +564,11 @@
         series: [{ key: 'powerW', name: _t('Leistung'), color: 'var(--s2)', area: true, data: thin(pts(samples, 'powerW', 0.001), t0, now, w / 2) }]
       }));
     });
-    redraw('chVolt', function (h) {
+    redraw('chBatt', function (h) {
       C.line(h, opt({
-        height: 170, label: _t('Spannung der Starterbatterie in Volt'), yMin: 11.5, yMax: 13, fmtY: function (v) { return U.fmtNum(v, 1); },
-        fmtV: function (v) { return U.fmtNum(v, 2) + ' V'; },
-        series: [{ key: 'voltage', name: _t('Spannung'), color: 'var(--s1)', data: thin(pts(samples, 'voltage'), t0, now, w / 2) }]
-      }));
-    });
-    redraw('chBoard', function (h) {
-      C.line(h, opt({
-        height: 170, label: _t('Spannung der Boardbatterie in Volt'), yMin: 11.5, yMax: 14.5, fmtY: function (v) { return U.fmtNum(v, 1); },
-        fmtV: function (v) { return U.fmtNum(v, 2) + ' V'; },
-        series: [{ key: 'solarBattV', name: _t('Spannung'), color: 'var(--s3)', data: thin(pts(samples, 'solarBattV'), t0, now, w / 2) }]
+        height: 190, label: _t('Spannung von Starterbatterie und Boardbatterie in Volt'), yMin: 11.5, yMax: 14.5,
+        fmtY: function (v) { return U.fmtNum(v, 1); }, fmtV: function (v) { return U.fmtNum(v, 2) + ' V'; },
+        series: BATT_SERIES.map(function (s) { return { key: s.key, name: s.name, color: s.color, hidden: !!hidden[s.key], data: thin(pts(samples, s.key), t0, now, w / 2) }; })
       }));
     });
     var yieldWh = null;
