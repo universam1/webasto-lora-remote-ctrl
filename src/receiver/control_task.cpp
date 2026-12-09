@@ -94,6 +94,63 @@ void saveClimate(uint32_t now) {
   g_prefs.end();
 }
 
+const char* climateName(wh::ClimateStatus s) {
+  switch (s) {
+    case wh::ClimateStatus::Off: return "off";
+    case wh::ClimateStatus::Idle: return "idle";
+    case wh::ClimateStatus::Starting: return "starting";
+    case wh::ClimateStatus::HeaterRunning: return "running";
+    case wh::ClimateStatus::Pause: return "pause";
+    case wh::ClimateStatus::SensorFault: return "sensor-fault";
+    case wh::ClimateStatus::LowVoltage: return "low-voltage";
+    case wh::ClimateStatus::Failed: return "failed";
+  }
+  return "?";
+}
+
+// Prints one diagnostic event of the CAN task (ctrlTask owns the console output so canTask keeps its small stack).
+void printHeaterLog(const heater::LogEvent& e) {
+  const float t = e.ms / 1000.0f;
+  switch (e.code) {
+    case heater::LogCode::Install:
+      Serial.printf("[can] %.3f install %s: %s (esp_err %u)\n", t, e.v[0] ? "normal" : "listen-only",
+                    e.v[1] == 2 ? "ok" : (e.v[1] == 1 ? "twai_start failed" : "twai_driver_install failed"),
+                    (unsigned)e.v[2]);
+      break;
+    case heater::LogCode::Tx:
+      Serial.printf("[can] %.3f TX %03X dlc=%u %02X %02X %02X %02X %02X %02X %02X %02X %s\n", t,
+                    (unsigned)(e.v[0] & 0xFFFF), (unsigned)((e.v[0] >> 16) & 0xFF), (unsigned)(e.v[1] & 0xFF),
+                    (unsigned)((e.v[1] >> 8) & 0xFF), (unsigned)((e.v[1] >> 16) & 0xFF), (unsigned)((e.v[1] >> 24) & 0xFF),
+                    (unsigned)(e.v[2] & 0xFF), (unsigned)((e.v[2] >> 8) & 0xFF), (unsigned)((e.v[2] >> 16) & 0xFF),
+                    (unsigned)((e.v[2] >> 24) & 0xFF), ((e.v[0] >> 24) & 1) ? "queued" : "NOT QUEUED");
+      break;
+    case heater::LogCode::TxResult:
+      Serial.printf("[can] %.3f TX %s\n", t,
+                    e.v[0] == 1 ? "ACKed (somebody on the bus acknowledged)" : (e.v[0] == 2 ? "FAILED (no ACK or error)" : "arbitration lost"));
+      break;
+    case heater::LogCode::Request:
+      Serial.printf("[can] %.3f request kind=%u src=%u result=%u%s txOk=%u txFailed=%u\n", t, (unsigned)(e.v[0] & 0xFF),
+                    (unsigned)((e.v[0] >> 8) & 0xFF), (unsigned)((e.v[0] >> 16) & 0xFF),
+                    ((e.v[0] >> 24) & 1) ? "" : " (poll wake)", (unsigned)e.v[1], (unsigned)e.v[2]);
+      break;
+    case heater::LogCode::Status: {
+      static const char* const kState[] = {"stopped", "running", "bus-off", "recovering"};
+      Serial.printf("[can] %.3f leaving normal mode: twai=%s tec=%u rec=%u msgs_to_tx=%u tx_failed=%u\n", t,
+                    e.v[0] < 4 ? kState[e.v[0]] : "?", (unsigned)(e.v[1] & 0xFFFF), (unsigned)(e.v[1] >> 16),
+                    (unsigned)(e.v[2] & 0xFFFF), (unsigned)(e.v[2] >> 16));
+      break;
+    }
+    case heater::LogCode::Bus:
+      if (e.v[0]) Serial.printf("[can] %.3f bus awake, first frame %03X\n", t, (unsigned)e.v[1]);
+      else Serial.printf("[can] %.3f bus silent\n", t);
+      break;
+    case heater::LogCode::Alert:
+      Serial.printf("[can] %.3f alert %s\n", t,
+                    e.v[0] == 1 ? "error-passive" : (e.v[0] == 2 ? "bus-off" : (e.v[0] == 3 ? "recovered" : "rx-queue-full")));
+      break;
+  }
+}
+
 rt::CmdEvent txPowerEvent(const rt::Command& cmd, wh::CmdResult result, uint8_t stage) {
   rt::CmdEvent ev{};
   ev.src = cmd.src;
@@ -128,6 +185,9 @@ void controlTaskFn(void*) {
   loadClimate(now);
   uint32_t lastSave = now;
   bool lastEnabled = g_climate.enabled();
+  wh::ClimateStatus lastClimate = wh::ClimateStatus::Off;
+  wh::HeaterPhase lastPhase = wh::HeaterPhase::Unknown;
+  bool lastBusAwake = false;
 
   for (;;) {
     now = millis();
@@ -140,6 +200,8 @@ void controlTaskFn(void*) {
     while (c.cmdQueue.pop(cmd)) {
       c.lastCmdSource.store((uint8_t)cmd.src);
       c.cmdCount.fetch_add(1);
+      Serial.printf("[ctrl] command type=%u src=%u target=%u minutes=%u\n", (unsigned)cmd.type, (unsigned)cmd.src,
+                    (unsigned)cmd.targetC, (unsigned)cmd.minutes);
       if (cmd.type == rt::CmdType::TxPower) {  // radio setting: loraTask applies it, the router never sees it
         forwardTxPower(cmd);
         continue;
@@ -152,7 +214,13 @@ void controlTaskFn(void*) {
 
     // 2. Results from the heater.
     heater::HeaterEvent hev;
-    while (h.popEvent(hev)) router.onHeaterEvent(hev, now);
+    while (h.popEvent(hev)) {
+      Serial.printf("[ctrl] heater result: kind=%u src=%u result=%u\n", (unsigned)hev.req.kind, (unsigned)hev.req.src,
+                    (unsigned)hev.result);
+      router.onHeaterEvent(hev, now);
+    }
+    heater::LogEvent hl;
+    for (int i = 0; i < 16 && h.popLog(hl); i++) printHeaterLog(hl);  // at most 16 lines per pass
 
     // 3. Climate controller.
     wh::ClimateInputs in;
@@ -168,6 +236,16 @@ void controlTaskFn(void*) {
     in.transportHealthy = hs.healthy;
     const wh::ClimateOutput out = g_climate.step(in);
     if (out.requestStart || out.requestBusWake) c.climateWakeCount.fetch_add(1);  // Active for the heater work
+    if (out.status != lastClimate) {
+      Serial.printf("[climate] %s -> %s (interior %s%.1f C, target %u C, phase %u%s, trusted=%d, healthy=%d, busy=%d, err=%u)\n",
+                    climateName(lastClimate), climateName(out.status), in.interiorValid ? "" : "invalid ",
+                    in.interiorValid ? in.interior_dC / 10.0f : 0.0f, (unsigned)g_climate.settings().targetC,
+                    (unsigned)in.phase, hs.phaseAssumed ? " assumed" : "", in.phaseTrusted, in.transportHealthy,
+                    in.heaterBusy, (unsigned)in.errorCode);
+      lastClimate = out.status;
+    }
+    if (out.requestBusWake) Serial.println("[climate] request bus wake (phase unknown or assumed, next try in 15 min)");
+    if (out.requestStart) Serial.println("[climate] request heat start");
     if (out.requestStart) router.startClimate(now);
     if (out.requestBusWake) {
       // Phase unknown or assumed while the bus sleeps: wake it so the next steps see a fresh 0x3E5.
@@ -176,6 +254,15 @@ void controlTaskFn(void*) {
       wake.kind = wh::CmdKind::Wake;
       wake.src = heater::Source::Climate;
       if (!h.submit(wake)) g_climate.notifyBusWakeNotSent();
+    }
+
+    if (hs.phase != lastPhase) {
+      Serial.printf("[heater] phase %u -> %u%s\n", (unsigned)lastPhase, (unsigned)hs.phase, hs.phaseAssumed ? " (assumed)" : "");
+      lastPhase = hs.phase;
+    }
+    if (hs.busAwake != lastBusAwake) {
+      Serial.printf("[heater] bus %s\n", hs.busAwake ? "awake" : "asleep");
+      lastBusAwake = hs.busAwake;
     }
 
     // 4. Persist: on every settings/active change, and the remaining time every 15 minutes.

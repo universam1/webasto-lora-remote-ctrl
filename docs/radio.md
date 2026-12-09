@@ -149,7 +149,13 @@ Serial monitor at 115200 baud on the sender:
 | `sleep` | deep sleep at once instead of after `SENDER_DEEP_SLEEP_MS` (bench); refused while a command or the range test runs. The button wakes it; opening the serial port also wakes it ([power.md](power.md), section Sender) |
 | `txpower ...` | see TX power |
 
-The receiver console has `txpower` (above) and `sleep`, which leaves Active at once, see [power.md](power.md), section Wake sources.
+The receiver console has `txpower` (above), `sleep` (leaves Active at once, see [power.md](power.md), section Wake sources), `update`, `status` and `can`.
+
+| Command | Output |
+| --- | --- |
+| `status` | firmware version, power state, heap, BLE and LoRa state, heater phase and bus state, climate status with interior temperature, last command result |
+| `can` | TWAI driver mode and state, TEC and REC, frames received and sent, ACK counters, Rs and CRX pin levels, last raw 0x5D3 and 0x3E5 with age |
+| `can wake` | sends one neutral 0x5D3 (equal to the roof unit's value) on the vehicle bus; the log shows whether somebody ACKed it |
 
 ### Range test (ping-pong)
 

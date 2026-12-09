@@ -7,6 +7,7 @@
 #include <stdlib.h>
 
 #include "fw_update.h"
+#include "heater_iface.h"
 #include "menu_handler.h"
 #if defined(ENABLE_BLE) && ENABLE_BLE
 #include "prov_control.h"
@@ -103,6 +104,70 @@ void handleMenu(MenuItem item) {
   }
 }
 
+// Serial "status": one block with the state of every part that matters when the heater does not react.
+void printStatus() {
+  Ctx& c = ctx();
+  wh::SystemSnapshot s;
+  const bool have = c.snapshot.read(s);
+  static const char* const kPower[] = {"sleep", "passive", "active"};
+  const uint8_t ps = c.powerState.load();
+  Serial.printf("[status] fw=%s up=%lus power=%s heap=%u ble=%d lora=%d rssi=%d\n", FW_VERSION,
+                (unsigned long)(millis() / 1000), ps < 3 ? kPower[ps] : "?", (unsigned)ESP.getFreeHeap(),
+                c.bleConnected.load(), c.loraOk.load(), (int)c.loraRssi.load());
+  if (!have) {
+    Serial.println("[status] no snapshot yet");
+    return;
+  }
+  const wh::HeaterSnapshot& h = s.heater;
+  Serial.printf("[status] heater phase=%u assumed=%d bus=%s healthy=%d detail=%u error=%u stored=%d busAge=%lums\n",
+                (unsigned)h.phase, h.phaseAssumed, h.busAwake ? "awake" : "asleep", h.healthy, (unsigned)h.healthDetail,
+                (unsigned)h.errorCode, h.errorStored, (unsigned long)(s.nowMs - h.lastBusFrameMs));
+  Serial.printf("[status] climate active=%d status=%u target=%uC duration=%umin remaining=%umin interior=%s",
+                s.climateActive, (unsigned)s.climateStatus, (unsigned)s.climateTargetC, (unsigned)s.climateDurationMin,
+                (unsigned)s.climateRemainingMin, s.interiorValid ? "" : "invalid");
+  if (s.interiorValid) Serial.printf("%.1fC", s.interior_dC / 10.0f);
+  Serial.println();
+  Serial.printf("[status] vehicle ign=%s voltage=%s panel5D3=%s lastCmd id=%u result=%u\n",
+                h.ignitionOn.seen ? (h.ignitionOn.v ? "on" : "off") : "?", h.voltage_mV.seen ? "seen" : "none",
+                h.panelByte0.seen ? "seen" : "none", (unsigned)s.lastCmdId, (unsigned)s.lastCmdResult);
+}
+
+// Serial "can": driver counters and the last raw 0x5D3 and 0x3E5. The ACK counters are the proof that
+// somebody on the bus received our frames: txOk rises, tec stays low. txFailed and a rising tec with
+// msgs_to_tx stuck above 0 mean nobody ACKs (wiring, Rs, CTX or termination).
+void printCan() {
+  heater::CanDiag d;
+  if (!heater::instance().diag(d)) {
+    Serial.println("[can] no diagnostics (W-BUS build or not published yet)");
+    return;
+  }
+  static const char* const kState[] = {"stopped", "running", "bus-off", "recovering"};
+  const uint32_t now = millis();
+  Serial.printf("[can] driver=%s mode=%s suspended=%d twai=%s tec=%u rec=%u msgs_to_tx=%u rx_queued=%u rx_missed=%u\n",
+                d.installed ? "installed" : "none", d.normal ? "normal" : "listen-only", d.suspended,
+                d.twaiState < 4 ? kState[d.twaiState] : "-", (unsigned)d.tec, (unsigned)d.rec, (unsigned)d.msgsToTx,
+                (unsigned)d.rxQueued, (unsigned)d.rxMissed);
+  Serial.printf("[can] rx=%u busErrors=%u errPass=%u busOff=%u queueFull=%u lastRx=%s\n", (unsigned)d.rxFrames,
+                (unsigned)d.busErrors, (unsigned)d.errPass, (unsigned)d.busOff, (unsigned)d.queueFull,
+                d.rxFrames ? "seen" : "never");
+  if (d.rxFrames) Serial.printf("[can] last frame %lums ago\n", (unsigned long)(now - d.lastRxMs));
+  Serial.printf("[can] tx queued=%u acked=%u failed=%u arbLost=%u\n", (unsigned)d.txQueued, (unsigned)d.txOk,
+                (unsigned)d.txFailed, (unsigned)d.arbLost);
+  Serial.printf("[can] pins: Rs(GPIO%d)=%s CRX(GPIO%d)=%s CTX=GPIO%d\n", CAN_RS_PIN,
+                d.rsLevel == 0xFF ? "-" : (d.rsLevel ? "HIGH (standby)" : "LOW (normal)"), CAN_RX_PIN,
+                d.rxLevel == 0xFF ? "-" : (d.rxLevel ? "recessive" : "DOMINANT"), CAN_TX_PIN);
+  if (d.seen5D3)
+    Serial.printf("[can] last 5D3 %02X %02X (%lums ago)\n", d.last5D3[0], d.last5D3[1], (unsigned long)(now - d.last5D3Ms));
+  else
+    Serial.println("[can] no 5D3 seen");
+  if (d.seen3E5)
+    Serial.printf("[can] last 3E5 %02X %02X %02X %02X %02X %02X %02X %02X (%lums ago)\n", d.last3E5[0], d.last3E5[1],
+                  d.last3E5[2], d.last3E5[3], d.last3E5[4], d.last3E5[5], d.last3E5[6], d.last3E5[7],
+                  (unsigned long)(now - d.last3E5Ms));
+  else
+    Serial.println("[can] no 3E5 seen");
+}
+
 // Serial console: "txpower <2..20>|min|std|power|auto" and "sleep". Non-blocking, one byte at a time into a
 // small buffer. txpower is a radio request: it goes into the same txPowerQueue as the menu, loraTask applies it.
 // sleep asks powerTask to leave Active at once (bench: no wait for activeIdleMs).
@@ -121,8 +186,26 @@ void handleSerialLine(char* line) {
                   : r == (uint8_t)wh::CmdResult::Unsupported ? "not provisioned" : "busy");
     return;
   }
+  if (strcasecmp(cmd, "status") == 0) {
+    printStatus();
+    return;
+  }
+  if (strcasecmp(cmd, "can") == 0) {
+    const char* sub = strtok(nullptr, " \t");
+    if (sub != nullptr && strcasecmp(sub, "wake") == 0) {
+      // Sends a neutral 0x5D3 (equal to the roof unit's value) on the vehicle bus. Same request the climate
+      // controller and the poll make; the result appears as "[can] ... request" and "TX ACKed/FAILED".
+      heater::HeaterRequest r;
+      r.kind = wh::CmdKind::Wake;
+      r.src = heater::Source::Serial;
+      Serial.println(heater::instance().submit(r) ? "[can] wake requested" : "[can] wake: heater busy");
+    } else {
+      printCan();
+    }
+    return;
+  }
   if (strcasecmp(cmd, "txpower") != 0) {
-    Serial.println("Commands: txpower <2..20>|min|std|power|auto | sleep | update");
+    Serial.println("Commands: status | can | can wake | txpower <2..20>|min|std|power|auto | sleep | update");
     return;
   }
   const char* arg = strtok(nullptr, " \t");
