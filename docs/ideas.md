@@ -137,6 +137,19 @@ Text in the MFA+ now works in the car over the audio page 0x66C, without a clust
 
 ## BLE and PWA ([ble-pwa.md](ble-pwa.md))
 
+Victron SmartSolar readout (FW 2.7.1, [ble-pwa.md](ble-pwa.md), section Victron SmartSolar). Nothing of it ran against a real charger or on a board yet. In this order:
+
+- Set the key from the PWA and watch the log line `[victron] records ok= bad= other_key=` every 60 s in Active. `ok` rising: the offsets are right. `bad` rising with `other_key` at 0: the offsets or the counter block are wrong, compare one raw record (manufacturer data hex) with the keshavdv decoder. A high `other_key`: a neighbour's charger. Also check the decoded values against VictronConnect (battery voltage, PV power, yield, state) and the load current field, which is not decoded.
+- Measure the advertising interval of the charger without a connected VictronConnect (the research confirmed about 350 ms only while one is connected). It sets whether the 6 s listen phase (`listenMs`) is enough: with an interval of 1 s and a 50 % scan duty cycle a first record within 6 s (BLE start included) is likely but not certain. Raise `listenMs` or wait for the first record if records are missed.
+- Passive window with the scan: count how often the MQTT state of a window has no `solar_*` fields (no log line distinguishes this yet; add one if it happens often). Measure the current and the length of the window (BLE and light sleep exclude each other, so the window sits at about 140 mA until the publish) and the battery cost per day at the 12 h interval.
+- Scan next to WiFi and the GATT server: free heap and the `rt::logHeap` lines with the observer and central roles compiled in, `netTask` stack high-water mark with the 768 B state buffers (5600 B is an estimate against 7168), `maxDiscoveryBytes_` for the six new discovery entities against `kBufferSize` 1280, and records per minute with WiFi busy.
+- Phone connect while the scan runs: the scan stops on the next 100 ms tick after the connect. Measure connect and handshake time with the `ble_auth` tool (before: connect 2.8 s, handshake 0.35 s) and check that reconnects do not fail more often (ATT 0x0E, see [power.md](power.md), BLE in Sleep).
+- Scan parameters: 100 ms interval and 50 ms window are a guess. Try a larger window if records are missed, a smaller one if WiFi or the handshake suffer.
+- Hold a key set, power-cycle the receiver, and check `[victron] key from NVS`, then clear the key from the PWA and check that the SOLAR page and the MQTT fields disappear and the next passive window does not start the scan.
+- Home Assistant: the six `solar_*` entities appear without a key and stay unknown; check the unit and class of `solar_yield` (kWh, `total_increasing`) in the energy view.
+- Confirm the VictronConnect menu path in the PWA hint text ("Produktinfo, Instant Readout").
+- Does the SOLAR OLED page need a Fuel-style full-screen version for the heater-on pages? Today it exists only on the idle home pages.
+
 - Measure the PWA handshake on Android (Chrome) against a real receiver and sender: connect time, handshake time, free heap after connect.
 - Test a wrong passphrase in the PWA end to end (expected: "Passphrase falsch", no retry loop).
 - Test two phones connected at once (`CONFIG_BT_NIMBLE_MAX_CONNECTIONS` is 2, `BleServer` has 3 session slots), including notifications per connection and a history download while the second phone is connected.
