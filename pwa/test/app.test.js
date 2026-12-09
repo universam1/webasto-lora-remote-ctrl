@@ -348,3 +348,56 @@ test('Victron card: receiver only, key sent and cleared from the field, never st
   assert.strictEqual(els.victronStatus.textContent, 'Victron-Key gelöscht.');
   assert.strictEqual(els.victronSend.disabled, false);
 });
+
+test('solar rows show with a solar block and hide without one (demo, sender, old firmware)', () => {
+  const { cb, els, win } = withCallbacks();
+  const status = win.Demo.createModel(Date.now(), 0).status();
+  cb.onInfo({ role: 0, roleText: 'Receiver', transport: 0, transportText: 'CAN', fw: 'x' }, 'Webasto-RX-TEST');
+  const sol = { battV: 13.4, pvW: 80, yieldWh: 300, currentA: -0.3, state: 4, stateText: 'Laden (Absorption)', error: 0 };
+  cb.onStatus(Object.assign({}, status, { solar: sol }));
+  assert.strictEqual(els.solarRows.hidden, false);
+  assert.strictEqual(els.vSolarBatt.textContent, '13,40 V');
+  assert.strictEqual(els.vSolarPv.textContent, '80 W');
+  assert.match(els.vSolarYield.textContent, /300 Wh/);
+  assert.strictEqual(els.vSolarState.textContent, 'Laden (Absorption)');
+  assert.strictEqual(els.solarErrRow.hidden, true);
+  cb.onStatus(Object.assign({}, status, { solar: Object.assign({}, sol, { error: 2, pvW: null, yieldWh: null, currentA: null, state: null, stateText: null }) }));
+  assert.strictEqual(els.solarErrRow.hidden, false);
+  assert.match(els.vSolarError.textContent, /2/);
+  assert.strictEqual(els.vSolarPv.textContent, '–');
+  cb.onStatus(Object.assign({}, status, { solar: null }));
+  assert.strictEqual(els.solarRows.hidden, true);
+  const old = Object.assign({}, status); delete old.solar;
+  assert.doesNotThrow(() => cb.onStatus(old));
+  assert.strictEqual(els.solarRows.hidden, true);
+});
+
+test('demo: solar block in the status, none for the sender scenario, receiver download carries the three series', async () => {
+  const noon = new Date(); noon.setHours(13, 0, 0, 0);
+  const win = load('?demo=1').win;
+  const m = win.Demo.createModel(noon.getTime(), 0);
+  m.step(noon.getTime());
+  const s = m.status().solar;
+  assert.ok(s.battV >= 12.9 && s.battV <= 13.9, 'battery ' + s.battV);
+  assert.ok(s.pvW > 100 && s.pvW <= 120, 'pv ' + s.pvW);
+  assert.ok(s.yieldWh > 100 && s.currentA > 0);
+  assert.strictEqual(typeof s.stateText, 'string');
+  assert.strictEqual(typeof win.Hist.fromStatus(m.status(), noon.getTime()).solarBattV, 'number');
+
+  let cbs = null;
+  const rx = load('?demo=1', (w) => { const o = w.Demo.create; w.Demo.create = (c) => { cbs = c; return o(c); }; });
+  assert.ok(cbs);
+  const dev = rx.win.Demo.create({ onHistory() {} });
+  const dl = (await dev.fetchHistory()).download;
+  assert.strictEqual(dl.version, 3);
+  assert.ok(dl.records.every((r) => typeof r.starterV === 'number'));
+  const samples = rx.win.Hist.fromReceiver(dl);
+  assert.ok(samples.length > 10);
+  assert.ok(samples.every((x) => x.solarBattV === null || typeof x.solarBattV === 'number'));
+
+  const snd = load('?demo=1&scn=sender').win;
+  const sdev = snd.Demo.create({});
+  const hist = sdev.backfill();
+  assert.ok(hist.length > 10);
+  assert.ok(hist.every((x) => x.solarBattV === null && x.solarPvW === null && x.solarYieldWh === null));
+});

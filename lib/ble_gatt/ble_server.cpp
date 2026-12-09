@@ -76,7 +76,8 @@ bool significantChange(const uint8_t* a, const uint8_t* b) {
          a[ble::S_LAST_CMD_ID] != b[ble::S_LAST_CMD_ID] ||
          a[ble::S_LAST_CMD_RESULT] != b[ble::S_LAST_CMD_RESULT] ||
          ((a[ble::S_VEHICLE] ^ b[ble::S_VEHICLE]) & 0x11) != 0 ||  // engine started / stopped; rpm, speed, pedals are plain changes
-         a[ble::S_BODY] != b[ble::S_BODY];  // door, lights, reverse, blower, Zuheizer; the gear is a plain change
+         a[ble::S_BODY] != b[ble::S_BODY] ||  // door, lights, reverse, blower, Zuheizer; the gear is a plain change
+         a[ble::S_SOLAR_ERROR] != b[ble::S_SOLAR_ERROR];  // charger error; voltage, power, yield, state are plain changes
 }
 
 bool notifyTo(NimBLECharacteristic* c, uint16_t handle, const uint8_t* d, size_t n) {

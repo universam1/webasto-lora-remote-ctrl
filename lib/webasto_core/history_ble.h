@@ -11,7 +11,7 @@
 //                   120 s, and markers, see history_ring.h), the rest are 10 s samples (tier 1). ageT1 = ms since the
 //                   newest tier-1 sample was taken. ageT2 = ms since the newest flash bucket of the current run began,
 //                   0xFFFFFFFF if the stream has none.
-//   kind 1 data   : [Record * k], records as in history_ring.h packRecord (8 bytes), k <= (MTU - 3 - 2) / 8
+//   kind 1 data   : [Record * k], records as in history_ring.h packRecord (16 bytes), k <= (MTU - 3 - 2) / 16
 //   kind 2 end    : [chunks u16 (header and data notifications before this one)][records u16][status u8: 0 ok, 1 cut short]
 //
 // Timestamps (age relative to the moment the header was built, the PWA subtracts it from its receive time; BLE

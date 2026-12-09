@@ -144,7 +144,8 @@ void victronService(uint32_t now, bool bleRunning, bool phoneConnected) {
     }
   }
 
-  const bool want = bleRunning && g_keySet && !phoneConnected;
+  (void)phoneConnected;  // the scan runs next to a connected phone, so the PWA sees live solar values
+  const bool want = bleRunning && g_keySet;
   if (!bleRunning) g_scanning = false;  // the stack is gone, victronStop() ran before
   if (g_retryWait && (uint32_t)(now - g_retryAt) >= kRetryMs) g_retryWait = false;
   if (want && !g_scanning && !g_retryWait) startScan(now);

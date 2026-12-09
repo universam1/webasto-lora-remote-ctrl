@@ -7,8 +7,9 @@
   var I = typeof module === 'object' && module.exports ? require('./i18n.js') : (typeof self !== 'undefined' ? self : this).I18n;
   var _t = I.t;
 
-  var STATUS_VERSION = 1, STATUS_LEN = 34;   // minimum accepted; 35 adds TX power, 41 the vehicle block, 43 the body block
-  var STATUS_LEN_VEHICLE = 41, STATUS_LEN_BODY = 43;
+  var STATUS_VERSION = 1, STATUS_LEN = 34;   // minimum accepted; 35 adds TX power, 41 the vehicle block, 43 the body block, 53 the solar block
+  var STATUS_LEN_VEHICLE = 41, STATUS_LEN_BODY = 43, STATUS_LEN_SOLAR = 53;
+  var SOLAR_PV_UNKNOWN = 0xFFFF, SOLAR_YIELD_UNKNOWN = 0xFFFF, SOLAR_STATE_UNKNOWN = 0xFF, SOLAR_ERROR_UNKNOWN = 0xFF;
   var RPM_UNKNOWN = 0xFFFF, SPEED_UNKNOWN = 0xFFFF, FUEL_UNKNOWN = 0xFF, GEAR_UNKNOWN = 0xFF;
   var GEAR = { NONE: 0, HIGHER: 4 }; // derived in the firmware from rpm / speed: 0 none, 1..3, 4 = 4th or 5th
   var OP = { HEAT: 1, STOP: 2, CLIMATE_SET: 3, CLIMATE_OFF: 4, QUERY: 5, TX_POWER: 6, HISTORY_GET: 7, TIME_SET: 8, TRIPS_GET: 0x20, UPDATE: 0x33 };
@@ -23,6 +24,12 @@
     0: 'Kein Fehler', 1: 'Batterie schwach', 2: 'Kraftstoff niedrig', 3: 'Heizung defekt',
     4: 'Crash-Abschaltung', 5: 'Sonstiger Fehler', 6: 'Überhitzung',
     8: 'Befehl nicht übernommen', 9: 'Nicht unterstützt', 10: 'Kein Bus'
+  };
+  // Device state of the Victron SmartSolar charger (Victron BLE advertisement, device state).
+  var SOLAR_STATE = {
+    0: 'Aus', 1: 'Sparmodus', 2: 'Fehler', 3: 'Laden (Bulk)', 4: 'Laden (Absorption)', 5: 'Erhaltungsladung (Float)',
+    6: 'Lagerung', 7: 'Ausgleichsladung', 9: 'Wechselrichter', 11: 'Netzteil', 245: 'Startet', 247: 'Laden (wiederholte Absorption)',
+    248: 'Regeneration', 249: 'Batterie geschützt', 252: 'Externe Steuerung'
   };
   var CLIMATE_TEXT = ['Aus', 'Bereit', 'Startet', 'Heizung läuft', 'Pause', 'Fühlerfehler', 'Spannung zu niedrig', 'Fehlgeschlagen'];
   var RESULT_TEXT = ['Ausstehend', 'OK', 'OK, unbestätigt', 'Nicht übernommen', 'Nicht unterstützt', 'Belegt', 'Kein Bus', 'Bus-Off', 'Zeitüberschreitung', 'Zu wenig Speicher'];
@@ -50,6 +57,10 @@
 
   function temp(dC) { return dC === INT16_MIN ? null : dC / 10; }
 
+  function solarStateText(code) {
+    return Object.prototype.hasOwnProperty.call(SOLAR_STATE, code) ? _t(SOLAR_STATE[code]) : _t('Laderegler-Zustand {0}', code);
+  }
+
   function parseStatus(input) {
     var dv = asView(input);
     if (dv.byteLength < STATUS_LEN || dv.getUint8(0) !== STATUS_VERSION) throw incompatible();
@@ -76,6 +87,26 @@
     var hasBody = dv.byteLength >= STATUS_LEN_BODY;
     var bf = hasBody ? dv.getUint8(41) : 0;
     raw.gear = hasBody ? dv.getUint8(42) : GEAR_UNKNOWN;
+    // Bytes 43..52 (solar block: Victron SmartSolar) only in newer receiver firmware; shorter or battery 0 = no solar.
+    var hasSolar = dv.byteLength >= STATUS_LEN_SOLAR;
+    raw.solarBatt_mV = hasSolar ? dv.getUint16(43, true) : 0;
+    raw.solarPv_W = hasSolar ? dv.getUint16(45, true) : SOLAR_PV_UNKNOWN;
+    raw.solarYield_Wh = hasSolar ? dv.getUint16(47, true) : SOLAR_YIELD_UNKNOWN;
+    raw.solarCurrent_dA = hasSolar ? dv.getInt16(49, true) : INT16_MIN;
+    raw.solarState = hasSolar ? dv.getUint8(51) : SOLAR_STATE_UNKNOWN;
+    raw.solarError = hasSolar ? dv.getUint8(52) : SOLAR_ERROR_UNKNOWN;
+    var solar = null;
+    if (raw.solarBatt_mV !== 0) {
+      solar = {
+        battV: raw.solarBatt_mV / 1000,
+        pvW: raw.solarPv_W === SOLAR_PV_UNKNOWN ? null : raw.solarPv_W,
+        yieldWh: raw.solarYield_Wh === SOLAR_YIELD_UNKNOWN ? null : raw.solarYield_Wh,
+        currentA: raw.solarCurrent_dA === INT16_MIN ? null : raw.solarCurrent_dA / 10,
+        state: raw.solarState === SOLAR_STATE_UNKNOWN ? null : raw.solarState,
+        stateText: raw.solarState === SOLAR_STATE_UNKNOWN ? null : solarStateText(raw.solarState),
+        error: raw.solarError === SOLAR_ERROR_UNKNOWN ? null : raw.solarError
+      };
+    }
     return {
       version: 1,
       txDbm: txDbm,
@@ -109,7 +140,8 @@
       reverseGear: bf & 0x20 ? !!(bf & 0x04) : null,
       cabinBlowerOn: bf & 0x40 ? !!(bf & 0x08) : null,  // only known with the ignition on
       auxHeater: !!(bf & 0x10),  // Zuheizer: phase "Heizt", but started by the vehicle with the engine running
-      gear: raw.gear === GEAR_UNKNOWN ? null : raw.gear
+      gear: raw.gear === GEAR_UNKNOWN ? null : raw.gear,
+      solar: solar  // null: no solar block, no Victron key or no current record
     };
   }
 
@@ -195,24 +227,30 @@
   }
 
   // ---- history download (lib/webasto_core/history_ble.h) ----
-  // Notification: [kind u8][seq u8][payload]. kind 0 header, 1 data (8 byte records), 2 end.
-  var HIST_VERSIONS = [1, 2], HIST_REC = 8;
+  // Notification: [kind u8][seq u8][payload]. kind 0 header, 1 data (8 or 16 byte records), 2 end.
+  // Format version 1 and 2 carry 8 byte records, version 3 16 byte records (adds starter and solar battery voltage, PV power, yield).
+  var HIST_REC = 8, HIST_REC_SOLAR = 16, HIST_FORMATS = { 1: HIST_REC, 2: HIST_REC, 3: HIST_REC_SOLAR };
+  var HIST_UNKNOWN_W = 0xFFFF;
 
-  function parseHistoryRecord(dv, off) {
+  function parseHistoryRecord(dv, off, recBytes) {
     var flags = dv.getUint8(off), raw = dv.getUint8(off + 1), ti = dv.getInt16(off + 4, true), to = dv.getUint8(off + 6);
+    var ext = recBytes === HIST_REC_SOLAR, sv = ext ? dv.getUint16(off + 8, true) : 0, bv = ext ? dv.getUint16(off + 10, true) : 0;
+    var pv = ext ? dv.getUint16(off + 12, true) : HIST_UNKNOWN_W, yw = ext ? dv.getUint16(off + 14, true) : HIST_UNKNOWN_W;
     return {
       valid: !!(flags & 0x08), phase: flags & 7, aggregate: !!(flags & 0x10), powerRaw: raw,
       marker: !!(flags & 0x20), anchor: !!(flags & 0x20) && !!(flags & 0x40),
       anchorMs: (flags & 0x60) === 0x60 ? dv.getUint32(off + 2, true) * 1000 : null,
       powerW: Math.floor((raw * 207 + 5) / 10), fuelUsedMl: dv.getUint16(off + 2, true),
-      interior: ti === INT16_MIN ? null : ti / 10, outside: to === 0xFF ? null : (to - 80) / 2, weight: dv.getUint8(off + 7)
+      interior: ti === INT16_MIN ? null : ti / 10, outside: to === 0xFF ? null : (to - 80) / 2, weight: dv.getUint8(off + 7),
+      starterV: sv === 0 ? null : sv / 1000, boardV: bv === 0 ? null : bv / 1000,
+      pvW: pv === HIST_UNKNOWN_W ? null : pv, yieldWh: yw === HIST_UNKNOWN_W ? null : yw
     };
   }
 
   // Reassembles one download. feed() returns {state: 'more'|'done'|'error', text}. Any gap in the sequence numbers,
   // a wrong count or a cut-short end marker is an error. result() is valid after 'done'.
   function createHistoryReader() {
-    var hdr = null, recs = [], seq = 0, chunks = 0, recvAt = 0;
+    var hdr = null, recs = [], seq = 0, chunks = 0, recvAt = 0, recBytes = HIST_REC;
     function err(t) { return { state: 'error', text: t }; }
     return {
       feed: function (input, now) {
@@ -223,7 +261,9 @@
         seq++;
         if (kind === 0) {
           if (hdr || dv.byteLength < 19) return err(_t('Verlauf: ungültiger Kopf'));
-          if (HIST_VERSIONS.indexOf(dv.getUint8(2)) < 0 || dv.getUint8(18) !== HIST_REC) return err(_t('Verlauf: Format nicht unterstützt'));
+          var ver = dv.getUint8(2);
+          if (!Object.prototype.hasOwnProperty.call(HIST_FORMATS, ver) || dv.getUint8(18) !== HIST_FORMATS[ver]) return err(_t('Verlauf: Format nicht unterstützt'));
+          recBytes = HIST_FORMATS[ver];
           hdr = {
             version: dv.getUint8(2), cmdId: dv.getUint8(3), total: dv.getUint16(4, true), n2: dv.getUint16(6, true),
             ageT1Ms: dv.getUint32(8, true), ageT2Ms: dv.getUint32(12, true),
@@ -235,8 +275,8 @@
         }
         if (!hdr) return err(_t('Verlauf: Kopf fehlt'));
         if (kind === 1) {
-          if ((dv.byteLength - 2) % HIST_REC) return err(_t('Verlauf: ungültiges Paket'));
-          for (var o = 2; o < dv.byteLength; o += HIST_REC) recs.push(parseHistoryRecord(dv, o));
+          if ((dv.byteLength - 2) % recBytes) return err(_t('Verlauf: ungültiges Paket'));
+          for (var o = 2; o < dv.byteLength; o += recBytes) recs.push(parseHistoryRecord(dv, o, recBytes));
           if (recs.length > hdr.total) return err(_t('Verlauf: zu viele Messpunkte'));
           chunks++;
           return { state: 'more' };
@@ -316,9 +356,9 @@
   }
 
   return {
-    STATUS_LEN: STATUS_LEN, STATUS_LEN_VEHICLE: STATUS_LEN_VEHICLE, STATUS_LEN_BODY: STATUS_LEN_BODY, GEAR: GEAR, OP: OP, TX_DBM_MIN: TX_DBM_MIN, TX_DBM_MAX: TX_DBM_MAX, TX_DBM_DEFAULT: TX_DBM_DEFAULT, TX_DBM_LEGAL: TX_DBM_LEGAL,
+    STATUS_LEN: STATUS_LEN, STATUS_LEN_VEHICLE: STATUS_LEN_VEHICLE, STATUS_LEN_BODY: STATUS_LEN_BODY, STATUS_LEN_SOLAR: STATUS_LEN_SOLAR, GEAR: GEAR, OP: OP, TX_DBM_MIN: TX_DBM_MIN, TX_DBM_MAX: TX_DBM_MAX, TX_DBM_DEFAULT: TX_DBM_DEFAULT, TX_DBM_LEGAL: TX_DBM_LEGAL,
     isTxDbm: isTxDbm, txMilliwatt: txMilliwatt, txMilliwattText: txMilliwattText, txNeedsConfirm: txNeedsConfirm, txSettingText: txSettingText, txControlState: txControlState, STAGE: STAGE, get PHASE_TEXT() { return PHASE_TEXT.map(_t); }, get CLIMATE_TEXT() { return CLIMATE_TEXT.map(_t); },
-    parseStatus: parseStatus, parseInfo: parseInfo, parseResult: parseResult, encodeCommand: encodeCommand, updateText: updateText,
+    solarStateText: solarStateText, parseStatus: parseStatus, parseInfo: parseInfo, parseResult: parseResult, encodeCommand: encodeCommand, updateText: updateText,
     createHistoryReader: createHistoryReader, createTripReader: createTripReader, parseTrip: parseTrip, parseHistoryRecord: parseHistoryRecord, nextCmdId: nextCmdId, errorText: errorText, resultText: resultText, formatDuration: formatDuration,
     hexToBytes: hexToBytes, bytesToHex: bytesToHex
   };

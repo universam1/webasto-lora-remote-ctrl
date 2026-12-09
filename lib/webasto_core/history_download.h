@@ -89,7 +89,7 @@ class Download {
   }
 
  private:
-  static constexpr uint8_t kMaxPerChunk = 30;
+  static constexpr uint8_t kMaxPerChunk = 16;  // (244 - 2) / 16 = 15 records of 16 bytes
   State state_ = Idle;
   Plan plan_;
   uint8_t cmdId_ = 0;
