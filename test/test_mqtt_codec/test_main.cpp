@@ -42,6 +42,68 @@ void test_state_json_full() {
       b);
 }
 
+void test_state_json_solar() {
+  wh::SystemSnapshot s = full();
+  wvic::Solar v;
+  v.state = 4;
+  v.batt_mV = 13880;
+  v.currentValid = true;
+  v.current_dA = -14;
+  v.pvValid = true;
+  v.pv_W = 19;
+  v.yieldValid = true;
+  v.yield_Wh = 30;
+  s.solar.set(v, s.nowMs - 1000);
+  char b[600];
+  TEST_ASSERT_TRUE(buildStateJson(s, b, sizeof b) > 0);
+  TEST_ASSERT_NOT_NULL(strstr(b, "\"solar_batt\":13.88,\"solar_current\":-1.4,\"solar_power_w\":19,\"solar_yield\":0.03,"
+                                 "\"solar_state\":\"absorption\",\"solar_error\":0,"));
+  v.currentValid = v.pvValid = v.yieldValid = false;
+  v.state = 99;
+  s.solar.set(v, s.nowMs - 1000);
+  buildStateJson(s, b, sizeof b);
+  TEST_ASSERT_NOT_NULL(strstr(b, "\"solar_batt\":13.88,\"solar_error\":0,"));
+  TEST_ASSERT_NULL(strstr(b, "solar_current"));
+  TEST_ASSERT_NULL(strstr(b, "solar_state"));
+  s.solar.set(v, s.nowMs - wh::kSolarMaxAgeMs - 1);  // stale: all solar fields omitted
+  buildStateJson(s, b, sizeof b);
+  TEST_ASSERT_NULL(strstr(b, "solar_"));
+  buildStateJson(full(), b, sizeof b);
+  TEST_ASSERT_NULL(strstr(b, "solar_"));  // no record at all
+}
+
+void test_state_json_worst_case_fits_the_net_task_buffer() {
+  wh::SystemSnapshot s = full();
+  const uint32_t t = s.nowMs - 100;
+  s.battValid = true;
+  s.batt_mV = 3925;
+  s.heater.engineRunning.set(true, t);
+  s.heater.engineCoolant_dC.set(-123, t);
+  s.heater.engineRpm.set(6543, t);
+  s.heater.speed_dKmh.set(1234, t);
+  s.heater.clutchPressed.set(true, t);
+  s.heater.brakePressed.set(true, t);
+  s.heater.fuelLevel_l.set(55, t);
+  s.heater.reverseGear.set(true, t);
+  s.heater.driverDoorOpen.set(true, t);
+  s.heater.lowBeam.set(true, t);
+  s.heater.cabinBlowerOn.set(true, t);
+  s.heater.errorCode = 6;
+  wvic::Solar v;
+  v.state = 245;
+  v.error = 255;
+  v.batt_mV = 13880;
+  v.currentValid = v.pvValid = v.yieldValid = true;
+  v.current_dA = -1234;
+  v.pv_W = 65535;
+  v.yield_Wh = 655350;
+  s.solar.set(v, t);
+  char b[1024];
+  const size_t n = buildStateJson(s, b, sizeof b);
+  TEST_ASSERT_TRUE(n > 0);
+  TEST_ASSERT_TRUE_MESSAGE(n < 700, "state JSON must stay well under kStateBuf (768)");
+}
+
 void test_state_json_unknowns_omitted() {
   wh::SystemSnapshot s;
   char b[400];
@@ -267,6 +329,8 @@ void test_enable() {
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_state_json_full);
+  RUN_TEST(test_state_json_solar);
+  RUN_TEST(test_state_json_worst_case_fits_the_net_task_buffer);
   RUN_TEST(test_state_json_unknowns_omitted);
   RUN_TEST(test_state_json_stale_and_negative);
   RUN_TEST(test_state_json_battery);

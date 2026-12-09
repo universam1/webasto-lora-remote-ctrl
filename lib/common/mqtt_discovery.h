@@ -70,6 +70,13 @@ static const SensorDef kSensors[] = {
   {"outside",       "Outside temperature",  MQTT_T_STATE, "temperature", "\xC2\xB0""C", "measurement", MQTT_VT("outside"),  nullptr, nullptr, nullptr, false, false},
   {"voltage",       "Board voltage",  MQTT_T_STATE, "voltage",     "V",     "measurement",    MQTT_VT("voltage"),   nullptr,      nullptr, nullptr, false, false},
   {"battery",       "Receiver battery", MQTT_T_STATE, "voltage",   "V",     "measurement",    MQTT_VT("battery"),   "diagnostic", "mdi:battery", nullptr, false, false},
+  // Victron SmartSolar MPPT (BLE advertisement, only with a key set in the PWA; the entities stay unknown without)
+  {"solar_battery", "Solar house battery", MQTT_T_STATE, "voltage", "V", "measurement", MQTT_VT("solar_batt"), nullptr, "mdi:car-battery", nullptr, false, false},
+  {"solar_current", "Solar charge current", MQTT_T_STATE, "current", "A", "measurement", MQTT_VT("solar_current"), nullptr, nullptr, nullptr, false, false},
+  {"solar_power",   "Solar power",    MQTT_T_STATE, "power",       "W",     "measurement",    MQTT_VT("solar_power_w"), nullptr,  "mdi:solar-power", nullptr, false, false},
+  {"solar_yield",   "Solar yield today", MQTT_T_STATE, "energy",   "kWh",   "total_increasing",       MQTT_VT("solar_yield"), nullptr,    nullptr, nullptr, false, false},
+  {"solar_state",   "Solar charger state", MQTT_T_STATE, nullptr,  nullptr, nullptr,          MQTT_VT("solar_state"), "diagnostic", "mdi:solar-panel", nullptr, false, false},
+  {"solar_error",   "Solar charger error", MQTT_T_STATE, nullptr,  nullptr, nullptr,          MQTT_VT("solar_error"), "diagnostic", "mdi:alert-circle-outline", nullptr, false, false},
   {"odometer",      "Odometer",       MQTT_T_STATE, "distance",    "km",    "total_increasing", MQTT_VT("odometer"), nullptr,     nullptr, nullptr, false, false},
   {"engine_coolant", "Engine coolant temperature", MQTT_T_STATE, "temperature", "\xC2\xB0""C", "measurement", MQTT_VT("engine_coolant"), nullptr, nullptr, nullptr, false, false},
   {"engine_rpm",    "Engine speed",   MQTT_T_STATE, nullptr,       "rpm",   "measurement",    MQTT_VT("rpm"),       nullptr,      "mdi:engine", nullptr, false, false},

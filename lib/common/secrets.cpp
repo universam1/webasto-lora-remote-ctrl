@@ -136,6 +136,24 @@ bool storeBleKey(const uint8_t key[wsec::kBleKeyLen]) {
 
 bool storeNet(const wsec::NetRecord& r) { return store("net", r); }
 
+bool victronKey(uint8_t out[wsec::kVictronKeyLen]) {
+  if (loadKey("vic", wsec::kVictronKeyLen, out)) return true;
+  memset(out, 0, wsec::kVictronKeyLen);
+  return false;
+}
+
+bool storeVictronKey(const uint8_t key[wsec::kVictronKeyLen]) {
+  return store("vic", wsec::makeKeyRecord(key, wsec::kVictronKeyLen));
+}
+
+bool clearVictronKey() {
+  Preferences p;
+  if (!p.begin(kNamespace, false)) return false;
+  const bool ok = !p.isKey("vic") || p.remove("vic");
+  p.end();
+  return ok;
+}
+
 bool loraKeyStored() {
   uint8_t k[wsec::kLoraKeyLen];
   const bool ok = loadKey("lora", wsec::kLoraKeyLen, k);

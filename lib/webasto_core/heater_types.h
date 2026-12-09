@@ -3,9 +3,12 @@
 // system snapshot that UI, MQTT, BLE and LoRa read. No Arduino or ESP-IDF includes.
 #include <stdint.h>
 
+#include "victron_adv.h"
+
 namespace wh {
 
 constexpr int16_t kUnknownDC = INT16_MIN;  // unknown temperature, in 0.1 degC
+constexpr uint32_t kSolarMaxAgeMs = 5UL * 60UL * 1000UL;  // Victron record older than this is dropped (MQTT, OLED)
 constexpr uint32_t kDriveMaxAgeMs = 5000;   // rpm, speed, pedals, 0x470, 0x5E1: sent every 50-200 ms while the bus is awake
 
 enum class HeaterPhase : uint8_t { Unknown = 0, Off = 1, Heating = 2, RunOn = 3, Ventilating = 4, Error = 5 };
@@ -94,6 +97,7 @@ struct SystemSnapshot {
   HeaterSnapshot heater;
   bool interiorValid = false;
   int16_t interior_dC = kUnknownDC;  // DS18B20, 0.1 degC
+  Sig<wvic::Solar> solar;            // Victron SmartSolar MPPT (BLE advertisement, receiver only); atMs = reception
   bool battValid = false;            // own board LiPo (ADC), not the vehicle battery
   uint16_t batt_mV = 0;
   ClimateStatus climateStatus = ClimateStatus::Off;

@@ -197,6 +197,13 @@ void controlTaskFn(void*) {
     s.heater = hs;
     s.interiorValid = g_ds.valid();
     s.interior_dC = g_ds.valid() ? g_ds.temp_dC() : wh::kUnknownDC;
+    VictronFix vf;
+    if (c.victron.read(vf) && vf.valid) {
+      // bleTask stamps with its own millis(), which can be a few ms ahead of this loop's `now`. Only that small
+      // lead is clamped: an old record must keep its stamp, or it would look fresh after 24.8 days of silence.
+      const uint32_t ahead = vf.atMs - now;
+      s.solar.set(vf.solar, (ahead - 1u) < 1000u ? now : vf.atMs);
+    }
     s.battValid = g_batt.valid();
     s.batt_mV = g_batt.mV();
     s.climateStatus = out.status;

@@ -190,6 +190,12 @@ wh::HomeInput makeHomeInput(const wh::SystemSnapshot& s, bool haveSnap) {
   const wh::HeaterSnapshot& h = s.heater;
   in.battValid = s.battValid;
   in.batt_mV = s.batt_mV;
+  if (s.solar.fresh(s.nowMs, wh::kSolarMaxAgeMs)) {
+    in.solarValid = true;
+    in.solarBatt_mV = s.solar.v.batt_mV;
+    in.solarPvValid = s.solar.v.pvValid;
+    in.solarPv_W = s.solar.v.pv_W;
+  }
   in.p = wh::makeOledInput(s);
   in.haveData = true;
   in.assumed = h.phaseAssumed;

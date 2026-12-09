@@ -175,6 +175,28 @@ static void test_battery_page() {
   TEST_ASSERT_EQUAL(3, homePageCount(none));  // Home, Battery, Link
 }
 
+static void test_solar_page() {
+  HomeInput in = base();
+  TEST_ASSERT_FALSE(homePageAvailable(HomePage::Solar, in));
+  in.solarValid = true;
+  in.solarBatt_mV = 13880;
+  in.solarPv_W = 19;
+  in.solarPvValid = true;
+  TEST_ASSERT_TRUE(homePageAvailable(HomePage::Solar, in));
+  TEST_ASSERT_EQUAL(4, homePageCount(in));  // Home, Solar, Fuel, Link
+  TEST_ASSERT_EQUAL((int)HomePage::Solar, (int)nextHomePage(HomePage::Home, in));
+  PageText t = formatHomePage(HomePage::Solar, in);
+  TEST_ASSERT_EQUAL_STRING("SOLAR", t.title);
+  TEST_ASSERT_EQUAL_STRING("19", t.value);
+  TEST_ASSERT_EQUAL_STRING("W", t.unit);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("Bordbatt. 13,88 V", "House 13.88 V"), t.sub);
+  in.solarPvValid = false;
+  TEST_ASSERT_EQUAL_STRING("--", formatHomePage(HomePage::Solar, in).value);
+  HomeInput none;  // no heater data yet: the page still shows once the charger was heard
+  none.solarValid = true;
+  TEST_ASSERT_TRUE(homePageAvailable(HomePage::Solar, none));
+}
+
 static void test_pages_skip_without_data() {
   HomeInput in = base();
   TEST_ASSERT_EQUAL(3, homePageCount(in));  // Home, Fuel, Link
@@ -284,6 +306,7 @@ int main() {
   RUN_TEST(test_icons);
   RUN_TEST(test_pages_cycle);
   RUN_TEST(test_battery_page);
+  RUN_TEST(test_solar_page);
   RUN_TEST(test_pages_skip_without_data);
   RUN_TEST(test_nav_timeout_and_fallback);
   RUN_TEST(test_nav_millis_wrap);

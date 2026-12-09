@@ -19,6 +19,7 @@
 #include "status_codec.h"
 #include "task_stacks.h"
 #include "task_utils.h"
+#include "victron_scan.h"
 
 // The BLE key comes from NVS (secrets::bleKey); a device that is not set up uses a random one.
 
@@ -99,12 +100,14 @@ void bleTaskFn(void*) {
     const uint32_t now = millis();
     const bool wanted = c.bleWanted.load();
     if (!wanted && g_ble.running()) {
+      victronStop();
       g_ble.stop();
       Serial.println("[ble] stopped (sleep)");
     } else if (wanted && !g_ble.running()) {
       Serial.println(g_ble.start() ? "[ble] started" : "[ble] start failed");
     }
     g_ble.service(now);
+    victronService(now, g_ble.running(), g_ble.connected());
     prov::service(g_ble, now);
     rt::CmdEvent ev;
     while (c.bleEvents.pop(ev)) g_ble.notifyResult(ev);
@@ -142,6 +145,8 @@ void startBleTask() {
   g_ble.setProvHandler(prov::handle);
   g_ble.setUpdateHandler(fwu::requestBle);
   g_ble.setNetHandler(prov::handleNet);
+  victronBegin();
+  g_ble.setVictronHandler(victronHandle);
   g_ble.setHistorySource(historySource());
   g_ble.setTimeHandler(historySetPhoneTime);
   g_ble.setTripSource(tripSource());
