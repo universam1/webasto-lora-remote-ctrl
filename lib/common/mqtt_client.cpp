@@ -96,6 +96,11 @@ void MQTTClient::update() {
     if (publishDiscovery()) {
       discoveryPublished_ = true;
       mqtt_.publish(MQTT_TOPIC_BASE "/voltage/state", "", true);  // removed topic: clear the retained value
+      {  // removed entity "Receiver battery": an empty retained config removes it from Home Assistant
+        char t[128];
+        snprintf(t, sizeof t, "%s/sensor/%s_battery/config", MQTT_DISCOVERY_PREFIX, MQTT_CLIENT_ID);
+        mqtt_.publish(t, "", true);
+      }
       publishAvailability(true);
     } else {
       discoveryRetryMs_ = now + kDiscoveryRetryMs;

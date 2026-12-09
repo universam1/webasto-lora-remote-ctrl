@@ -181,9 +181,10 @@ void historyService(uint32_t nowMs, const wh::SystemSnapshot& s) {
   smp.interior_dC = s.interiorValid ? s.interior_dC : wh::kUnknownDC;
   smp.outside_dC = h.outside_dC.seen ? h.outside_dC.v : wh::kUnknownDC;
   if (h.starter_mV.fresh(nowMs, wh::kStarterMaxAgeMs)) smp.starter_mV = h.starter_mV.v;
+  uint16_t boardMv = 0;
+  if (wh::boardVoltage_mV(s, boardMv)) smp.board_mV = boardMv;  // Victron record, W-BUS build: the heater supply
   if (s.solar.fresh(nowMs, wh::kSolarMaxAgeMs)) {
     const wvic::Solar& sol = s.solar.v;
-    smp.board_mV = sol.board_mV;
     if (sol.pvValid) smp.pv_W = sol.pv_W;
     if (sol.yieldValid) smp.yield_Wh = sol.yield_Wh > 0xFFFEu ? 0xFFFEu : (uint16_t)sol.yield_Wh;
   }

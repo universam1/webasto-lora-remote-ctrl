@@ -256,7 +256,7 @@ Inputs:
 | Direct supply | cell current = board current | assumption: the board runs from the cell through its linear regulator, no converter |
 | Boost supply | cell current = board current x 5 V / (3.7 V x 0.85) = 1.59 x board current | assumption: 5 V step-up at 85 %, cell at 3.7 V (the factor rises as the cell empties) |
 | Vehicle supply | 12 V current = board current x 5 V / (12.6 V x 0.85) = 0.467 x board current | assumption: 5 V buck at 85 %, 12.6 V battery; converter quiescent current not included |
-| Vehicle battery capacity | not known | results are given as Ah per day and days per 10 Ah usable (example capacity) |
+| Capacity of the battery that feeds the receiver | not known (starter or board battery, not decided) | results are given as Ah per day and days per 10 Ah usable (example capacity) |
 | Sleep, car | 20 mA | measured, CP2102 suspended, +-15 mA absolute |
 | Sleep, bench | 41 mA | measured, CP2102 active |
 | Sleep, CAN transceiver in standby | 21 mA | estimate: 20 mA + 0.7 mA datasheet, Rs wired |
