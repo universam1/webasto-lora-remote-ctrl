@@ -34,7 +34,7 @@ void CanMonitor::onFrame(const Frame& f, uint32_t now) {
       break;
     case kIdVoltage: {
       uint16_t v;
-      if (decodeVoltage(f, v)) snap_.voltage_mV.set(v, now);
+      if (decodeVoltage(f, v)) snap_.starter_mV.set(v, now);
       break;
     }
     case kIdOdometer: {

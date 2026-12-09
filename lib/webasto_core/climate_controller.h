@@ -27,7 +27,7 @@ struct ClimateParams {
   uint8_t maxFailures = 3;
   uint32_t backoffMs[3] = {2 * 60000UL, 5 * 60000UL, 10 * 60000UL};
   uint32_t sensorInvalidGraceMs = 5 * 60000UL;
-  uint16_t lowVoltage_mV = 11500, lowVoltageRecover_mV = 11800;
+  uint16_t lowBoard_mV = 11500, lowBoardRecover_mV = 11800;  // board battery (the heater supply)
   int16_t hyst_dC = 5;  // start when T < target*10 - hyst
 };
 
@@ -38,8 +38,8 @@ struct ClimateInputs {
   HeaterPhase phase = HeaterPhase::Unknown;
   bool phaseTrusted = false;
   uint8_t errorCode = 0;
-  bool voltageValid = false;  // false = unknown or stale: does not block
-  uint16_t voltage_mV = 0;
+  bool boardValid = false;  // board battery voltage known and fresh; false = does not block
+  uint16_t board_mV = 0;    // the heater hangs on the board battery
   bool heaterBusy = false;
   bool transportHealthy = true;
 };
@@ -100,7 +100,7 @@ class ClimateController {
   bool ourStop_ = false;
   bool sensorBad_ = false;
   uint32_t sensorBadSince_ = 0;
-  bool lowVolt_ = false;
+  bool lowBoard_ = false;
   bool haveBusWake_ = false;
   uint32_t busWakeAt_ = 0;
 };

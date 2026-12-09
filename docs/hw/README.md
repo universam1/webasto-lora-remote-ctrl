@@ -42,7 +42,7 @@ Both roles:
 
 | Function | Signal | GPIO | Notes |
 | --- | --- | --- | --- |
-| Battery voltage | VBAT ADC | 35 | `VBAT_ADC_PIN`. The board has no battery divider on GPIO35, so the pin is free. Build an external divider from the LiPo to GND (for example 2 x 220 kOhm, ratio 2.0 in `VBAT_DIVIDER_RATIO`) with 100 nF from the pin to GND. Only ADC1 pins (GPIO32 to 39) work, because ADC2 is blocked while WiFi is on. `VBAT_CALIBRATION` trims the divider tolerance. |
+| Remote cell voltage | VBAT ADC | 35 | `VBAT_ADC_PIN`, sender only: the cell of the remote control, not one of the two car batteries. The receiver does not measure it. The board has no battery divider on GPIO35, so the pin is free. Build an external divider from the cell to GND (for example 2 x 220 kOhm, ratio 2.0 in `VBAT_DIVIDER_RATIO`) with 100 nF from the pin to GND. Only ADC1 pins (GPIO32 to 39) work, because ADC2 is blocked while WiFi is on. `VBAT_CALIBRATION` trims the divider tolerance. |
 
 The external ESP32 Dev Module used as the W-BUS simulator is wired in `docs/wbus.md`.
 

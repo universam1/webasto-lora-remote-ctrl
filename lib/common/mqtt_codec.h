@@ -52,7 +52,7 @@ inline const char* climateName(wh::ClimateStatus s) {
     case wh::ClimateStatus::HeaterRunning: return "heater_running";
     case wh::ClimateStatus::Pause: return "pause";
     case wh::ClimateStatus::SensorFault: return "sensor_fault";
-    case wh::ClimateStatus::LowVoltage: return "low_voltage";
+    case wh::ClimateStatus::LowBoardBattery: return "low_board_battery";
     case wh::ClimateStatus::Failed: return "failed";
   }
   return "off";
@@ -183,18 +183,17 @@ inline size_t buildStateJson(const wh::SystemSnapshot& s, char* buf, size_t n) {
     fmtDC(t, sizeof t, s.interior_dC);
     j.raw("interior", t);
   }
-  if (h.voltage_mV.fresh(s.nowMs, kFreshMs)) {
-    fmtMilli2(t, sizeof t, h.voltage_mV.v);
-    j.raw("voltage", t);
+  if (h.starter_mV.fresh(s.nowMs, kFreshMs)) {  // starter battery, CAN 0x571
+    fmtMilli2(t, sizeof t, h.starter_mV.v);
+    j.raw("starter_battery", t);
   }
-  if (s.battValid) {
-    fmtMilli2(t, sizeof t, s.batt_mV);
-    j.raw("battery", t);
+  uint16_t boardMv = 0;
+  if (wh::boardVoltage_mV(s, boardMv)) {  // board battery: Victron record, or the W-BUS heater supply
+    fmtMilli2(t, sizeof t, boardMv);
+    j.raw("board_battery", t);
   }
   if (s.solar.fresh(s.nowMs, wh::kSolarMaxAgeMs)) {  // Victron SmartSolar MPPT, BLE advertisement
     const wvic::Solar& v = s.solar.v;
-    fmtMilli2(t, sizeof t, v.batt_mV);
-    j.raw("solar_batt", t);
     if (v.currentValid) {
       fmtDC(t, sizeof t, v.current_dA);
       j.raw("solar_current", t);

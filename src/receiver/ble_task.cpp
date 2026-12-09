@@ -53,7 +53,7 @@ bool provideStatus(uint8_t out[ble::kStatusLen]) {
   d.coolant_dC = h.coolant_dC;
   d.interior_dC = s.interiorValid ? s.interior_dC : wh::kUnknownDC;
   d.outside_dC = h.outside_dC.seen ? h.outside_dC.v : wh::kUnknownDC;
-  d.voltage_mV = h.voltage_mV.seen ? h.voltage_mV.v : 0;
+  d.starter_mV = h.starter_mV.seen ? h.starter_mV.v : 0;
   d.odometer_km = h.odometer_km.seen ? h.odometer_km.v : 0xFFFFFFFFu;
   d.climateTargetC = s.climateActive ? s.climateTargetC : 0;
   d.auxHeater = h.auxHeater;
@@ -92,7 +92,7 @@ bool provideStatus(uint8_t out[ble::kStatusLen]) {
   // Victron record: only while it is younger than kSolarMaxAgeMs, otherwise the block stays unknown.
   if (s.solar.fresh(now, wh::kSolarMaxAgeMs)) {
     const wvic::Solar& sol = s.solar.v;
-    x.solarBatt_mV = sol.batt_mV;
+    x.board_mV = sol.board_mV;
     if (sol.pvValid) x.solarPv_W = sol.pv_W;
     if (sol.yieldValid) x.solarYield_Wh = sol.yield_Wh > 0xFFFEu ? 0xFFFEu : (uint16_t)sol.yield_Wh;
     if (sol.currentValid) x.solarCurrent_dA = sol.current_dA == INT16_MIN ? (int16_t)(INT16_MIN + 1) : sol.current_dA;

@@ -78,7 +78,6 @@ public:
   // Publish methods (false when not connected or the broker refused).
   bool publishState(const char* mode);           // legacy mode/state: "off" or "heat"
   bool publishTemperatureDC(int16_t dC);         // legacy temperature/state, 0.1 degC
-  bool publishVoltage(uint16_t voltageMv);
   bool publishPower(uint16_t power);
   bool publishAvailability(bool available);
 

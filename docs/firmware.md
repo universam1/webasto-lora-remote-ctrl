@@ -73,7 +73,7 @@ Application code in `src/sender` and `src/receiver` calls no `delay()`. Periodic
 
 `wh::ClimateController` (`lib/webasto_core/climate_controller.cpp`) is a pure step function that `ctrlTask` calls every 100 ms. It only ever requests a start. It never switches the heater off. When the session time is over it disables itself and leaves a running heater alone.
 
-Inputs are the DS18B20 interior temperature, the heater phase and error code, the heater supply voltage and the transport health. The DS18B20 is the only device on its bus. The driver addresses it with SKIP ROM, does no ROM search and ignores the scratchpad CRC, so clones with a bad CRC work. It is read every 5 s (`kPeriodMs`, 800 ms conversion, the resolution the sensor is set to, 12 bit by default). The filter (`ds18b20_filter.h`) accepts -40 to 60 degC, takes the median of 3 and smooths with an EMA of 0.3. The value is valid after 2 good samples and becomes invalid after 3 failed reads in a row or when the last good sample is older than 60 s.
+Inputs are the DS18B20 interior temperature, the heater phase and error code, the board battery voltage (Victron record, W-BUS build: heater supply) and the transport health. The DS18B20 is the only device on its bus. The driver addresses it with SKIP ROM, does no ROM search and ignores the scratchpad CRC, so clones with a bad CRC work. It is read every 5 s (`kPeriodMs`, 800 ms conversion, the resolution the sensor is set to, 12 bit by default). The filter (`ds18b20_filter.h`) accepts -40 to 60 degC, takes the median of 3 and smooths with an EMA of 0.3. The value is valid after 2 good samples and becomes invalid after 3 failed reads in a row or when the last good sample is older than 60 s.
 
 Settings and timing, all in `ClimateSettings` and `ClimateParams`:
 
@@ -89,8 +89,8 @@ Settings and timing, all in `ClimateSettings` and `ClimateParams`:
 | Failed starts until the session latches `Failed` | 3 | `maxFailures` |
 | Back-off after the first and second failed start | 2 min, 5 min | `backoffMs[0]`, `backoffMs[1]` |
 | Invalid interior sensor before `SensorFault` | 5 min | `sensorInvalidGraceMs` |
-| Low-voltage lockout on, off | below 11500 mV, above 11800 mV | `lowVoltage_mV`, `lowVoltageRecover_mV` |
-| Age after which the supply voltage is ignored | 10 min | `kVoltageMaxAgeMs` in `control_task.cpp` |
+| Board battery lockout on, off | below 11500 mV, above 11800 mV | `lowBoard_mV`, `lowBoardRecover_mV` |
+| Age after which the board battery voltage is ignored | 5 min (Victron), 10 min (W-BUS supply) | `kSolarMaxAgeMs`, `kBoardMaxAgeMs` in `heater_types.h` |
 | Wait before the next bus wake request | 15 min | `busWakeRetryMs` |
 | Save of the remaining session time | every 15 min | `kRemainingSaveMs` in `control_task.cpp` |
 
@@ -115,7 +115,7 @@ Climate states (`ClimateStatus`), in the order `step()` checks them:
 | `HeaterRunning` | Heater phase Heating or RunOn |
 | `Starting` | Start requested, waiting for the result or for Heating |
 | `SensorFault` | Interior sensor invalid for more than 5 min (`Idle` before that) |
-| `LowVoltage` | Supply voltage below the lockout limit |
+| `LowBoardBattery` | Board battery voltage below the lockout limit (the heater hangs on it) |
 | `Pause` | Minimum pause, early-stop pause or back-off running |
 | `Idle` | Interior at or above the target, or too cold but a start is blocked (phase untrusted, error, request in flight) |
 
@@ -171,11 +171,11 @@ Because the receiver stops transmitting 30 min after the last sender packet, the
 
 ### OLED
 
-Display refresh is 250 ms, 50 ms in the menu. The sender has no full-screen heater pages. It has the home screen and extra pages, shared with the receiver (`lib/webasto_core/oled_home_logic.h`, drawn by `lib/common/oled_home.cpp`).
+Display refresh is 250 ms, 50 ms in the menu. Receiver and sender show the same home screen and extra pages (`lib/webasto_core/oled_home_logic.h`, drawn by `lib/common/oled_home.cpp`, input in `lib/webasto_core/oled_input.h`).
 
-- Home: a status line with the heater phase in words (Heizt, Nachlauf, Lueftet, Aus, Zuheizer for a run the vehicle started itself) or, with a climate session active, the climate state (Klima: am Ziel, startet, heizt, Pause, Fuehler?, Spannung, Fehler). Below it the interior temperature as the large value, with Ziel and the target beside it during a climate session, or the outside temperature when there is no interior value. One sentence explains the most important condition: radio fault, bus fault, weak link, estimated phase while the bus sleeps, remaining session time, or the heating power. Icons on the right show radio, WiFi (receiver), BLE connection and a warning. The radio icon fills 4 bars at -100 dBm and above, 3 down to -115, 2 down to -125 and 1 below (RSSI of the last packet from the other device, `wh::radioBars`). The WiFi icon shows a dot with 3 arcs at -67 dBm and above, 2 down to -75 and 1 below (`wh::wifiArcs`, WiFi RSSI from `netTaskWifiRssi`).
+- Home: a status line with the heater phase in words (Heizt, Nachlauf, Lueftet, Aus, Zuheizer for a run the vehicle started itself) or, with a climate session active, the climate state (Klima: am Ziel, startet, heizt, Pause, Fuehler?, Boardbatt., Fehler). Below it the interior temperature as the large value, with Ziel and the target beside it during a climate session, or the outside temperature when there is no interior value. One sentence explains the most important condition: radio fault, bus fault, weak link, estimated phase while the bus sleeps, or, with the heater on, the heating power together with the remaining session time (Heizt 2,1 kW, noch 1h35), otherwise the remaining session time. Icons on the right show radio, WiFi (receiver), BLE connection and a warning. The radio icon fills 4 bars at -100 dBm and above, 3 down to -115, 2 down to -125 and 1 below (RSSI of the last packet from the other device, `wh::radioBars`). The WiFi icon shows a dot with 3 arcs at -67 dBm and above, 2 down to -75 and 1 below (`wh::wifiArcs`, WiFi RSSI from `netTaskWifiRssi`).
 - An active error replaces the home screen with an inverted screen with the error name and a hint.
-- Extra pages by short press: Aussen (outside temperature), Spannung (heater supply voltage), Akku (the unit's own battery on `VBAT_ADC_PIN`), Verbrauch (fuel used), Verbindung (RSSI and SNR of the last packet), WLAN (receiver: WiFi RSSI with a quality word, only while a WLAN is configured). Pages without data are skipped. After 10 s without a press the display returns to home.
+- Extra pages by short press, in this order: Heizung (power in W or kW and the fuel rate in l/h, only while the heater burns), Verbrauch (fuel used in ml), Kuehlmittel (heater coolant large, interior and outside temperature below), Starter (starter battery voltage, CAN), Board (board battery voltage and the PV power, Victron), Verbindung (RSSI and SNR of the last packet), WLAN (receiver: WiFi RSSI with a quality word, only while a WLAN is configured). Pages without data are skipped. No page changes by itself, also not while the heater runs. A page stays 5 min after the last press, then the display returns to home (`HomeNav::kReturnMs`); every press starts the time again. The sender shows its own cell voltage in the sub line of the Verbindung page (`VBAT_ADC_PIN`), the receiver has no such measurement.
 - Without a status yet the home screen reads Warte auf Daten. When the last status is older than `SENDER_INACTIVE_HINT_MS` (30 min) the sender shows the warning icon and the sentence Funk zum Fahrzeug schwach.
 - Feedback overlay: Sende... with the command name and transmission count while a job runs, then Gesendet or Keine Antwort with the reason for 2 s. A TX power change shows its new setting for 2 s.
 - During a range test or for 20 s after it, a statistics screen replaces everything else.
@@ -194,20 +194,7 @@ After `SENDER_DEEP_SLEEP_MS` without activity (default 180000, 3 min) the sender
 
 Menu: the receiver has the same button menu as the sender with the items Aus, Heizen, Klima starten, Abfrage, TX-Leistung, FW aktualisieren and, with BLE, Einrichten. Ping-Pong is hidden (the visible mask excludes `RangeTest`). Activation pushes a command with source Menu into `cmdQueue`, so it takes the same path as LoRa, BLE and MQTT. Klima starten sends `ClimateSet` without values, so the receiver's stored target and duration apply. The overlay reads Gesendet when the command was queued and Beschaeftigt when the queue was full. The result of a menu command is not reported back. TX-Leistung cycles as on the sender.
 
-Idle display: the home screen and extra pages described above, filled from the receiver's own snapshot. The Link page shows OK in place of an RSSI value, with the SNR and the BLE name below. The WLAN page shows the WiFi RSSI and a quality word (good from -67 dBm, fair from -75 dBm, otherwise weak). The Akku page shows the board battery on `VBAT_ADC_PIN`. The SOLAR page appears when a Victron record is fresh: PV power in W, the house battery voltage below ([ble-pwa.md](ble-pwa.md), Victron SmartSolar). The status line shows Zuheizer instead of Heizt when the heater run was started by the vehicle itself (`aux_heater`).
-
-Heater pages: while the heater phase is Heating, RunOn or Ventilating, full-screen pages in a large font own the display and advance by themselves every 3 s (`OledPages::kPageMs`). A short press has no visible effect then. The menu and overlays take priority. Pages in order, each skipped when it has no data:
-
-| Page | Content |
-|---|---|
-| LEISTUNG | Heating power in W or kW, fuel rate in l/h |
-| VERBRAUCH | Fuel used in ml, fuel rate |
-| KUEHLMITTEL | Heater coolant in degC, interior and outside temperature below |
-| SPANNUNG | Supply voltage in V |
-| KLIMA | Target, interior temperature and remaining session time, only with an active session |
-| FEHLER | Error text for codes 1 to 6, Stoerung otherwise. Shown on every second step while an error is active. |
-
-A row of dots at the bottom marks the position.
+Idle display: the home screen and extra pages described above, filled from the receiver's own snapshot. The Link page shows OK in place of an RSSI value, with the SNR and the BLE name below. The WLAN page shows the WiFi RSSI and a quality word (good from -67 dBm, fair from -75 dBm, otherwise weak). The Board page appears when the board battery voltage is known (a fresh Victron record, [ble-pwa.md](ble-pwa.md); W-BUS build: the heater supply): the voltage large, the PV power below. The status line shows Zuheizer instead of Heizt when the heater run was started by the vehicle itself (`aux_heater`).
 
 The display is on only in the Active power state and for 30 min after the last activity. A press that only lights the display does not step the page. See [power.md](power.md), section OLED rule. The receiver console accepts `txpower` and `sleep`, see [radio.md](radio.md).
 
@@ -235,7 +222,7 @@ The PWA has its own language switch, see [ble-pwa.md](ble-pwa.md), section PWA.
 | `test_protocol`, `test_replay_guard`, `test_lora_ack`, `test_lora_airtime`, `test_send_policy`, `test_tx_power`, `test_tx_auto`, `test_range_test` | Packet sizes and the replay counter, replay check verdicts, ACK tracking and the menu mask helpers, airtime and retry interval, status send policy, TX power steps and Auto, range test statistics |
 | `test_ble_cmd`, `test_ble_name`, `test_ble_session`, `test_sender_ble_map`, `test_secrets_codec`, `test_prov`, `test_update_logic` | BLE command and result codecs, names, authentication and sealed frames, sender command and status mapping, NVS secret records |
 | `test_mqtt_codec`, `test_wifi_select` | MQTT state JSON and command parsing, WiFi network choice, back-off and AP cache |
-| `test_oled_home`, `test_oled_pages` | Home screen texts and page navigation, heater page selection and formatting |
+| `test_oled_home` | Home screen texts, page selection, formatting and navigation |
 | `test_power_policy` | Power states and wake rules |
 | `test_rt`, `test_ds18b20_filter`, `test_history_ring` | Snapshot buffer and queue, sensor filter, history ring, flash log and anchors |
 | `test_bap_demo`, `test_bap_fsg`, `test_bap_reassembly` | BAP experiment code for the cluster display |

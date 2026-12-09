@@ -34,7 +34,6 @@ The receiver build publishes its state to an MQTT broker and accepts commands fr
 | `last_cmd/state` | `{"src":"mqtt","result":"ok","tag":3}` | no | result of an MQTT command |
 | `mode/state` | `heat` when the phase is heating, else `off` | yes | with `state` |
 | `temperature/state` | interior temperature, else heater coolant, `21.0` (degC, one decimal) | yes | with `state`, when known |
-| `voltage/state` | supply voltage in V, two decimals | yes | with `state`, when known |
 | `power/state` | heating power in W, integer | yes | with `state`, when known |
 | `lora_rssi/state` | dBm, integer | yes | every 60 s, diagnostic build |
 | `lora_snr/state` | dB, two decimals | yes | every 60 s, diagnostic build |
@@ -52,7 +51,7 @@ The receiver build publishes its state to an MQTT broker and accepts commands fr
 
 - `state` is published on change at most every 10 s, and at least every 60 s. It is also published at once after a reconnect, after a command result, after a duration was stored while the climate was off, and when the power task asks for it.
 - Values that are unknown or stale are omitted from the JSON. Home Assistant shows them as unknown through the `is defined` check in each value template.
-- Freshness: outside temperature, voltage, ignition, engine running and engine coolant are omitted when older than 10 min. Engine speed, vehicle speed, clutch, brake and the door, low beam and reverse signals are omitted when older than 5 s. The cabin blower needs the ignition seen within the last 120 s and on. Odometer and fuel level stay after the last value, also while parked.
+- Freshness: outside temperature, starter battery, ignition, engine running and engine coolant are omitted when older than 10 min. Engine speed, vehicle speed, clutch, brake and the door, low beam and reverse signals are omitted when older than 5 s. The cabin blower needs the ignition seen within the last 120 s and on. Odometer and fuel level stay after the last value, also while parked.
 - `state` is retained, so Home Assistant has the last document right after its own restart. The entities have no `availability_topic`, so they keep the last value while the receiver sleeps. Sensors and binary sensors carry `expire_after` 46800 s (13 h: the 12 h passive interval plus 1 h), so they turn unavailable when the receiver has not reported for that long. `update_status` does not expire.
 
 ### State JSON fields
@@ -66,10 +65,9 @@ The receiver build publishes its state to an MQTT broker and accepts commands fr
 | `coolant` | number, degC | heater coolant; in the W-BUS build the temperature from the status poll |
 | `aux_heater` | boolean | Zuheizer run, the phase stays `heating`, see `docs/can/komfort.md` |
 | `outside`, `interior` | number, degC | interior is the DS18B20 |
-| `voltage` | number, V | supply voltage of the heater |
-| `battery` | number, V | the receiver's own LiPo, see `docs/hw/README.md` |
-| `solar_batt` | number, V | house battery voltage from the Victron charger, see [ble-pwa.md](ble-pwa.md) (Victron SmartSolar). All `solar_*` fields are omitted when no record arrived in the last 5 min |
-| `solar_current` | number, A | battery charge current, negative = discharge |
+| `starter_battery` | number, V | starter battery voltage from the CAN (0x571), omitted when older than 10 min |
+| `board_battery` | number, V | board battery voltage from the Victron charger, see [ble-pwa.md](ble-pwa.md) (Victron SmartSolar); in the W-BUS build the heater supply. Omitted when no record arrived in the last 5 min |
+| `solar_current` | number, A | board battery charge current, negative = discharge. All `solar_*` fields are omitted when no record arrived in the last 5 min |
 | `solar_power_w` | integer, W | PV power |
 | `solar_yield` | number, kWh | yield today |
 | `solar_state` | `off`, `low_power`, `fault`, `bulk`, `absorption`, `float`, `storage`, `equalize`, `starting`, `external_control` | omitted for other values |
@@ -85,7 +83,7 @@ The receiver build publishes its state to an MQTT broker and accepts commands fr
 | `fuel_l` | integer, L | fuel level, scale unconfirmed |
 | `door_driver`, `low_beam`, `reverse`, `blower` | boolean | vehicle, CAN build |
 | `gear` | `none`, `1`, `2`, `3`, `higher` | derived from rpm and speed |
-| `climate` | `off`, `idle`, `starting`, `heater_running`, `pause`, `sensor_fault`, `low_voltage`, `failed` | climate controller status |
+| `climate` | `off`, `idle`, `starting`, `heater_running`, `pause`, `sensor_fault`, `low_board_battery`, `failed` | climate controller status |
 | `climate_active` | boolean | |
 | `target` | integer, degC | climate target, 10 to 24 |
 | `duration` | integer, min | configured session duration, 10 to 480 |
@@ -122,7 +120,7 @@ Payloads are text, at most 63 characters. Text compares are case insensitive. A 
 | `climate/enable/set` | `on` or `true` | Starts a climate session with the stored target and duration |
 | `climate/enable/set` | `off` or `false` | Ends the climate session |
 
-Target and duration default to the values of the system snapshot until one has been received over MQTT. Climate rules (pause, back-off, voltage lockout) are in the README.
+Target and duration default to the values of the system snapshot until one has been received over MQTT. Climate rules (pause, back-off, board battery lockout) are in the README.
 
 ### Discovery entities
 
@@ -137,7 +135,7 @@ Sensors, all reading the `state` JSON unless a topic is given:
 | `heater_state` | Heater state | `phase` | enum |
 | `heating_power` | Heating power | `power_w` | W |
 | `fuel_rate` | Fuel rate | `fuel_lph` | L/h |
-| `solar_battery` | Solar house battery | `solar_batt` | V |
+| `solar_battery` | Board battery voltage | `board_battery` | V |
 | `solar_current` | Solar charge current | `solar_current` | A |
 | `solar_power` | Solar power | `solar_power_w` | W |
 | `solar_yield` | Solar yield today | `solar_yield` | kWh, total increasing (resets daily) |
@@ -147,8 +145,7 @@ Sensors, all reading the `state` JSON unless a topic is given:
 | `coolant` | Coolant temperature | `coolant` | degC |
 | `interior` | Interior temperature | `interior` | degC |
 | `outside` | Outside temperature | `outside` | degC |
-| `voltage` | Board voltage | `voltage` | V |
-| `battery` | Receiver battery | `battery` | V, diagnostic |
+| `voltage` | Starter battery voltage | `starter_battery` | V |
 | `odometer` | Odometer | `odometer` | km, total increasing |
 | `engine_coolant` | Engine coolant temperature | `engine_coolant` | degC |
 | `engine_rpm` | Engine speed | `rpm` | rpm |

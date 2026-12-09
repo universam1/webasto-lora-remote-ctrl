@@ -41,7 +41,7 @@ PHASE = {0: "unknown", 1: "off", 2: "heating", 3: "run_on", 4: "ventilating", 5:
 # wh::ClimateStatus
 CLIMATE = {
     0: "off", 1: "idle", 2: "starting", 3: "heater_running",
-    4: "pause", 5: "sensor_fault", 6: "low_voltage", 7: "failed",
+    4: "pause", 5: "sensor_fault", 6: "low_board_battery", 7: "failed",
 }
 # wh::CmdResult
 CMD_RESULT = {
@@ -50,7 +50,7 @@ CMD_RESULT = {
 }
 # Heater error code (status byte 2, bits 0-3); 8.. are synthetic codes, see pwa/parser.js
 ERROR = {
-    0: "none", 1: "battery_low", 2: "low_fuel", 3: "heater_defective", 4: "crash_shutdown",
+    0: "none", 1: "board_battery_low", 2: "low_fuel", 3: "heater_defective", 4: "crash_shutdown",
     5: "other", 6: "overheat", 8: "command_not_adopted", 9: "unsupported", 10: "no_bus",
 }
 STAGE = {0: "queued", 1: "sent", 2: "acked", 3: "done", 4: "failed"}
@@ -133,15 +133,16 @@ def decode_status(data: bytes) -> dict[str, Any]:
             "gear": None if gear == GEAR_UNKNOWN else GEAR_NAMES.get(gear, f"unknown({gear})"),
         }
         aux_heater = bool(bf & 0x10)
-    # Solar block (receiver, 53 bytes): board battery at the Victron charger; None when the block is absent or the
-    # record is older than the firmware allows (battery voltage 0).
+    # Board battery and solar block (receiver, 53 bytes): the board voltage comes from the Victron record (W-BUS
+    # build: the heater supply); 0 = block absent or no fresh value. The solar dict holds the charger values.
     solar: dict[str, Any] | None = None
+    board_mv = 0
     if len(b) >= STATUS_LEN_V5:
         batt, pv, yld, cur = struct.unpack_from("<HHHh", b, 43)
         state, err = b[51], b[52]
+        board_mv = batt
         if batt != 0:
             solar = {
-                "battery_v": round(batt / 1000, 3),
                 "pv_w": None if pv == SOLAR_PV_UNKNOWN else pv,
                 "yield_wh": None if yld == SOLAR_YIELD_UNKNOWN else yld,
                 "current_a": None if cur == INT16_MIN else cur / 10,
@@ -183,7 +184,8 @@ def decode_status(data: bytes) -> dict[str, Any]:
             "heater_coolant": _temp(coolant),
             "engine_coolant": _temp(engine),
         },
-        "voltage_v": "--" if volt == 0 else round(volt / 1000, 3),
+        "starter_battery_v": "--" if volt == 0 else round(volt / 1000, 3),
+        "board_battery_v": "--" if board_mv == 0 else round(board_mv / 1000, 3),
         "odometer_km": "--" if odo == ODO_UNKNOWN else odo,
         "link": {"rssi_dbm": rssi, "snr_db": snr, "age_s": b[31], "age_saturated": b[31] == 255},
         "last_cmd": {"id": b[32], "result": result_name(b[33])},
@@ -199,7 +201,7 @@ def encode_status(
     *, phase=0, bus_awake=False, climate_active=False, interior_valid=False, transport_healthy=False,
     ignition_on=False, error_code=0, err_bits=0, climate_status=0, power_w=0, fuel_ml=0,
     fuel_rate=0, interior_dc=INT16_MIN, outside_dc=INT16_MIN, coolant_dc=INT16_MIN,
-    engine_dc=INT16_MIN, voltage_mv=0, odometer_km=ODO_UNKNOWN, target_c=0, duration_min=0,
+    engine_dc=INT16_MIN, starter_mv=0, odometer_km=ODO_UNKNOWN, target_c=0, duration_min=0,
     remaining_min=0, rssi=0, snr=0, link_age_s=0, last_cmd_id=0, last_cmd_result=0, tx_dbm=None,
     vehicle: bytes | None = None, body: bytes | None = None, solar: bytes | None = None,
 ) -> bytes:
@@ -209,7 +211,7 @@ def encode_status(
     out = struct.pack(
         "<BBBBHHHhhhhHIBHHbbBBB",
         STATUS_VERSION, flags, (error_code & 0x0F) | err_bits, climate_status, power_w, fuel_ml,
-        fuel_rate, interior_dc, outside_dc, coolant_dc, engine_dc, voltage_mv, odometer_km,
+        fuel_rate, interior_dc, outside_dc, coolant_dc, engine_dc, starter_mv, odometer_km,
         target_c, duration_min, remaining_min, rssi, snr, link_age_s, last_cmd_id, last_cmd_result,
     )
     assert len(out) == STATUS_LEN
@@ -250,10 +252,10 @@ def encode_body(*, driver_door_open=None, low_beam=None, reverse=None, cabin_blo
     return bytes([bf, gear & 0xFF])
 
 
-def encode_solar(*, batt_mv=0, pv_w=SOLAR_PV_UNKNOWN, yield_wh=SOLAR_YIELD_UNKNOWN, current_da=INT16_MIN,
+def encode_solar(*, board_mv=0, pv_w=SOLAR_PV_UNKNOWN, yield_wh=SOLAR_YIELD_UNKNOWN, current_da=INT16_MIN,
                  state=SOLAR_STATE_UNKNOWN, error=SOLAR_ERROR_UNKNOWN) -> bytes:
     """Solar block (status bytes 43..52) for encode_status(solar=...). Defaults = unknown."""
-    return struct.pack("<HHHhBB", batt_mv, pv_w, yield_wh, current_da, state, error)
+    return struct.pack("<HHHhBB", board_mv, pv_w, yield_wh, current_da, state, error)
 
 
 def decode_info(data: bytes) -> dict[str, Any]:

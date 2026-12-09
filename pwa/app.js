@@ -113,8 +113,8 @@
     setNum($('vCoolant'), s.coolant, fmtC);
     var burning = s.phase === 2;
     setNum($('vPower'), burning ? s.powerW / 1000 : 0, function (v) { return burning ? U.fmtNum(v, 1) + ' kW' : _t('aus'); });
-    setNum($('vVoltage'), s.voltage, function (v) { return U.fmtNum(v, 1) + ' V'; });
-    renderSolar(s.solar);
+    setNum($('vStarter'), s.starterV, function (v) { return U.fmtNum(v, 1) + ' V'; });
+    renderSolar(s.solar, s.boardV);
     var rate = burning ? U.fmtNum(s.fuelRateLph, 2) + ' l/h' : '';
     if (settings.fuelUnit === 'lph') {
       $('fuelLbl').textContent = _t('Verbrauchsrate');
@@ -182,12 +182,12 @@
     updateAge();
   }
 
-  // Victron SmartSolar rows: only with a solar block that has a battery voltage (sender, old firmware, no key or a stale
-  // record give solar = null).
-  function renderSolar(sol) {
+  // Board battery and Victron SmartSolar rows: only with a solar block (sender, old firmware, no key or a stale
+  // record give solar = null and boardV = null).
+  function renderSolar(sol, boardV) {
     $('solarRows').hidden = !sol;
     if (!sol) return;
-    setNum($('vSolarBatt'), sol.battV, function (v) { return U.fmtNum(v, 2) + ' V'; });
+    setNum($('vBoard'), boardV, function (v) { return U.fmtNum(v, 2) + ' V'; });
     setNum($('vSolarPv'), sol.pvW, function (v) { return nf(Math.round(v)) + ' W'; });
     $('vSolarYield').textContent = sol.yieldWh === null ? '' : _t('Ertrag heute {0} Wh', nf(sol.yieldWh));
     setNum($('vSolarCurrent'), sol.currentA, function (v) { return (v > 0 ? '+' : '') + U.fmtNum(v, 1).replace('-', '−') + ' A'; });
@@ -562,14 +562,14 @@
       C.line(h, opt({
         height: 170, label: _t('Spannung der Starterbatterie in Volt'), yMin: 11.5, yMax: 13, fmtY: function (v) { return U.fmtNum(v, 1); },
         fmtV: function (v) { return U.fmtNum(v, 2) + ' V'; },
-        series: [{ key: 'voltage', name: _t('Spannung'), color: 'var(--s1)', data: thin(pts(samples, 'voltage'), t0, now, w / 2) }]
+        series: [{ key: 'starterV', name: _t('Spannung'), color: 'var(--s1)', data: thin(pts(samples, 'starterV'), t0, now, w / 2) }]
       }));
     });
     redraw('chBoard', function (h) {
       C.line(h, opt({
         height: 170, label: _t('Spannung der Boardbatterie in Volt'), yMin: 11.5, yMax: 14.5, fmtY: function (v) { return U.fmtNum(v, 1); },
         fmtV: function (v) { return U.fmtNum(v, 2) + ' V'; },
-        series: [{ key: 'solarBattV', name: _t('Spannung'), color: 'var(--s3)', data: thin(pts(samples, 'solarBattV'), t0, now, w / 2) }]
+        series: [{ key: 'boardV', name: _t('Spannung'), color: 'var(--s3)', data: thin(pts(samples, 'boardV'), t0, now, w / 2) }]
       }));
     });
     var yieldWh = null;
@@ -595,7 +595,7 @@
   function updateSparks() {
     var now = Date.now(), t0 = now - 30 * MIN, s = hist.since(t0);
     var warm = lastStatus && lastStatus.phase === 2;  // the cabin curve glows with the burner
-    [['spInterior', 'interior', 1, warm ? 'var(--ember)' : 'var(--s1)'], ['spPower', 'powerW', 0.001, 'var(--s2)'], ['spVoltage', 'voltage', 1, 'var(--s1)'], ['spSolarBatt', 'solarBattV', 1, 'var(--s3)']].forEach(function (d) {
+    [['spInterior', 'interior', 1, warm ? 'var(--ember)' : 'var(--s1)'], ['spPower', 'powerW', 0.001, 'var(--s2)'], ['spStarter', 'starterV', 1, 'var(--s1)'], ['spBoard', 'boardV', 1, 'var(--s3)']].forEach(function (d) {
       var host = $(d[0]); host.style.color = d[3];
       C.spark(host, pts(s, d[1], d[2]), { t0: t0, t1: now, color: d[3], w: Math.max(60, host.clientWidth || 100), h: 26 });
     });

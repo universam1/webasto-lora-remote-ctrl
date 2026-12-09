@@ -7,7 +7,7 @@ const H = require('../history.js');
 
 const MIN = 60000, T0 = Date.UTC(2026, 0, 1, 12, 0, 0);
 const hex = (s) => P.hexToBytes(s.replace(/\s+/g, ''));
-const mk = (t, o) => Object.assign({ t, phase: 1, powerW: 0, fuelUsedMl: 0, coolant: 20, interior: 18, outside: 5, voltage: 12.6, climateStatus: 0, targetC: null }, o || {});
+const mk = (t, o) => Object.assign({ t, phase: 1, powerW: 0, fuelUsedMl: 0, coolant: 20, interior: 18, outside: 5, starterV: 12.6, climateStatus: 0, targetC: null }, o || {});
 const marker = (o) => Object.assign({ valid: false, phase: 0, aggregate: false, powerW: 0, fuelUsedMl: 0, interior: null, outside: null, weight: 0, marker: true, anchor: false, anchorMs: null }, o || {});
 const rrec = (o) => Object.assign({ valid: true, phase: 1, aggregate: false, powerW: 0, fuelUsedMl: 0, interior: 18, outside: 5, weight: 1 }, o || {});
 const dl = (recvAt, records, n2, ageT2Ms) => ({ recvAt, records, n2: n2 || 0, ageT1Ms: 4000, ageT2Ms: ageT2Ms === undefined ? 480000 : ageT2Ms, periodT1Ms: 10000, periodT2Ms: 240000 });
@@ -67,7 +67,7 @@ test('fromReceiver: times from the age, g at the start and after invalid slots, 
   assert.deepStrictEqual(s.map((x) => x.g), [1, 0, 1, 0]);
   assert.strictEqual(s[2].interior, null);
   assert.strictEqual(s[3].powerW, 80);
-  ['coolant', 'voltage', 'climateStatus', 'targetC'].forEach((k) => assert.strictEqual(s[0][k], null));
+  ['coolant', 'starterV', 'climateStatus', 'targetC'].forEach((k) => assert.strictEqual(s[0][k], null));
   assert.ok(s.every((x) => x.r === 1));
 });
 
@@ -307,12 +307,12 @@ test('parseHistoryRecord: size argument selects the layout', () => {
   assert.strictEqual(P.parseHistoryRecord(dv, 0, 8).starterV, null);
 });
 
-test('fromReceiver: v3 records give voltage and the solar fields, 8 byte records keep voltage null', () => {
+test('fromReceiver: v3 records give the starter and board battery and the solar fields, 8 byte records keep both null', () => {
   const NOW = T0 + 10 * MIN;
   const s = H.fromReceiver(dl(NOW, [rrec({ starterV: 12.6, boardV: 13.2, pvW: 40, yieldWh: 100 }), rrec({ starterV: null, boardV: null, pvW: null, yieldWh: null }), rrec()]));
-  assert.deepStrictEqual([s[0].voltage, s[0].solarBattV, s[0].solarPvW, s[0].solarYieldWh], [12.6, 13.2, 40, 100]);
-  assert.deepStrictEqual([s[1].voltage, s[1].solarBattV, s[1].solarPvW, s[1].solarYieldWh], [null, null, null, null]);
-  assert.deepStrictEqual([s[2].voltage, s[2].solarBattV, s[2].solarPvW, s[2].solarYieldWh], [null, null, null, null]);
+  assert.deepStrictEqual([s[0].starterV, s[0].boardV, s[0].solarPvW, s[0].solarYieldWh], [12.6, 13.2, 40, 100]);
+  assert.deepStrictEqual([s[1].starterV, s[1].boardV, s[1].solarPvW, s[1].solarYieldWh], [null, null, null, null]);
+  assert.deepStrictEqual([s[2].starterV, s[2].boardV, s[2].solarPvW, s[2].solarYieldWh], [null, null, null, null]);
 });
 
 test('fill: receiver samples with solar values go into a gap and survive pack/unpack', () => {
@@ -321,6 +321,6 @@ test('fill: receiver samples with solar values go into a gap and survive pack/un
   const remote = H.fromReceiver(dl(T0 + 30 * MIN, [rrec({ starterV: 12.4, boardV: 13.3, pvW: 20, yieldWh: 50 })]));
   assert.strictEqual(h.fill(remote, T0 + 31 * MIN), 1);
   const added = h.samples()[1];
-  assert.deepStrictEqual([added.voltage, added.solarBattV, added.solarPvW, added.solarYieldWh], [12.4, 13.3, 20, 50]);
+  assert.deepStrictEqual([added.starterV, added.boardV, added.solarPvW, added.solarYieldWh], [12.4, 13.3, 20, 50]);
   assert.deepStrictEqual(H.unpack(JSON.parse(JSON.stringify(H.pack(added)))), added);
 });

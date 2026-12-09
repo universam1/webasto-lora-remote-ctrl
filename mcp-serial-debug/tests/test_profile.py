@@ -13,7 +13,7 @@ def test_receiver_capture():
                           "transport_healthy": True, "ignition_on": False}
     assert s["error"]["code"] == 0 and s["error"]["name"] == "none" and not s["error"]["stale"]
     assert s["temp_c"] == {"interior": "--", "outside": "--", "heater_coolant": "--", "engine_coolant": "--"}
-    assert s["voltage_v"] == "--"
+    assert s["starter_battery_v"] == "--" and s["board_battery_v"] == "--"
     assert s["odometer_km"] == "--"
     assert s["climate"] == {"status": "off", "target_c": 0, "duration_min": 120, "remaining_min": 0}
     assert s["link"]["rssi_dbm"] == 0 and s["link"]["age_s"] == 0
@@ -28,7 +28,7 @@ def test_sender_with_rssi_and_link_age():
     raw = P.encode_status(
         phase=2, bus_awake=True, climate_active=True, interior_valid=True, transport_healthy=True,
         ignition_on=False, error_code=0, climate_status=3, power_w=2500, fuel_ml=12, fuel_rate=310,
-        interior_dc=185, outside_dc=-35, coolant_dc=620, voltage_mv=12480, odometer_km=123456,
+        interior_dc=185, outside_dc=-35, coolant_dc=620, starter_mv=12480, odometer_km=123456,
         target_c=21, duration_min=60, remaining_min=42, rssi=-25, snr=9, link_age_s=7, last_cmd_id=4,
         last_cmd_result=2,
     )
@@ -40,7 +40,7 @@ def test_sender_with_rssi_and_link_age():
     assert s["climate"]["status"] == "heater_running"
     assert s["temp_c"]["interior"] == 18.5 and s["temp_c"]["outside"] == -3.5
     assert s["temp_c"]["heater_coolant"] == 62.0 and s["temp_c"]["engine_coolant"] == "--"
-    assert s["voltage_v"] == 12.48 and s["odometer_km"] == 123456
+    assert s["starter_battery_v"] == 12.48 and s["odometer_km"] == 123456
     assert s["link"] == {"rssi_dbm": -25, "snr_db": 9, "age_s": 7, "age_saturated": False}
     assert s["last_cmd"] == {"id": 4, "result": "ok_unconfirmed"}
 
@@ -109,7 +109,7 @@ def test_result_decode():
 def test_names():
     assert [P.phase_name(i) for i in range(6)] == ["unknown", "off", "heating", "run_on", "ventilating", "error"]
     assert P.result_name(6) == "no_bus" and P.result_name(7) == "bus_off" and P.result_name(99) == "unknown(99)"
-    assert P.error_name(1) == "battery_low" and P.error_name(10) == "no_bus"
+    assert P.error_name(1) == "board_battery_low" and P.error_name(10) == "no_bus"
 
 
 def test_status_vehicle_block():
@@ -179,15 +179,16 @@ def test_status_solar_block():
     assert P.decode_status(base)["solar"] is None  # 43 bytes: older firmware
     unknown = P.decode_status(P.encode_status(phase=1, tx_dbm=10, vehicle=veh, body=body, solar=P.encode_solar()))
     assert unknown["solar"] is None  # battery voltage 0 = no fresh Victron record
-    solar = P.encode_solar(batt_mv=13520, pv_w=87, yield_wh=412, current_da=-35, state=5, error=0)
+    solar = P.encode_solar(board_mv=13520, pv_w=87, yield_wh=412, current_da=-35, state=5, error=0)
     raw = P.encode_status(phase=1, tx_dbm=10, vehicle=veh, body=body, solar=solar)
     assert len(raw) == P.STATUS_LEN_V5
     s = P.decode_status(raw)
-    assert s["solar"] == {"battery_v": 13.52, "pv_w": 87, "yield_wh": 412, "current_a": -3.5, "state": 5, "error": 0}
+    assert s["solar"] == {"pv_w": 87, "yield_wh": 412, "current_a": -3.5, "state": 5, "error": 0}
+    assert s["board_battery_v"] == 13.52 and s["starter_battery_v"] == "--"  # two batteries, two fields
     assert len(bytes.fromhex(s["raw"].replace(" ", ""))) == P.STATUS_LEN_V5
     part = P.decode_status(P.encode_status(phase=1, tx_dbm=10, vehicle=veh, body=body,
-                                           solar=P.encode_solar(batt_mv=12900)))
-    assert part["solar"] == {"battery_v": 12.9, "pv_w": None, "yield_wh": None, "current_a": None,
+                                           solar=P.encode_solar(board_mv=12900)))
+    assert part["solar"] == {"pv_w": None, "yield_wh": None, "current_a": None,
                              "state": None, "error": None}
 
 
@@ -196,7 +197,7 @@ def test_status_solar_block_matches_pwa_vectors():
     import pathlib
     vec = json.loads((pathlib.Path(__file__).resolve().parents[2] / "pwa" / "test" / "vectors.json").read_text())
     byname = {v["name"]: P.decode_status(bytes.fromhex(v["hex"])) for v in vec["bleStatusV1"]}
-    assert byname["heating_climate"]["solar"] == {"battery_v": 13.52, "pv_w": 87, "yield_wh": 412,
+    assert byname["heating_climate"]["solar"] == {"pv_w": 87, "yield_wh": 412,
                                                   "current_a": -3.5, "state": 5, "error": 0}
     for n in ("off_idle", "unknown_error", "aux_heater_driving"):
         assert byname[n]["solar"] is None, n

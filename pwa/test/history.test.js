@@ -5,8 +5,8 @@ const H = require('../history.js');
 const U = require('../util.js');
 
 const MIN = 60000, T0 = Date.UTC(2026, 0, 1, 12, 0, 0);
-const mk = (t, o) => Object.assign({ t, phase: 1, powerW: 0, fuelUsedMl: 0, coolant: 20, interior: 18, outside: 5, voltage: 12.6, climateStatus: 0, targetC: null }, o || {});
-const status = (o) => Object.assign({ phase: 1, climateActive: false, climateStatus: 0, errorCode: 0, powerW: 0, fuelUsedMl: 0, coolant: 20, interior: 18, outside: 5, voltage: 12.6, targetC: 20 }, o || {});
+const mk = (t, o) => Object.assign({ t, phase: 1, powerW: 0, fuelUsedMl: 0, coolant: 20, interior: 18, outside: 5, starterV: 12.6, climateStatus: 0, targetC: null }, o || {});
+const status = (o) => Object.assign({ phase: 1, climateActive: false, climateStatus: 0, errorCode: 0, powerW: 0, fuelUsedMl: 0, coolant: 20, interior: 18, outside: 5, starterV: 12.6, targetC: 20 }, o || {});
 
 test('norm turns undefined and NaN into null, never zero', () => {
   const s = H.norm({ t: 1, phase: 2, powerW: undefined, coolant: NaN, interior: null });
@@ -146,7 +146,7 @@ test('bands cover heating intervals and break at gaps', () => {
 });
 
 test('CSV: header, German decimals, empty cells for unknown values, gap flag', () => {
-  const csv = H.toCsv([H.norm(mk(T0, { interior: 18.25, coolant: null, g: 1, phase: 2, powerW: 4500, voltage: 12.345 }))], { phaseText: ['?', 'Aus', 'Heizt'] });
+  const csv = H.toCsv([H.norm(mk(T0, { interior: 18.25, coolant: null, g: 1, phase: 2, powerW: 4500, starterV: 12.345 }))], { phaseText: ['?', 'Aus', 'Heizt'] });
   const lines = csv.trim().split('\r\n');
   assert.strictEqual(lines.length, 2);
   assert.match(lines[0], /^Zeit;Phase;Phase_Text;Leistung_W/);
@@ -178,7 +178,7 @@ test('util: ago text, stale', () => {
 
 test('util: error info covers codes 1..6 with help text', () => {
   for (let c = 1; c <= 6; c++) { const e = U.errorInfo(c); assert.ok(e.title && e.help.length > 20, 'code ' + c); }
-  assert.strictEqual(U.errorInfo(1).title, 'Batterie leer');
+  assert.strictEqual(U.errorInfo(1).title, 'Boardbatterie leer');
   assert.strictEqual(U.errorInfo(6).title, 'Überhitzung');
   assert.ok(U.errorInfo(77).help);
 });
@@ -195,41 +195,41 @@ test('util: clock, hm, share text', () => {
   assert.strictEqual(U.hm(135), '2:15');
   assert.match(U.clock(T0, false), /^\d\d:\d\d$/);
   assert.match(U.clock(T0, true), /^\d+:\d\d (AM|PM)$/);
-  const txt = U.shareText({ phase: 2, errorCode: 0, interior: 18.5, outside: null, coolant: 70, powerW: 4200, voltage: 12.4, climateActive: true, remainingMin: 90, targetC: 21 },
+  const txt = U.shareText({ phase: 2, errorCode: 0, interior: 18.5, outside: null, coolant: 70, powerW: 4200, starterV: 12.4, climateActive: true, remainingMin: 90, targetC: 21 },
     { phaseText: ['Unbekannt', 'Aus', 'Heizt'] });
   assert.match(txt, /Heizt/); assert.match(txt, /Innen 18,5 °C/); assert.match(txt, /4,2 kW/); assert.match(txt, /Rest 1:30/);
   assert.ok(!/Außen/.test(txt));
 });
 
 // ---- solar values (Victron SmartSolar) ----
-const SOLAR = { battV: 13.4, pvW: 80, yieldWh: 300, currentA: 5, state: 4, stateText: 'x', error: 0 };
+const SOLAR = { pvW: 80, yieldWh: 300, currentA: 5, state: 4, stateText: 'x', error: 0 };
 
 test('fromStatus: solar block fills the three solar fields, null without', () => {
-  const s = H.fromStatus(status({ solar: SOLAR, voltage: 12.5 }), T0);
-  assert.deepStrictEqual([s.voltage, s.solarBattV, s.solarPvW, s.solarYieldWh], [12.5, 13.4, 80, 300]);
+  const s = H.fromStatus(status({ solar: SOLAR, starterV: 12.5, boardV: 13.4 }), T0);
+  assert.deepStrictEqual([s.starterV, s.boardV, s.solarPvW, s.solarYieldWh], [12.5, 13.4, 80, 300]);
   const n = H.fromStatus(status({ solar: null }), T0);
-  assert.deepStrictEqual([n.solarBattV, n.solarPvW, n.solarYieldWh], [null, null, null]);
+  assert.deepStrictEqual([n.boardV, n.solarPvW, n.solarYieldWh], [null, null, null]);
   const u = H.fromStatus(status(), T0);  // status without the property (old callers)
-  assert.deepStrictEqual([u.solarBattV, u.solarPvW, u.solarYieldWh], [null, null, null]);
-  const p = H.fromStatus(status({ solar: Object.assign({}, SOLAR, { pvW: null, yieldWh: null }) }), T0);
-  assert.deepStrictEqual([p.solarBattV, p.solarPvW, p.solarYieldWh], [13.4, null, null]);
+  assert.deepStrictEqual([u.boardV, u.solarPvW, u.solarYieldWh], [null, null, null]);
+  const p = H.fromStatus(status({ boardV: 13.4, solar: Object.assign({}, SOLAR, { pvW: null, yieldWh: null }) }), T0);
+  assert.deepStrictEqual([p.boardV, p.solarPvW, p.solarYieldWh], [13.4, null, null]);
 });
 
 test('merge: solar battery and PV power are weighted means, yield is the maximum', () => {
   const m = H.merge([
-    H.norm(mk(T0, { solarBattV: 13, solarPvW: 100, solarYieldWh: 200, n: 3 })),
-    H.norm(mk(T0 + 1000, { solarBattV: 14, solarPvW: 0, solarYieldWh: 150 })),
-    H.norm(mk(T0 + 2000, { solarBattV: null, solarPvW: null, solarYieldWh: null }))
+    H.norm(mk(T0, { boardV: 13, solarPvW: 100, solarYieldWh: 200, n: 3 })),
+    H.norm(mk(T0 + 1000, { boardV: 14, solarPvW: 0, solarYieldWh: 150 })),
+    H.norm(mk(T0 + 2000, { boardV: null, solarPvW: null, solarYieldWh: null }))
   ]);
-  assert.strictEqual(m.solarBattV, 13.25);
+  assert.strictEqual(m.boardV, 13.25);
   assert.strictEqual(m.solarPvW, 75);
   assert.strictEqual(m.solarYieldWh, 200);
   const none = H.merge([H.norm(mk(T0)), H.norm(mk(T0 + 1000))]);
-  assert.deepStrictEqual([none.solarBattV, none.solarPvW, none.solarYieldWh], [null, null, null]);
+  assert.deepStrictEqual([none.boardV, none.solarPvW, none.solarYieldWh], [null, null, null]);
 });
 
 test('pack/unpack: solar values survive, new values come after the old row elements', () => {
-  const s = H.norm(mk(T0, { g: 1, n: 4, p: 120000, solarBattV: 13.1, solarPvW: 55, solarYieldWh: 90 }));
+  const s = H.norm(mk(T0, { g: 1, n: 4, p: 120000, boardV: 13.1, solarPvW: 55, solarYieldWh: 90 }));
   const row = JSON.parse(JSON.stringify(H.pack(s)));
   assert.deepStrictEqual(row.slice(-3), [13.1, 55, 90]);
   assert.strictEqual(row.length, 1 + H.FIELDS.length + 4 + 3);
@@ -239,27 +239,27 @@ test('pack/unpack: solar values survive, new values come after the old row eleme
 test('unpack: a row stored before the solar values loads, the new fields are null', () => {
   const old = H.pack(H.norm(mk(T0, { g: 1, n: 2, p: 10000 }))).slice(0, 1 + H.FIELDS.length + 4);  // old format: no solar elements
   const u = H.unpack(old);
-  assert.deepStrictEqual([u.solarBattV, u.solarPvW, u.solarYieldWh], [null, null, null]);
-  assert.deepStrictEqual([u.t, u.voltage, u.g, u.n, u.p], [T0, 12.6, 1, 2, 10000]);
+  assert.deepStrictEqual([u.boardV, u.solarPvW, u.solarYieldWh], [null, null, null]);
+  assert.deepStrictEqual([u.t, u.starterV, u.g, u.n, u.p], [T0, 12.6, 1, 2, 10000]);
   const older = old.slice(0, old.length - 1);  // before p existed
   assert.strictEqual(H.unpack(older).solarYieldWh, null);
   // positions of the old elements are fixed: a row of the previous build, written out
   const fixed = [T0, 2, 4500, 12, 60, 18, 5, 12.6, 3, 21, 1, 4, 1, 10000];
   const f = H.unpack(fixed);
-  assert.deepStrictEqual([f.phase, f.powerW, f.fuelUsedMl, f.coolant, f.interior, f.outside, f.voltage, f.climateStatus, f.targetC, f.g, f.n, f.r, f.p],
+  assert.deepStrictEqual([f.phase, f.powerW, f.fuelUsedMl, f.coolant, f.interior, f.outside, f.starterV, f.climateStatus, f.targetC, f.g, f.n, f.r, f.p],
     [2, 4500, 12, 60, 18, 5, 12.6, 3, 21, 1, 4, 1, 10000]);
   const h = H.create();
-  h.addMany([mk(T0 + 20000, { solarBattV: 13.2 })]);
-  assert.strictEqual(h.load([old, H.pack(H.norm(mk(T0 + 10000, { solarBattV: 13.5, solarPvW: 7 }))), 'junk']), 3);
-  assert.deepStrictEqual(h.samples().map((s) => s.solarBattV), [null, 13.5, 13.2]);
+  h.addMany([mk(T0 + 20000, { boardV: 13.2 })]);
+  assert.strictEqual(h.load([old, H.pack(H.norm(mk(T0 + 10000, { boardV: 13.5, solarPvW: 7 }))), 'junk']), 3);
+  assert.deepStrictEqual(h.samples().map((s) => s.boardV), [null, 13.5, 13.2]);
   assert.deepStrictEqual(h.rows()[0].slice(-3), [null, null, null]);
 });
 
 test('CSV: three solar columns at the end', () => {
-  const csv = H.toCsv([H.norm(mk(T0, { solarBattV: 13.456, solarPvW: 87.4, solarYieldWh: 412 })), H.norm(mk(T0 + 1000))]);
+  const csv = H.toCsv([H.norm(mk(T0, { boardV: 13.456, solarPvW: 87.4, solarYieldWh: 412 })), H.norm(mk(T0 + 1000))]);
   const lines = csv.trim().split('\r\n');
   const head = lines[0].split(';');
-  assert.deepStrictEqual(head.slice(-4), ['Luecke', 'Solar_Batt_V', 'Solar_PV_W', 'Solar_Ertrag_Wh']);
+  assert.deepStrictEqual(head.slice(-4), ['Luecke', 'Boardbatterie_V', 'Solar_PV_W', 'Solar_Ertrag_Wh']);
   const a = lines[1].split(';'), b = lines[2].split(';');
   assert.strictEqual(a.length, head.length);
   assert.deepStrictEqual(a.slice(-3), ['13,46', '87', '412']);

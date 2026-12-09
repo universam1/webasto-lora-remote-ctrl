@@ -95,6 +95,7 @@ void MQTTClient::update() {
   if (!discoveryPublished_ && (int32_t)(now - discoveryRetryMs_) >= 0) {
     if (publishDiscovery()) {
       discoveryPublished_ = true;
+      mqtt_.publish(MQTT_TOPIC_BASE "/voltage/state", "", true);  // removed topic: clear the retained value
       publishAvailability(true);
     } else {
       discoveryRetryMs_ = now + kDiscoveryRetryMs;
@@ -153,13 +154,6 @@ bool MQTTClient::publishTemperatureDC(int16_t dC) {
   return mqtt_.publish(MQTT_T_TEMP_STATE, p, true);
 }
 
-bool MQTTClient::publishVoltage(uint16_t voltageMv) {
-  if (!mqtt_.connected()) return false;
-  char p[16];
-  mqttc::fmtMilli2(p, sizeof p, voltageMv);
-  return mqtt_.publish(MQTT_T_VOLTAGE_STATE, p, true);
-}
-
 bool MQTTClient::publishPower(uint16_t power) {
   if (!mqtt_.connected()) return false;
   char p[16];
@@ -180,7 +174,6 @@ bool MQTTClient::publishSnapshot(const wh::SystemSnapshot& snap, const char* sta
   publishState(snap.heater.phase == wh::HeaterPhase::Heating ? "heat" : "off");
   const int16_t t = mqttc::currentTempDC(snap);
   if (t != wh::kUnknownDC) publishTemperatureDC(t);
-  if (snap.heater.voltage_mV.seen && snap.heater.voltage_mV.v > 0) publishVoltage(snap.heater.voltage_mV.v);
   if (snap.heater.statusAtMs != 0) publishPower(wh::heatingPowerW(snap.heater.powerRaw));
   return ok;
 }

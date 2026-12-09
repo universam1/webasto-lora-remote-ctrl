@@ -7,7 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "oled_page_logic.h"
+#include "oled_input.h"
 #include "ui_text.h"
 
 namespace wh {
@@ -16,7 +16,7 @@ namespace wh {
 enum class HomeNet : uint8_t { None = 0, Connecting = 1, Up = 2 };
 
 struct HomeInput {
-  OledPageInput p;           // heater, temperatures, voltage, climate, error
+  OledInput p;               // heater, temperatures, starter battery, climate, error
   bool haveData = false;     // false until the first status (receiver: snapshot, sender: LoRa status)
   bool assumed = false;      // phase extrapolated while the bus sleeps
   bool auxHeater = false;    // heater started by itself (Zuheizer)
@@ -28,12 +28,12 @@ struct HomeInput {
   bool bleShown = false;     // BLE is available on this device
   bool bleConnected = false;
   char bleName[20] = {0};
-  bool solarValid = false;   // receiver: fresh Victron record
-  uint16_t solarBatt_mV = 0;
-  uint16_t solarPv_W = 0;
-  bool solarPvValid = false;
-  bool battValid = false;    // sender: own battery
-  uint16_t batt_mV = 0;
+  bool boardValid = false;   // receiver: board battery voltage known (Victron record, W-BUS: heater supply)
+  uint16_t board_mV = 0;
+  bool pvValid = false;      // receiver: PV power from a fresh Victron record
+  uint16_t pv_W = 0;
+  bool remoteCellValid = false;  // sender only: the cell of this remote control, no car battery
+  uint16_t remoteCell_mV = 0;
   bool rssiValid = false;    // RSSI of the last packet from the other device (sender: status, receiver: command)
   int16_t rssi_dBm = 0;
   bool snrValid = false;     // SNR of that same packet
@@ -67,7 +67,7 @@ using oled_detail::setStr;
 
 inline const char* errorHint(uint8_t code) {
   switch (code) {
-    case 1: return UI_TXT("Batterie laden", "Charge the battery");
+    case 1: return UI_TXT("Boardbatterie laden", "Charge the board battery");
     case 2: return UI_TXT("Tank fuellen", "Refuel");
     case 3: return UI_TXT("Heizung pruefen lassen", "Have the heater checked");
     case 4: return UI_TXT("Crash-Sperre pruefen", "Check the crash lock");
@@ -83,15 +83,25 @@ inline const char* climateWords(ClimateStatus s) {
     case ClimateStatus::HeaterRunning: return UI_TXT("Klima: heizt", "Climate: heating");
     case ClimateStatus::Pause: return UI_TXT("Klima: Pause", "Climate: pause");
     case ClimateStatus::SensorFault: return UI_TXT("Klima: Fuehler?", "Climate: sensor?");
-    case ClimateStatus::LowVoltage: return UI_TXT("Klima: Spannung", "Climate: voltage");
+    case ClimateStatus::LowBoardBattery: return UI_TXT("Klima: Boardbatt.", "Climate: board batt.");
     case ClimateStatus::Failed: return UI_TXT("Klima: Fehler", "Climate: failed");
     default: return UI_TXT("Klima aktiv", "Climate on");
   }
 }
 
 inline void fmtLeft(char* dst, size_t n, unsigned minutes) {
-  if (minutes >= 60) snprintf(dst, n, UI_TXT("Noch %uh%02u", "%uh%02u left"), minutes / 60u, minutes % 60u);
-  else snprintf(dst, n, UI_TXT("Noch %u min", "%u min left"), minutes);
+  if (minutes >= 60) snprintf(dst, n, UI_TXT("noch %uh%02u", "%uh%02u left"), minutes / 60u, minutes % 60u);
+  else snprintf(dst, n, UI_TXT("noch %u min", "%u min left"), minutes);
+}
+
+// "2,1 kW" from 1000 W, "850 W" below.
+inline void fmtPower(char* dst, size_t n, unsigned w) {
+  if (w >= 1000) {
+    const unsigned tenths = (w + 50u) / 100u;
+    snprintf(dst, n, "%u" UI_DEC_FMT "%u kW", tenths / 10u, tenths % 10u);
+  } else {
+    snprintf(dst, n, "%u W", w);
+  }
 }
 
 }  // namespace home_detail
@@ -119,7 +129,7 @@ inline HomeText formatHome(const HomeInput& in) {
   using namespace home_detail;
   HomeText t;
   memset(&t, 0, sizeof(t));
-  const OledPageInput& p = in.p;
+  const OledInput& p = in.p;
   char tmp[16];
 
   // Icons.
@@ -188,16 +198,18 @@ inline HomeText formatHome(const HomeInput& in) {
     setStr(t.sub, sizeof(t.sub), UI_TXT("Funk zum Fahrzeug schwach", "Weak link to the vehicle"));
   } else if (in.assumed) {
     setStr(t.sub, sizeof(t.sub), UI_TXT("Bus schlaeft, geschaetzt", "Bus asleep, estimated"));
+  } else if (p.phase == HeaterPhase::Heating) {
+    char pw[12];
+    fmtPower(pw, sizeof(pw), p.powerW);
+    if (p.climateActive && p.climateRemainingMin > 0) {
+      char left[16];
+      fmtLeft(left, sizeof(left), p.climateRemainingMin);
+      snprintf(t.sub, sizeof(t.sub), UI_TXT("Heizt %s, %s", "Heating %s, %s"), pw, left);
+    } else {
+      snprintf(t.sub, sizeof(t.sub), UI_TXT("Heizt mit %s", "Heating at %s"), pw);
+    }
   } else if (p.climateActive && p.climateRemainingMin > 0) {
     fmtLeft(t.sub, sizeof(t.sub), p.climateRemainingMin);
-  } else if (p.phase == HeaterPhase::Heating) {
-    unsigned w = p.powerW;
-    if (w >= 1000) {
-      unsigned tenths = (w + 50u) / 100u;
-      snprintf(t.sub, sizeof(t.sub), UI_TXT("Heizt mit %u,%u kW", "Heating at %u.%u kW"), tenths / 10u, tenths % 10u);
-    } else {
-      snprintf(t.sub, sizeof(t.sub), UI_TXT("Heizt mit %u W", "Heating at %u W"), w);
-    }
   } else if (p.phase == HeaterPhase::RunOn) {
     if (p.coolant_dC != kUnknownDC) {
       snprintf(tmp, sizeof(tmp), "%d", roundDeg(p.coolant_dC));
@@ -213,21 +225,24 @@ inline HomeText formatHome(const HomeInput& in) {
 
 // ---- Extra pages (short button press) ------------------------------------------------------------
 
-enum class HomePage : uint8_t { Home, Outside, Voltage, Battery, Solar, Fuel, Link, Wifi, Count };
+enum class HomePage : uint8_t { Home, Heater, Fuel, Temps, Starter, Board, Link, Wifi, Count };
 
+// A page without data is skipped. Home and Link always exist.
 inline bool homePageAvailable(HomePage pg, const HomeInput& in) {
-  if (!in.haveData && pg != HomePage::Home && pg != HomePage::Link && pg != HomePage::Battery && pg != HomePage::Wifi &&
-      pg != HomePage::Solar)
-    return false;
+  const OledInput& p = in.p;
   switch (pg) {
     case HomePage::Home:
     case HomePage::Link: return true;
-    case HomePage::Outside: return in.p.outsideValid;
-    case HomePage::Voltage: return in.p.voltageValid;
-    case HomePage::Battery: return in.battValid;
-    case HomePage::Solar: return in.solarValid;
-    case HomePage::Fuel: return true;
+    case HomePage::Board: return in.boardValid;  // from the receiver's own Victron link, no LoRa status needed
     case HomePage::Wifi: return in.net != HomeNet::None;
+    default: break;
+  }
+  if (!in.haveData) return false;
+  switch (pg) {
+    case HomePage::Heater: return p.phase == HeaterPhase::Heating;
+    case HomePage::Fuel: return true;
+    case HomePage::Temps: return p.coolant_dC != kUnknownDC || p.interiorValid || p.outsideValid;
+    case HomePage::Starter: return p.starterValid;
     default: return false;
   }
 }
@@ -256,40 +271,61 @@ inline HomePage nextHomePage(HomePage pg, const HomeInput& in) {
   return HomePage::Home;
 }
 
-// Text of an extra page (title, value, unit, sub). Reuses the heater page formats for voltage and fuel.
+// Text of an extra page (title, value, unit, sub). The title stays short (11 characters at most, the page dots
+// take the right half of the line); the sub line carries the full battery names.
 inline PageText formatHomePage(HomePage pg, const HomeInput& in) {
   using namespace home_detail;
   PageText t;
   memset(&t, 0, sizeof(t));
+  const OledInput& p = in.p;
+  char tmp[16];
+  size_t len = 0;
   switch (pg) {
-    case HomePage::Outside:
-      setStr(t.title, sizeof(t.title), UI_TXT("AUSSEN", "OUTSIDE"));
-      fmtTenths(t.value, sizeof(t.value), in.p.outside_dC);
+    case HomePage::Heater:
+      setStr(t.title, sizeof(t.title), UI_TXT("HEIZUNG", "HEATER"));
+      if (p.powerW >= 1000) {
+        const unsigned tenths = ((unsigned)p.powerW + 50u) / 100u;
+        snprintf(t.value, sizeof(t.value), "%u" UI_DEC_FMT "%u", tenths / 10u, tenths % 10u);
+        setStr(t.unit, sizeof(t.unit), "kW");
+      } else {
+        snprintf(t.value, sizeof(t.value), "%u", (unsigned)p.powerW);
+        setStr(t.unit, sizeof(t.unit), "W");
+      }
+      oled_detail::fmtRate(t.sub, sizeof(t.sub), p.fuelRate_mlph);
+      break;
+    case HomePage::Fuel:
+      setStr(t.title, sizeof(t.title), UI_TXT("VERBRAUCH", "FUEL"));
+      snprintf(t.value, sizeof(t.value), "%u", (unsigned)p.fuelUsedMl);
+      setStr(t.unit, sizeof(t.unit), "ml");
+      break;
+    case HomePage::Temps:
+      setStr(t.title, sizeof(t.title), UI_TXT("KUEHLMITTEL", "COOLANT"));
+      if (p.coolant_dC != kUnknownDC) snprintf(t.value, sizeof(t.value), "%d", roundDeg(p.coolant_dC));
+      else setStr(t.value, sizeof(t.value), "--");
       setStr(t.unit, sizeof(t.unit), "C");
-      if (in.p.interiorValid) {
-        char tmp[16];
-        fmtTenths(tmp, sizeof(tmp), in.p.interior_dC);
-        snprintf(t.sub, sizeof(t.sub), UI_TXT("Innen %s", "Inside %s"), tmp);
+      if (p.interiorValid) {
+        fmtTenths(tmp, sizeof(tmp), p.interior_dC);
+        snprintf(t.sub, sizeof(t.sub), UI_TXT("Innen %s", "In %s"), tmp);
+        len = strlen(t.sub);
+      }
+      if (p.outsideValid) {
+        fmtTenths(tmp, sizeof(tmp), p.outside_dC);
+        snprintf(t.sub + len, sizeof(t.sub) - len, UI_TXT("%sAussen %s", "%sOut %s"), len ? "  " : "", tmp);
       }
       break;
-    case HomePage::Voltage: t = formatPage(OledPage::Voltage, in.p); break;
-    case HomePage::Battery: {
-      setStr(t.title, sizeof(t.title), UI_TXT("AKKU", "BATTERY"));
-      const unsigned hundredths = ((unsigned)in.batt_mV + 5u) / 10u;
-      snprintf(t.value, sizeof(t.value), "%u" UI_DEC_FMT "%02u", hundredths / 100u, hundredths % 100u);
+    case HomePage::Starter:  // CAN 0x571
+      setStr(t.title, sizeof(t.title), UI_TXT("STARTER", "STARTER"));
+      oled_detail::fmtVolts(t.value, sizeof(t.value), p.starter_mV);
       setStr(t.unit, sizeof(t.unit), "V");
+      setStr(t.sub, sizeof(t.sub), UI_TXT("Starterbatterie", "Starter battery"));
       break;
-    }
-    case HomePage::Solar: {  // house battery (Victron voltage) and the solar yield right now
-      setStr(t.title, sizeof(t.title), UI_TXT("SOLAR", "SOLAR"));
-      if (in.solarPvValid) snprintf(t.value, sizeof(t.value), "%u", (unsigned)in.solarPv_W);
-      else setStr(t.value, sizeof(t.value), "--");
-      setStr(t.unit, sizeof(t.unit), "W");
-      const unsigned hundredths = ((unsigned)in.solarBatt_mV + 5u) / 10u;
-      snprintf(t.sub, sizeof(t.sub), UI_TXT("Bordbatt. %u,%02u V", "House %u.%02u V"), hundredths / 100u, hundredths % 100u);
+    case HomePage::Board:  // Victron record (W-BUS build: the heater supply, without PV)
+      setStr(t.title, sizeof(t.title), UI_TXT("BOARD", "BOARD"));
+      oled_detail::fmtVolts(t.value, sizeof(t.value), in.board_mV);
+      setStr(t.unit, sizeof(t.unit), "V");
+      if (in.pvValid) snprintf(t.sub, sizeof(t.sub), UI_TXT("Boardbatterie PV %u W", "Board battery PV %u W"), (unsigned)in.pv_W);
+      else setStr(t.sub, sizeof(t.sub), UI_TXT("Boardbatterie", "Board battery"));
       break;
-    }
-    case HomePage::Fuel: t = formatPage(OledPage::Fuel, in.p); break;
     case HomePage::Link:
       setStr(t.title, sizeof(t.title), UI_TXT("VERBINDUNG", "LINK"));
       if (!in.loraOk) {
@@ -306,9 +342,9 @@ inline PageText formatHomePage(HomePage pg, const HomeInput& in) {
         char rest[24] = {0};
         if (in.bleShown && in.bleName[0]) {
           setStr(rest, sizeof(rest), in.bleName);
-        } else if (in.battValid) {
-          unsigned tenths = ((unsigned)in.batt_mV + 50u) / 100u;
-          snprintf(rest, sizeof(rest), UI_TXT("Akku %u,%u V", "Battery %u.%u V"), tenths / 10u, tenths % 10u);
+        } else if (in.remoteCellValid) {  // sender: the cell of the remote control itself
+          unsigned tenths = ((unsigned)in.remoteCell_mV + 50u) / 100u;
+          snprintf(rest, sizeof(rest), UI_TXT("Akku %u,%u V", "Cell %u.%u V"), tenths / 10u, tenths % 10u);
         } else if (in.stale) {
           setStr(rest, sizeof(rest), UI_TXT("Funk schwach", "Weak link"));
         }
@@ -316,7 +352,7 @@ inline PageText formatHomePage(HomePage pg, const HomeInput& in) {
         else setStr(t.sub, sizeof(t.sub), snr[0] ? snr : rest);
       }
       break;
-    case HomePage::Wifi: {
+    case HomePage::Wifi:
       setStr(t.title, sizeof(t.title), UI_TXT("WLAN", "WIFI"));
       if (in.net == HomeNet::Up && in.wifiRssi_dBm != 0) {
         snprintf(t.value, sizeof(t.value), "%d", (int)in.wifiRssi_dBm);
@@ -330,15 +366,14 @@ inline PageText formatHomePage(HomePage pg, const HomeInput& in) {
         setStr(t.sub, sizeof(t.sub), in.net == HomeNet::Up ? UI_TXT("WLAN verbunden", "WiFi connected") : UI_TXT("WLAN sucht", "WiFi searching"));
       }
       break;
-    }
     default: break;
   }
   return t;
 }
 
-// Page navigation: a short press steps, 10 s without input return to Home.
+// Page navigation: a short press steps, 5 min without input return to Home. Every press starts the time again.
 struct HomeNav {
-  static constexpr uint32_t kReturnMs = 10000;
+  static constexpr uint32_t kReturnMs = 5UL * 60UL * 1000UL;
   HomePage page = HomePage::Home;
   uint32_t lastInputMs = 0;
 

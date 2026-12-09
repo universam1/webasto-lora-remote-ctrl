@@ -14,7 +14,7 @@ Open the app: https://universam1.github.io/webasto-lora-remote-ctrl/ (Chrome on 
 
 - Heat on and heat off from the sender, the PWA, the receiver's button menu or Home Assistant. Over CAN the heater's roof unit chooses the run time.
 - Climate sessions: set a target of 10 to 24 °C and a duration of up to 8 h, and the controller starts the heater whenever the interior temperature falls below the target. It keeps a minimum pause of 2 min, backs off after failed starts and stops below a voltage limit.
-- Live status over LoRa, BLE and MQTT: heater phase, power, fuel rate, coolant, interior and outside temperature, supply voltage and error code. BLE and MQTT also carry the vehicle values read from the CAN bus, such as engine speed, vehicle speed, pedals, doors and fuel level.
+- Live status over LoRa, BLE and MQTT: heater phase, power, fuel rate, coolant, interior and outside temperature, starter battery and board battery voltage and error code. BLE and MQTT also carry the vehicle values read from the CAN bus, such as engine speed, vehicle speed, pedals, doors and fuel level.
 - A phone app with history charts, a climate dial and a demo mode that works without hardware. It follows the browser language (German or English).
 - Home Assistant autodiscovery and a ready-made dashboard ([homeassistant/](homeassistant/README.md)).
 - AES-128-CTR encryption on every LoRa packet. BLE has no pairing; the app authenticates with a passphrase and every frame is sealed with AES-GCM.
