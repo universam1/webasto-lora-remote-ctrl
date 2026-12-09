@@ -27,6 +27,9 @@ CONFIG_BTDM_CTRL_MODEM_SLEEP=n
 CONFIG_ESP32_WIFI_IRAM_OPT=n
 CONFIG_ESP32_WIFI_RX_IRAM_OPT=n
 CONFIG_FREERTOS_PLACE_FUNCTIONS_INTO_FLASH=y
+# The TWAI ISR runs while the flash cache is off (history and trip log writes). At 330 frames/s the controller's
+# 64 byte FIFO otherwise overflows (rx_missed in the "can" console, RX overflow health state after boot).
+CONFIG_TWAI_ISR_IN_IRAM=y
 
 # The TTGO LoRa32 SX1276 OLED has a 26 MHz crystal; the Arduino libs detect it (XTAL_FREQ_AUTO).
 # A fixed 40 MHz runs every clock at 65 % (UART garbage, no WiFi/BLE).

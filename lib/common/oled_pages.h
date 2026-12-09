@@ -1,6 +1,6 @@
 #pragma once
 // Full-screen, large-font OLED pages shown while the heater runs (Heating, RunOn, Ventilating).
-// One page per second. Not thread safe and does not own the display: the UI task, which is the only
+// One page every 3 s. Not thread safe and does not own the display: the UI task, which is the only
 // owner of the U8g2 instance, calls update() about every 100 ms.
 #include <Arduino.h>
 #include <U8g2lib.h>
@@ -10,7 +10,7 @@
 
 class OledPages {
  public:
-  static constexpr uint32_t kPageMs = 1000;
+  static constexpr uint32_t kPageMs = 3000;
 
   void begin(U8G2& display) { u8g2_ = &display; }
 

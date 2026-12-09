@@ -46,6 +46,7 @@ All other known IDs: [komfort.md](komfort.md).
 
 - The bus falls asleep about 20 s after a mode change. A wake-up without a mode change (a 0x5D3 equal to the current value, the heater's own wake-ups) keeps it awake only about 5.3 s.
 - The heater does not keep the bus awake. It keeps running while the bus sleeps: in the 2 min test, fuel went from 0 to 10 ml with a silent bus. During run-on the heater wakes the bus by itself for about 5 s at a time, and the first frame is then 0x427.
+- After a stop the last 0x3E5 reads run-on and the bus then sleeps. Nothing polls an idle heater, so the receiver counts a run-on phase that is older than 5 minutes (`kRunOnAssumedMs`) as assumed off. Other phases stay assumed for 35 minutes.
 - A single 0x5D3 frame wakes the bus. Gateway and control units start sending within about 3 ms, and no separate network-management frame is needed. Sending into a sleeping bus is fine: the frame is ACKed.
 - J533 forwards traffic in both directions between the radio bus and the heater: the heater's 0x3E5 reaches the radio and our 0x5D3 reaches the heater.
 - Opening the car (door or remote) wakes the bus. A panel press on a sleeping bus starts with another ECU (first frame 0x438), not with 0x5D3.
@@ -210,6 +211,7 @@ The receiver (`lib/webasto_core/can_command_fsm.cpp`) implements the sending rul
 - After adoption it waits up to 1500 ms for the heater's LED bit to confirm. Without confirmation the result is `OkUnconfirmed`.
 - Status poll: a neutral 0x5D3 equal to the roof unit's current value (`Wake`, `80 00` when unknown) wakes the bus without changing the mode, then the receiver reads 0x3E5 for 3 s. A wrong bit 7 or mode briefly switches the heater. The poll interval is `CAN_WAKE_INTERVAL_MS` (60000 ms).
 - Keeping the bus awake drains the starter battery, so poll rarely: [power.md](../power.md).
+- Verified in the car with the receiver on the radio connector: wake frames and heater commands are ACKed, a climate start is adopted and confirmed by 0x3E5 (`CmdResult::Ok`), and a stop leads to run-on. The status poll and the vehicle signals (voltage, odometer, outside temperature, coolant) arrive in the BLE status.
 
 ## Radio remote (Telestart / VW Funkfernbedienung)
 

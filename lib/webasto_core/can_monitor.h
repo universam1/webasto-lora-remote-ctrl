@@ -22,6 +22,9 @@ constexpr uint32_t kIgnitionMaxAgeMs = 120000;
 constexpr uint32_t kBusAwakeMs = 1500;
 constexpr uint32_t kStatusValidMs = 3000;
 constexpr uint32_t kAssumedMaxMs = 35u * 60u * 1000u;
+// Water pump run-on after a stop: 60 s in the heat_2min capture. The bus sleeps right after the stop and nothing
+// polls it (the roof unit's mode is off), so the last RunOn status must not stay "assumed" for 35 minutes.
+constexpr uint32_t kRunOnAssumedMs = 5u * 60u * 1000u;
 constexpr uint32_t kWakeBusAsleepMs = 2000;
 constexpr uint32_t kPanelMaxAgeMs = 40u * 60u * 1000u;
 
