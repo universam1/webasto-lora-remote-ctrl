@@ -45,7 +45,7 @@ The entity IDs are the ones Home Assistant creates from the discovery device "We
 | `sensor.webasto_thermotop_c_board_voltage`, `_heating_power`, `_fuel_used`, `_fuel_rate` | heater values |
 | `sensor.webasto_thermotop_c_last_command_source`, `_lora_rssi` | Letzter Befehl, Funk (diagnostic sensors, only with `MQTT_ENABLE_DIAGNOSTIC_SENSORS`) |
 | `binary_sensor.webasto_thermotop_c_bus_awake` | Verbindung zur Heizung, "Bus schläft" |
-| `sensor.webasto_thermotop_c_solar_battery`, `_solar_power`, `_solar_yield`, `_solar_current`, `_solar_state`, `_solar_error` | Solar view: Victron charger values (BLE, only with a key set in the PWA) |
+| `sensor.webasto_thermotop_c_solar_house_battery`, `_solar_power`, `_solar_yield_today`, `_solar_charge_current`, `_solar_charger_state`, `_solar_charger_error` | Solar view: Victron charger values (BLE, only with a key set in the PWA) |
 | `binary_sensor.webasto_thermotop_c_auxiliary_heater_engine_running` | "Zuheizer läuft" |
 | `sensor.webasto_thermotop_c_engine_speed`, `_vehicle_speed`, `_engine_coolant_temperature`, `_fuel_level`, `_odometer`, `_gear_derived` | vehicle values (receiver CAN only) |
 | `binary_sensor.webasto_thermotop_c_ignition`, `_engine_running`, `_clutch_pressed`, `_brake_pressed`, `_driver_door_open`, `_low_beam`, `_reverse_gear`, `_cabin_blower` | vehicle values (receiver CAN only) |
