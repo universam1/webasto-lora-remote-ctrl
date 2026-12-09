@@ -89,6 +89,10 @@ bool mapCommand(const proto::Packet& pkt, rt::Command& c) {
     case proto::CommandKind::QueryStatus:
       c.type = rt::CmdType::Query;
       return true;
+    case proto::CommandKind::QueryWake:
+      c.type = rt::CmdType::Query;
+      c.targetC = 1;  // wake the bus
+      return true;
     case proto::CommandKind::ClimateSet:
       if (p.targetC < 10 || p.targetC > 24 || p.minutes < 10 || p.minutes > 480) return false;
       c.type = rt::CmdType::ClimateSet;

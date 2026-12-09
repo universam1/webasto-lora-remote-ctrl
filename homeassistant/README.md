@@ -23,7 +23,7 @@ Every button that commands the heater asks for confirmation first:
 | Klima starten | `switch.turn_on` climate automation | climate session with the current target and duration |
 | Klima aus | `switch.turn_off` climate automation | ends the session |
 
-Status abfragen (`button.press` on the query button) only reads the status and has no confirmation.
+Status abfragen (`button.press` on the query button) wakes a sleeping vehicle bus and publishes fresh values; it has no confirmation.
 
 A new target temperature over MQTT starts a climate session at once. A tile feature cannot ask for confirmation, so the target control is shown only while a session already runs. A new duration applies at once to a running session; without a session it is kept for the next start.
 

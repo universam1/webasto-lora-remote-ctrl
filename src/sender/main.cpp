@@ -166,7 +166,8 @@ static const char *kindToStr(proto::CommandKind k)
   case proto::CommandKind::Stop: return "STOP";
   case proto::CommandKind::Start: return "START";
   case proto::CommandKind::RunMinutes: return "RUN";
-  case proto::CommandKind::QueryStatus: return "QUERY";
+  case proto::CommandKind::QueryStatus:
+  case proto::CommandKind::QueryWake: return "QUERY";
   case proto::CommandKind::ClimateSet: return UI_TXT("KLIMA", "CLIMATE");
   case proto::CommandKind::ClimateOff: return UI_TXT("KLIMA AUS", "CLIMATE OFF");
   default: return "?";
@@ -186,7 +187,7 @@ static void jobFinish(bool ok, uint8_t result, const char *text)
   Serial.printf("[JOB] %s seq=%u after %u tx: %s\n", ok ? "done" : "FAILED", gJob.seq, gJob.txCount, text);
   jobReport(ok ? kStageDone : kStageFailed, result);
   // Query jobs are silent on the display unless they fail.
-  if (!(ok && gJob.cmd.kind == proto::CommandKind::QueryStatus))
+  if (!(ok && (gJob.cmd.kind == proto::CommandKind::QueryStatus || gJob.cmd.kind == proto::CommandKind::QueryWake)))
   {
     gResultText = ok ? String(kindToStr(gJob.cmd.kind)) : String(kindToStr(gJob.cmd.kind)) + " " + text;
     gResultOk = ok;
@@ -820,7 +821,7 @@ static void handleMenuSelection(MenuItem item)
     submit(proto::CommandKind::Stop, 0, 0);
     break;
   case MenuItem::ClimateOn: submit(proto::CommandKind::ClimateSet, gClimateTargetC, gClimateMinutes); break;
-  case MenuItem::QueryStatus: submit(proto::CommandKind::QueryStatus, 0, 0); break;
+  case MenuItem::QueryStatus: submit(proto::CommandKind::QueryWake, 0, 0); break;  // a person asked: wake the bus
   case MenuItem::TxPower:
     requestTxDbm(wh::nextMenuSetting(gTxPending >= 0 ? gTxPending : (gTxAuto ? 0 : gTxDbm)), -1);
     break;

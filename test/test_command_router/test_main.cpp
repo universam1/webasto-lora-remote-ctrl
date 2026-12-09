@@ -15,7 +15,12 @@ struct FakeHeater : heater::IHeater {
     return true;
   }
   bool busy() const override { return !accept; }
-  wh::HeaterSnapshot snapshot() const override { return {}; }
+  bool awake = false;
+  wh::HeaterSnapshot snapshot() const override {
+    wh::HeaterSnapshot s;
+    s.busAwake = awake;
+    return s;
+  }
   bool popEvent(heater::HeaterEvent&) override { return false; }
   const char* transport() const override { return "fake"; }
   bool supportsVentilation() const override { return false; }
@@ -25,7 +30,8 @@ struct FakeHeater : heater::IHeater {
 struct Sink : EventSink {
   std::vector<rt::CmdEvent> ev;
   void emit(const rt::CmdEvent& e) override { ev.push_back(e); }
-  void forceStatus() override {}
+  int forced = 0;
+  void forceStatus() override { forced++; }
 };
 
 static wh::ClimateController* climate;
@@ -170,6 +176,65 @@ void test_tx_power_never_reaches_heater() {
   TEST_ASSERT_EQUAL(1, countEv(3, wh::CmdResult::Unsupported, 4));
 }
 
+static int wakes() {
+  int n = 0;
+  for (auto& r : heat->got)
+    if (r.kind == wh::CmdKind::Wake) n++;
+  return n;
+}
+
+// A person's query wakes the bus; the answer does not wait for it.
+void test_query_from_a_person_wakes_the_bus() {
+  const rt::Source people[] = {rt::Source::Menu, rt::Source::Ble, rt::Source::Mqtt};
+  for (rt::Source s : people) {
+    heat->got.clear();
+    sink->ev.clear();
+    router->route(cmd(rt::CmdType::Query, s, 0), 1000);
+    TEST_ASSERT_EQUAL(1, wakes());
+    TEST_ASSERT_EQUAL((int)s, (int)heat->got.back().src);
+    TEST_ASSERT_EQUAL(1, (int)sink->ev.size());  // Ok at once, before the wake finishes
+    TEST_ASSERT_EQUAL((int)wh::CmdResult::Ok, (int)sink->ev[0].result);
+  }
+}
+
+// The sender's keep-alive is a plain QueryStatus and must not wake the bus; QueryWake does.
+void test_lora_query_wakes_the_bus_only_with_the_wake_flag() {
+  router->route(cmd(rt::CmdType::Query, rt::Source::Lora, 7), 1000);
+  TEST_ASSERT_EQUAL(0, wakes());
+  rt::Command w = cmd(rt::CmdType::Query, rt::Source::Lora, 8);
+  w.targetC = 1;
+  router->route(w, 2000);
+  TEST_ASSERT_EQUAL(1, wakes());
+}
+
+void test_query_does_not_wake_a_bus_that_is_awake_or_busy() {
+  heat->awake = true;
+  router->route(cmd(rt::CmdType::Query, rt::Source::Menu, 0), 1000);
+  TEST_ASSERT_EQUAL(0, wakes());
+  heat->awake = false;
+  heat->accept = false;  // heater busy: nothing is parked, the query still answers Ok
+  router->route(cmd(rt::CmdType::Query, rt::Source::Menu, 0), 2000);
+  TEST_ASSERT_EQUAL(0, wakes());
+  TEST_ASSERT_EQUAL(2, (int)sink->ev.size());
+  router->service(3000);
+  heat->accept = true;
+  router->service(4000);
+  TEST_ASSERT_EQUAL(0, wakes());  // a wake is never retried
+}
+
+// The wake of a query sends the fresh values as a second status; the internal climate wake does not.
+void test_wake_result_of_a_query_forces_a_status() {
+  heater::HeaterEvent ev;
+  ev.req.kind = wh::CmdKind::Wake;
+  ev.req.src = heater::Source::Ble;
+  ev.result = wh::CmdResult::Ok;
+  router->onHeaterEvent(ev, 1000);
+  TEST_ASSERT_EQUAL(1, sink->forced);
+  ev.req.src = heater::Source::Climate;
+  router->onHeaterEvent(ev, 2000);
+  TEST_ASSERT_EQUAL(1, sink->forced);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_parked_stop_survives_timeout_and_ends_climate_on_accept);
@@ -181,5 +246,9 @@ int main(int, char**) {
   RUN_TEST(test_newer_stop_replaces_parked_stop);
   RUN_TEST(test_climate_start_blocked_by_parked_stop);
   RUN_TEST(test_tx_power_never_reaches_heater);
+  RUN_TEST(test_query_from_a_person_wakes_the_bus);
+  RUN_TEST(test_lora_query_wakes_the_bus_only_with_the_wake_flag);
+  RUN_TEST(test_query_does_not_wake_a_bus_that_is_awake_or_busy);
+  RUN_TEST(test_wake_result_of_a_query_forces_a_status);
   return UNITY_END();
 }

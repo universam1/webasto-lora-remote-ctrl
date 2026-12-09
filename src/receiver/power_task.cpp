@@ -187,7 +187,7 @@ void powerTaskFn(void*) {
     if (out.requestBusWake) {
       heater::HeaterRequest r;
       r.kind = wh::CmdKind::Wake;
-      r.src = heater::Source::Menu;
+      r.src = heater::Source::Climate;  // internal wake: the router sends no extra status for it
       h.submit(r);  // busy: skipped, the window still publishes what is known
     }
 

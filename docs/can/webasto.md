@@ -211,6 +211,7 @@ The receiver (`lib/webasto_core/can_command_fsm.cpp`) implements the sending rul
 - After adoption it waits up to 1500 ms for the heater's LED bit to confirm. Without confirmation the result is `OkUnconfirmed`.
 - Status poll: a neutral 0x5D3 equal to the roof unit's current value (`Wake`, `80 00` when unknown) wakes the bus without changing the mode, then the receiver reads 0x3E5 for 3 s. A wrong bit 7 or mode briefly switches the heater. The poll interval is `CAN_WAKE_INTERVAL_MS` (60000 ms).
 - Keeping the bus awake drains the starter battery, so poll rarely: [power.md](../power.md).
+- A Query that a person asked for (receiver menu, PWA, Home Assistant button, sender menu) sends the same neutral wake once, without a retry, unless the bus is awake or the heater has a request in flight. The sender keep-alive does not.
 - Verified in the car with the receiver on the radio connector: wake frames and heater commands are ACKed, a climate start is adopted and confirmed by 0x3E5 (`CmdResult::Ok`), and a stop leads to run-on. The status poll and the vehicle signals (voltage, odometer, outside temperature, coolant) arrive in the BLE status.
 
 ## Radio remote (Telestart / VW Funkfernbedienung)

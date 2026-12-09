@@ -67,7 +67,7 @@ Application code in `src/sender` and `src/receiver` calls no `delay()`. Periodic
 - A parked Stop is never dropped. The source gets one pending notice after 10 s, and the router keeps retrying. While a Stop is parked, a newer Heat is answered Busy and the climate controller cannot start the heater. A newer Stop replaces any parked request.
 - A Stop that the heater accepted ends the climate session. A Stop that is still parked does not, so the session keeps managing the heater until the Stop goes through.
 - `ClimateSet` stores the target and duration (a 0 keeps the stored value), clamps them and starts a new session. `ClimateOff` ends the session and does not touch the heater.
-- A Query from any source other than LoRa requests an immediate status packet. A LoRa Query is answered by its own result.
+- A Query from any source other than LoRa requests an immediate status packet. A LoRa Query is answered by its own result. A Query a person asked for (receiver menu, BLE, MQTT, and the LoRa kind `QueryWake` that the sender menu and the PWA send) also wakes a sleeping vehicle bus (`CmdKind::Wake`, a neutral 0x5D3) and then sends the fresh values as a second status. The answer to the Query itself does not wait for the wake, because the sender retries after 5 s. The sender keep-alive is a plain `QueryStatus` and never wakes the bus. A busy heater or an awake bus gets no wake, and a wake is never retried.
 
 ## Climate controller
 
@@ -155,7 +155,7 @@ Items of the sender menu in order (labels with `UI_LANG_EN` in brackets):
 | Aus (Off) | Sends `Stop`. Also ends a running range test. An accepted Stop ends the climate session on the receiver. |
 | Heizen (Heat) | Sends `Start` with the last run time. The run time is `DEFAULT_RUN_MINUTES` (30) until the serial command `run <min>` changes it. Over CAN the receiver ignores the minutes. |
 | Klima starten (Start climate) | Sends `ClimateSet` with the sender's remembered target and duration, which are `SENDER_DEFAULT_CLIMATE_C` 20 and `SENDER_DEFAULT_CLIMATE_MIN` 120 after every reset. The label shows the target, for example `Klima starten 20C`. Only the serial command `climate <C> <min>` changes the remembered values. A `ClimateSet` from BLE does not. |
-| Abfrage (Query) | Sends `QueryStatus`. The OLED stays silent unless the job fails. |
+| Abfrage (Query) | Sends `QueryWake`: the receiver answers at once, wakes the vehicle bus and sends a second status with fresh values. The OLED stays silent unless the job fails. |
 | Ping-Pong | Starts the range test without a ping limit, or stops it when it runs. The result stays on the OLED for 20 s. Test details: [radio.md](radio.md). |
 | TX-Leistung (TX power) | Cycles Auto, 2, 5, 10, 20 dBm and back to Auto. Details: [radio.md](radio.md). |
 | FW aktualisieren (FW update) | Starts the firmware update from GitHub (only on a provisioned device), see [ble-pwa.md](ble-pwa.md), section Firmware update. The OLED shows the progress and then the result (Schon aktuell, Kein WLAN, Zeitueberschr., Fehlgeschlagen) for 5 s; after an install it shows Neustart until the restart. The serial command `update` does the same on both devices. |
