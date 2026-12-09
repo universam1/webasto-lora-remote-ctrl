@@ -619,7 +619,7 @@ views:
             grid_options:
               columns: full
             content: |-
-              {%- set s = states('sensor.webasto_thermotop_c_solar_state') -%}
+              {%- set s = states('sensor.webasto_thermotop_c_solar_charger_state') -%}
               {%- set names = {'off': 'Aus', 'low_power': 'Sparmodus', 'fault': 'Störung', 'bulk': 'Laden (Bulk)', 'absorption': 'Laden (Absorption)', 'float': 'Erhaltungsladung (Float)', 'storage': 'Lagerung', 'equalize': 'Ausgleichsladung', 'starting': 'Startet', 'external_control': 'Externe Steuerung'} -%}
               {%- if s in ['unknown', 'unavailable'] -%}
               ## Kein Solar-Wert
@@ -628,7 +628,7 @@ views:
               ## Laderegler: {{ names.get(s, 'Unbekannt') }}
               {%- endif -%}
           - type: tile
-            entity: sensor.webasto_thermotop_c_solar_battery
+            entity: sensor.webasto_thermotop_c_solar_house_battery
             name: Boardbatterie
             icon: mdi:car-battery
             grid_options:
@@ -641,17 +641,17 @@ views:
             grid_options:
               columns: 6
           - type: tile
-            entity: sensor.webasto_thermotop_c_solar_yield
+            entity: sensor.webasto_thermotop_c_solar_yield_today
             name: Ertrag heute
             grid_options:
               columns: 6
           - type: tile
-            entity: sensor.webasto_thermotop_c_solar_current
+            entity: sensor.webasto_thermotop_c_solar_charge_current
             name: Batteriestrom
             grid_options:
               columns: 6
           - type: tile
-            entity: sensor.webasto_thermotop_c_solar_error
+            entity: sensor.webasto_thermotop_c_solar_charger_error
             name: Ladereglerfehler
             grid_options:
               columns: 6
@@ -672,7 +672,7 @@ views:
             grid_options:
               columns: full
             entities:
-              - entity: sensor.webasto_thermotop_c_solar_battery
+              - entity: sensor.webasto_thermotop_c_solar_house_battery
                 name: Boardbatterie
-              - entity: sensor.webasto_thermotop_c_solar_current
+              - entity: sensor.webasto_thermotop_c_solar_charge_current
                 name: Batteriestrom
