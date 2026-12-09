@@ -188,11 +188,11 @@ inline size_t buildStateJson(const wh::SystemSnapshot& s, char* buf, size_t n) {
     j.raw("starter_battery", t);
   }
   uint16_t boardMv = 0;
-  if (wh::boardVoltage_mV(s, boardMv)) {  // board battery: Victron record, or the W-BUS heater supply
+  if (wh::boardVoltage_mV(s, boardMv, wh::kSolarMqttMaxAgeMs)) {  // board battery: Victron record, or the W-BUS heater supply
     fmtMilli2(t, sizeof t, boardMv);
     j.raw("board_battery", t);
   }
-  if (s.solar.fresh(s.nowMs, wh::kSolarMaxAgeMs)) {  // Victron SmartSolar MPPT, BLE advertisement
+  if (s.solar.fresh(s.nowMs, wh::kSolarMqttMaxAgeMs)) {  // Victron SmartSolar MPPT; the car sleeps, keep the last record until expire_after
     const wvic::Solar& v = s.solar.v;
     if (v.currentValid) {
       fmtDC(t, sizeof t, v.current_dA);
