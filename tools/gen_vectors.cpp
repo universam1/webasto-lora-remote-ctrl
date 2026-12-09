@@ -79,6 +79,12 @@ int main() {
   cases[1].x.bodyKnown = true;
   cases[1].x.lowBeam = true;
   cases[1].x.gear = wh::kGearNone;  // 1547 rpm / 31.5 km/h = 49: between 2nd and 3rd, no match
+  cases[1].x.solarBatt_mV = 13520;  // Victron SmartSolar: float charge, 87 W, 412 Wh today, 3.5 A discharge
+  cases[1].x.solarPv_W = 87;
+  cases[1].x.solarYield_Wh = 412;
+  cases[1].x.solarCurrent_dA = -35;
+  cases[1].x.solarState = 5;
+  cases[1].x.solarError = 0;
 
   // 3: everything unknown, error 3 (heater defective), assumed state, stale
   cases[2].name = "unknown_error";

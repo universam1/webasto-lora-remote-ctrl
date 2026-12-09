@@ -1,8 +1,9 @@
 #pragma once
 // History of the receiver. Pure logic (no Arduino, no heap, no locking), host testable.
 //
-// What is kept per sample (8 bytes): heater phase, heating power, fuel counter, interior and outside
-// temperature. Nothing else (no coolant, voltage, climate status, target).
+// What is kept per sample (16 bytes): heater phase, heating power, fuel counter, interior and outside
+// temperature, starter battery voltage (CAN), board battery voltage and PV power and yield of the Victron
+// SmartSolar. Nothing else (no coolant, climate status, target).
 //
 // Tier 1 lives in RAM: the last kT1Slots slots (default 360 = 1 h) at kPeriodMs (10 s) each.
 // Tier 2 lives in flash (history_log.h): every kBucketSlots slots (12 = 2 min) the ring aggregates one bucket as
@@ -12,8 +13,9 @@
 // newest slot has a time (millis() of its due time). The age of every slot follows from that, see ageMs().
 // All time differences use uint32 arithmetic and survive the 49 day wrap of millis().
 //
-// Aggregation rules (mirror pwa/history.js merge()): interior, outside and power are weighted means over
-// the valid slots with a known value, the fuel counter is the maximum, the phase is Heating if any slot
+// Aggregation rules (mirror pwa/history.js merge()): interior, outside, power, both voltages and the PV power
+// are weighted means over the valid slots with a known value, the fuel counter and the solar yield are the
+// maximum, the phase is Heating if any slot
 // heated (a heating bucket stays a heating bucket), otherwise the most frequent phase (ties: the latest).
 // A bucket without any valid slot is invalid (the PWA breaks the line there).
 //
@@ -27,17 +29,19 @@
 namespace wh {
 namespace hist {
 
-constexpr uint8_t kFormatVersion = 2;
+constexpr uint8_t kFormatVersion = 3;
 constexpr uint32_t kPeriodMs = 10000;       // tier 1 slot
 constexpr uint8_t kBucketSlots = 12;        // slots per tier-2 bucket (120 s)
 constexpr uint32_t kBucketPeriodMs = kPeriodMs * kBucketSlots;
 constexpr uint16_t kT1Slots = 360;          // 1 h
 static_assert(kBucketPeriodMs / 1000 <= 255, "the BLE header carries the bucket period in seconds as u8");
 static_assert(kBucketPeriodMs % 1000 == 0, "the BLE header carries the bucket period in whole seconds");
-constexpr size_t kRecordBytes = 8;
+constexpr size_t kRecordBytes = 16;
 
 constexpr int16_t kUnknownDC = INT16_MIN;   // same sentinel as the status
 constexpr uint8_t kOutsideUnknown = 0xFF;
+constexpr uint16_t kVoltUnknown = 0;          // starter and board battery in mV
+constexpr uint16_t kSolarUnknown = 0xFFFF;    // PV power in W and yield in Wh
 constexpr uint8_t kPhaseHeating = 2;        // wh::HeaterPhase::Heating
 constexpr uint8_t kPhaseCount = 8;          // 3 bits
 
@@ -57,8 +61,12 @@ struct Record {
   int16_t interior_dC;  // 0.1 degC, kUnknownDC = unknown
   uint8_t outsideRaw;   // 0.5 degC steps, (T + 40) * 2, 0xFF unknown (-40..+87 degC)
   uint8_t weight;       // number of valid slots behind it (1 in tier 1)
+  uint16_t starter_mV;  // starter battery (CAN 0x571), 0 = unknown
+  uint16_t board_mV;    // board battery at the Victron charger, 0 = unknown
+  uint16_t pv_W;        // PV power (mean in a bucket), kSolarUnknown = unknown
+  uint16_t yield_Wh;    // yield today (maximum in a bucket), kSolarUnknown = unknown
 };
-static_assert(sizeof(Record) == kRecordBytes, "Record must be 8 bytes");
+static_assert(sizeof(Record) == kRecordBytes, "Record must be 16 bytes");
 
 // Input of the sampler (what ctrlTask knows).
 struct Sample {
@@ -68,6 +76,10 @@ struct Sample {
   uint16_t fuelUsedMl = 0;
   int16_t interior_dC = kUnknownDC;
   int16_t outside_dC = kUnknownDC;
+  uint16_t starter_mV = kVoltUnknown;
+  uint16_t board_mV = kVoltUnknown;
+  uint16_t pv_W = kSolarUnknown;
+  uint16_t yield_Wh = kSolarUnknown;
 };
 
 inline uint8_t encodeOutside(int16_t dC) {
@@ -91,6 +103,8 @@ inline Record makeInvalid() {
   memset(&r, 0, sizeof(r));
   r.interior_dC = kUnknownDC;
   r.outsideRaw = kOutsideUnknown;
+  r.pv_W = kSolarUnknown;
+  r.yield_Wh = kSolarUnknown;
   return r;
 }
 
@@ -116,10 +130,14 @@ inline Record makeRecord(const Sample& s) {
   r.interior_dC = s.interior_dC;
   r.outsideRaw = encodeOutside(s.outside_dC);
   r.weight = 1;
+  r.starter_mV = s.starter_mV;
+  r.board_mV = s.board_mV;
+  r.pv_W = s.pv_W;
+  r.yield_Wh = s.yield_Wh;
   return r;
 }
 
-// Wire format of one record: 8 bytes, little endian.
+// Wire format of one record: 16 bytes, little endian.
 inline void packRecord(const Record& r, uint8_t* o) {
   o[0] = r.flags;
   o[1] = r.powerRaw;
@@ -130,6 +148,14 @@ inline void packRecord(const Record& r, uint8_t* o) {
   o[5] = (uint8_t)(t >> 8);
   o[6] = r.outsideRaw;
   o[7] = r.weight;
+  o[8] = (uint8_t)(r.starter_mV & 0xFF);
+  o[9] = (uint8_t)(r.starter_mV >> 8);
+  o[10] = (uint8_t)(r.board_mV & 0xFF);
+  o[11] = (uint8_t)(r.board_mV >> 8);
+  o[12] = (uint8_t)(r.pv_W & 0xFF);
+  o[13] = (uint8_t)(r.pv_W >> 8);
+  o[14] = (uint8_t)(r.yield_Wh & 0xFF);
+  o[15] = (uint8_t)(r.yield_Wh >> 8);
 }
 inline Record unpackRecord(const uint8_t* i) {
   Record r;
@@ -139,6 +165,10 @@ inline Record unpackRecord(const uint8_t* i) {
   r.interior_dC = (int16_t)(uint16_t)(i[4] | (i[5] << 8));
   r.outsideRaw = i[6];
   r.weight = i[7];
+  r.starter_mV = (uint16_t)(i[8] | (i[9] << 8));
+  r.board_mV = (uint16_t)(i[10] | (i[11] << 8));
+  r.pv_W = (uint16_t)(i[12] | (i[13] << 8));
+  r.yield_Wh = (uint16_t)(i[14] | (i[15] << 8));
   return r;
 }
 
@@ -153,6 +183,10 @@ struct Acc {
   uint32_t outsideSum = 0;
   uint8_t outsideN = 0;
   uint16_t fuelMax = 0;
+  uint32_t starterSum = 0, boardSum = 0, pvSum = 0;
+  uint8_t starterN = 0, boardN = 0, pvN = 0;
+  uint16_t yieldMax = 0;
+  bool yieldSeen = false;
   uint8_t phaseCount[kPhaseCount] = {0};
   uint8_t lastPhase = 0;
 
@@ -177,6 +211,22 @@ struct Acc {
       outsideSum += r.outsideRaw;
       outsideN++;
     }
+    if (r.starter_mV != kVoltUnknown) {
+      starterSum += r.starter_mV;
+      starterN++;
+    }
+    if (r.board_mV != kVoltUnknown) {
+      boardSum += r.board_mV;
+      boardN++;
+    }
+    if (r.pv_W != kSolarUnknown) {
+      pvSum += r.pv_W;
+      pvN++;
+    }
+    if (r.yield_Wh != kSolarUnknown) {
+      if (!yieldSeen || r.yield_Wh > yieldMax) yieldMax = r.yield_Wh;
+      yieldSeen = true;
+    }
   }
   Record finish() const {
     if (valid == 0) return makeInvalid();
@@ -193,6 +243,10 @@ struct Acc {
                               : kUnknownDC;
     r.outsideRaw = outsideN ? (uint8_t)((outsideSum + outsideN / 2) / outsideN) : kOutsideUnknown;
     r.weight = valid;
+    r.starter_mV = starterN ? (uint16_t)((starterSum + starterN / 2) / starterN) : kVoltUnknown;
+    r.board_mV = boardN ? (uint16_t)((boardSum + boardN / 2) / boardN) : kVoltUnknown;
+    r.pv_W = pvN ? (uint16_t)((pvSum + pvN / 2) / pvN) : kSolarUnknown;
+    r.yield_Wh = yieldSeen ? yieldMax : kSolarUnknown;
     return r;
   }
 };

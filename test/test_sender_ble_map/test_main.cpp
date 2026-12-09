@@ -182,6 +182,63 @@ void test_decode_to_payload_chain() {
   TEST_ASSERT_EQUAL_UINT8(7, c.tag);
 }
 
+void test_status_solar_block() {
+  uint8_t out[ble::kStatusLen];
+  wh::DecodedStatus d;
+  wh::BleExtra x;
+  // sender and receiver without a Victron record: the block is unknown
+  wh::buildSenderBleStatus(true, wh::DecodedStatus(), 0, 30000, 0, 0, 10, false, out);
+  TEST_ASSERT_EQUAL_UINT(53, sizeof(out));
+  TEST_ASSERT_EQUAL_HEX8(0, out[ble::S_SOLAR_BATT_MV]);
+  TEST_ASSERT_EQUAL_HEX8(0, out[ble::S_SOLAR_BATT_MV + 1]);
+  TEST_ASSERT_EQUAL_HEX8(0xFF, out[ble::S_SOLAR_PV_W]);
+  TEST_ASSERT_EQUAL_HEX8(0xFF, out[ble::S_SOLAR_PV_W + 1]);
+  TEST_ASSERT_EQUAL_HEX8(0xFF, out[ble::S_SOLAR_YIELD_WH]);
+  TEST_ASSERT_EQUAL_HEX8(0xFF, out[ble::S_SOLAR_YIELD_WH + 1]);
+  TEST_ASSERT_EQUAL_HEX8(0x00, out[ble::S_SOLAR_CURRENT_DA]);
+  TEST_ASSERT_EQUAL_HEX8(0x80, out[ble::S_SOLAR_CURRENT_DA + 1]);  // INT16_MIN
+  TEST_ASSERT_EQUAL_HEX8(0xFF, out[ble::S_SOLAR_STATE]);
+  TEST_ASSERT_EQUAL_HEX8(0xFF, out[ble::S_SOLAR_ERROR]);
+  TEST_ASSERT_TRUE(wh::unpackBleStatus(out, sizeof(out), d, x));
+  TEST_ASSERT_EQUAL_UINT16(0, x.solarBatt_mV);
+  TEST_ASSERT_EQUAL_UINT16(ble::kSolarPvUnknown, x.solarPv_W);
+  // receiver with a record
+  wh::BleExtra in;
+  in.solarBatt_mV = 13520;
+  in.solarPv_W = 87;
+  in.solarYield_Wh = 412;
+  in.solarCurrent_dA = -35;
+  in.solarState = 5;
+  in.solarError = 0;
+  wh::packBleStatus(wh::DecodedStatus(), in, out);
+  TEST_ASSERT_EQUAL_HEX8(0xD0, out[ble::S_SOLAR_BATT_MV]);  // 13520 = 0x34D0
+  TEST_ASSERT_EQUAL_HEX8(0x34, out[ble::S_SOLAR_BATT_MV + 1]);
+  TEST_ASSERT_EQUAL_HEX8(0xDD, out[ble::S_SOLAR_CURRENT_DA]);  // -35 = 0xFFDD
+  TEST_ASSERT_EQUAL_HEX8(0xFF, out[ble::S_SOLAR_CURRENT_DA + 1]);
+  TEST_ASSERT_TRUE(wh::unpackBleStatus(out, sizeof(out), d, x));
+  TEST_ASSERT_EQUAL_UINT16(13520, x.solarBatt_mV);
+  TEST_ASSERT_EQUAL_UINT16(87, x.solarPv_W);
+  TEST_ASSERT_EQUAL_UINT16(412, x.solarYield_Wh);
+  TEST_ASSERT_EQUAL_INT16(-35, x.solarCurrent_dA);
+  TEST_ASSERT_EQUAL_UINT8(5, x.solarState);
+  TEST_ASSERT_EQUAL_UINT8(0, x.solarError);
+  // 43 byte status of older firmware: solar block unknown, body block still read
+  wh::BleExtra body;
+  body.bodyKnown = true;
+  body.lowBeam = true;
+  body.gear = 2;
+  wh::packBleStatus(wh::DecodedStatus(), body, out);
+  TEST_ASSERT_TRUE(wh::unpackBleStatus(out, ble::kStatusLenBody, d, x));
+  TEST_ASSERT_TRUE(x.bodyKnown && x.lowBeam);
+  TEST_ASSERT_EQUAL_UINT8(2, x.gear);
+  TEST_ASSERT_EQUAL_UINT16(0, x.solarBatt_mV);
+  TEST_ASSERT_EQUAL_UINT16(ble::kSolarPvUnknown, x.solarPv_W);
+  TEST_ASSERT_EQUAL_INT16(ble::kSolarCurrentUnknown, x.solarCurrent_dA);
+  // 41 byte status: no body block
+  TEST_ASSERT_TRUE(wh::unpackBleStatus(out, ble::kStatusLenVehicle, d, x));
+  TEST_ASSERT_FALSE(x.bodyKnown);
+}
+
 void test_result_mapping() {
   TEST_ASSERT_TRUE(wh::cmdResultFromStatusError(0) == wh::CmdResult::Ok);
   TEST_ASSERT_TRUE(wh::cmdResultFromStatusError(3) == wh::CmdResult::Ok);  // heater error code, command still ok
@@ -266,7 +323,7 @@ void test_status_fresh_and_stale() {
   TEST_ASSERT_EQUAL_UINT8(3, x.lastCmdId);
   TEST_ASSERT_EQUAL_UINT8(1, x.lastCmdResult);
   TEST_ASSERT_EQUAL_UINT8(2, x.txDbm);
-  TEST_ASSERT_EQUAL_UINT(43, sizeof(out));
+  TEST_ASSERT_EQUAL_UINT(53, sizeof(out));
   TEST_ASSERT_EQUAL_UINT8(2, out[ble::S_TX_DBM]);
 
   wh::buildSenderBleStatus(true, s, 30000, 30000, 0, 0, 0, false, out);  // exactly at the limit: still fresh
@@ -293,6 +350,7 @@ int main() {
   RUN_TEST(test_status_34_byte_tolerance);
   RUN_TEST(test_status_vehicle_block);
   RUN_TEST(test_status_body_block);
+  RUN_TEST(test_status_solar_block);
   RUN_TEST(test_result_mapping);
   RUN_TEST(test_status_none_received);
   RUN_TEST(test_status_fresh_and_stale);

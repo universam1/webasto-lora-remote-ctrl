@@ -32,15 +32,16 @@ constexpr uint8_t kInfoVersionAuth = 2;  // plain Info value: profile v2 (handsh
 enum Role : uint8_t { RoleReceiver = 0, RoleSender = 1 };
 enum Transport : uint8_t { TransportCan = 0, TransportWbus = 1, TransportNone = 2 };
 
-// Status (43 bytes, little endian). Fields are only appended, the version stays 1: readers accept
-// 34 bytes (no S_TX_DBM), 35 bytes (no vehicle block, 35..40) and 41 bytes (no body block, 41..42),
-// and treat missing fields as unknown.
+// Status (53 bytes, little endian). Fields are only appended, the version stays 1: readers accept
+// 34 bytes (no S_TX_DBM), 35 bytes (no vehicle block, 35..40), 41 bytes (no body block, 41..42) and
+// 43 bytes (no solar block, 43..52), and treat missing fields as unknown.
 // Sentinels: temperatures INT16_MIN, voltage 0, odometer 0xFFFFFFFF, rpm / speed 0xFFFF, fuel level 0xFF,
-// gear 0xFF.
-constexpr uint8_t kStatusLen = 43;
+// gear 0xFF, solar PV power / yield 0xFFFF, solar current INT16_MIN, solar state / error 0xFF.
+constexpr uint8_t kStatusLen = 53;
 constexpr uint8_t kStatusLenMin = 34;      // first layout, without S_TX_DBM
 constexpr uint8_t kStatusLenTx = 35;       // with S_TX_DBM, without the vehicle block
 constexpr uint8_t kStatusLenVehicle = 41;  // with the vehicle block, without the body block
+constexpr uint8_t kStatusLenBody = 43;     // with the body block, without the solar block
 enum StatusOff : uint8_t {
   S_VER = 0,            // u8 = 1
   S_FLAGS = 1,          // b0-2 phase, b3 bus awake, b4 climate active, b5 interior valid, b6 transport healthy, b7 ignition on
@@ -75,7 +76,18 @@ enum StatusOff : uint8_t {
                         // b7 TX power Auto is on (S_TX_DBM is then the current level), both devices
   S_GEAR = 42,          // u8 derived gear: 0 none (standing, clutch pressed, no match), 1..3, 4 higher (4th/5th),
                         // 0xFF unknown
+  // Solar block (receiver only, Victron SmartSolar MPPT record younger than kSolarMaxAgeMs; all unknown otherwise)
+  S_SOLAR_BATT_MV = 43, // u16 board battery voltage at the charger, 0 unknown
+  S_SOLAR_PV_W = 45,    // u16 PV power, 0xFFFF unknown
+  S_SOLAR_YIELD_WH = 47,// u16 yield today in Wh, 0xFFFF unknown
+  S_SOLAR_CURRENT_DA = 49,  // i16 battery current in 0.1 A (negative = discharge), INT16_MIN unknown
+  S_SOLAR_STATE = 51,   // u8 Victron device state, 0xFF unknown
+  S_SOLAR_ERROR = 52,   // u8 charger error code, 0 none, 0xFF unknown
 };
+constexpr uint16_t kSolarPvUnknown = 0xFFFF;
+constexpr uint16_t kSolarYieldUnknown = 0xFFFF;
+constexpr int16_t kSolarCurrentUnknown = INT16_MIN;
+constexpr uint8_t kSolarByteUnknown = 0xFF;
 constexpr uint16_t kRpmUnknown = 0xFFFF;
 constexpr uint16_t kSpeedUnknown = 0xFFFF;
 constexpr uint8_t kFuelUnknown = 0xFF;

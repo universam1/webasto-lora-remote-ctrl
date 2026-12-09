@@ -29,6 +29,7 @@ using namespace wh::hist;
 constexpr uint32_t kHeapLogPeriodMs = 60000;
 constexpr uint32_t kUnhealthyMs = 30000;  // heater transport silent for longer: slots are invalid
 constexpr uint32_t kNtpPollMs = 30000;
+constexpr uint32_t kVoltageMaxAgeMs = 600000;  // as in control_task.cpp: the 0x571 voltage stops with the bus
 constexpr uint8_t kPartSubtype = 0x40;
 
 class PartitionIo : public NorIo {
@@ -180,6 +181,13 @@ void historyService(uint32_t nowMs, const wh::SystemSnapshot& s) {
   smp.fuelUsedMl = h.fuelUsedMl;
   smp.interior_dC = s.interiorValid ? s.interior_dC : wh::kUnknownDC;
   smp.outside_dC = h.outside_dC.seen ? h.outside_dC.v : wh::kUnknownDC;
+  if (h.voltage_mV.fresh(nowMs, kVoltageMaxAgeMs)) smp.starter_mV = h.voltage_mV.v;
+  if (s.solar.fresh(nowMs, wh::kSolarMaxAgeMs)) {
+    const wvic::Solar& sol = s.solar.v;
+    smp.board_mV = sol.batt_mV;
+    if (sol.pvValid) smp.pv_W = sol.pv_W;
+    if (sol.yieldValid) smp.yield_Wh = sol.yield_Wh > 0xFFFEu ? 0xFFFEu : (uint16_t)sol.yield_Wh;
+  }
   Lock l;
   g_hist.advance(nowMs, smp);
 }

@@ -110,6 +110,13 @@
       <div class="kv"><span class="lbl">Bordnetz</span><span class="val" id="vVoltage">–</span><div class="spark-host" id="spVoltage"></div></div>
       <div class="kv"><span class="lbl">Heizleistung</span><span class="val" id="vPower">–</span><div class="spark-host" id="spPower"></div></div>
       <div class="kv"><span class="lbl" id="fuelLbl">Kraftstoff</span><span class="val" id="vFuel">–</span><span class="sub" id="vFuelSub"></span></div>
+      <div id="solarRows" hidden>
+        <div class="kv"><span class="lbl">Boardbatterie</span><span class="val" id="vSolarBatt">–</span><div class="spark-host" id="spSolarBatt"></div></div>
+        <div class="kv"><span class="lbl">Solar</span><span class="val" id="vSolarPv">–</span><span class="sub" id="vSolarYield"></span></div>
+        <div class="kv"><span class="lbl">Batteriestrom</span><span class="val" id="vSolarCurrent">–</span></div>
+        <div class="kv"><span class="lbl">Laderegler</span><span class="val" id="vSolarState">–</span></div>
+        <div class="kv" id="solarErrRow" hidden><span class="lbl">Ladereglerfehler</span><span class="val" id="vSolarError">–</span></div>
+      </div>
       <details class="more">
         <summary>Weitere Werte</summary>
         <div class="more-grid" id="moreGrid">
@@ -213,8 +220,16 @@
       <div class="chart noswipe" id="chPower"></div>
     </div>
     <div class="card chart-card">
-      <div class="ch-head"><h2>Bordspannung <span class="unit">V</span></h2></div>
+      <div class="ch-head"><h2>Starterbatterie <span class="unit">V</span></h2></div>
       <div class="chart noswipe" id="chVolt"></div>
+    </div>
+    <div class="card chart-card">
+      <div class="ch-head"><h2>Boardbatterie <span class="unit">V</span></h2></div>
+      <div class="chart noswipe" id="chBoard"></div>
+    </div>
+    <div class="card chart-card">
+      <div class="ch-head"><h2>Solarertrag <span class="unit">W</span></h2><span class="sub" id="solarYieldNote"></span></div>
+      <div class="chart noswipe" id="chSolar"></div>
     </div>
     <div class="card chart-card">
       <div class="ch-head"><h2>Verbrauch je Heizlauf <span class="unit">ml</span></h2><span class="sub" id="fuelTotal"></span></div>

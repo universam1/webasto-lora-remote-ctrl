@@ -122,7 +122,7 @@ inline DecodedStatus unpackLoraStatus(const proto::StatusPayload& p) {
   return d;
 }
 
-// --- BLE status v1 (43 bytes) ---
+// --- BLE status v1 (53 bytes) ---
 struct BleExtra {            // values that are not part of DecodedStatus
   int16_t engineCoolant_dC = kUnknownDC;
   uint16_t durationMin = 0, remainingMin = 0;
@@ -140,6 +140,13 @@ struct BleExtra {            // values that are not part of DecodedStatus
   bool bodyKnown = false, driverDoorOpen = false, lowBeam = false, reverseGear = false;
   bool blowerKnown = false, cabinBlowerOn = false;
   uint8_t gear = ble::kGearUnknownByte;
+  // Solar block (receiver only, Victron SmartSolar): unknown by default, the sender never fills it.
+  uint16_t solarBatt_mV = 0;
+  uint16_t solarPv_W = ble::kSolarPvUnknown;
+  uint16_t solarYield_Wh = ble::kSolarYieldUnknown;
+  int16_t solarCurrent_dA = ble::kSolarCurrentUnknown;
+  uint8_t solarState = ble::kSolarByteUnknown;
+  uint8_t solarError = ble::kSolarByteUnknown;
 };
 
 inline void packBleStatus(const DecodedStatus& d, const BleExtra& x, uint8_t out[ble::kStatusLen]) {
@@ -178,6 +185,12 @@ inline void packBleStatus(const DecodedStatus& d, const BleExtra& x, uint8_t out
                                   : 0) |
                      (x.blowerKnown ? (uint8_t)(0x40 | (x.cabinBlowerOn ? 0x08 : 0)) : 0) | (d.auxHeater ? 0x10 : 0) | (x.txAuto ? 0x80 : 0);
   out[ble::S_GEAR] = x.gear;
+  putU16(out + ble::S_SOLAR_BATT_MV, x.solarBatt_mV);
+  putU16(out + ble::S_SOLAR_PV_W, x.solarPv_W);
+  putU16(out + ble::S_SOLAR_YIELD_WH, x.solarYield_Wh);
+  putU16(out + ble::S_SOLAR_CURRENT_DA, (uint16_t)x.solarCurrent_dA);
+  out[ble::S_SOLAR_STATE] = x.solarState;
+  out[ble::S_SOLAR_ERROR] = x.solarError;
 }
 
 inline bool unpackBleStatus(const uint8_t* in, size_t len, DecodedStatus& d, BleExtra& x) {
@@ -226,7 +239,7 @@ inline bool unpackBleStatus(const uint8_t* in, size_t len, DecodedStatus& d, Ble
     x.clutchPressed = x.pedalsKnown && (v & 0x02);
     x.brakePressed = x.pedalsKnown && (v & 0x04);
   }
-  if (len >= ble::kStatusLen) {
+  if (len >= ble::kStatusLenBody) {
     const uint8_t b = in[ble::S_BODY];
     x.bodyKnown = b & 0x20;
     x.driverDoorOpen = x.bodyKnown && (b & 0x01);
@@ -237,6 +250,14 @@ inline bool unpackBleStatus(const uint8_t* in, size_t len, DecodedStatus& d, Ble
     d.auxHeater = b & 0x10;
     x.txAuto = b & 0x80;
     x.gear = in[ble::S_GEAR];
+  }
+  if (len >= ble::kStatusLen) {
+    x.solarBatt_mV = getU16(in + ble::S_SOLAR_BATT_MV);
+    x.solarPv_W = getU16(in + ble::S_SOLAR_PV_W);
+    x.solarYield_Wh = getU16(in + ble::S_SOLAR_YIELD_WH);
+    x.solarCurrent_dA = (int16_t)getU16(in + ble::S_SOLAR_CURRENT_DA);
+    x.solarState = in[ble::S_SOLAR_STATE];
+    x.solarError = in[ble::S_SOLAR_ERROR];
   }
   return true;
 }

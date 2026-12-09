@@ -252,7 +252,31 @@
     "Temperaturverlauf": "Temperature history",
     "Heizleistung in kW": "Heater power in kW",
     "Leistung": "Power",
-    "Bordspannung in Volt": "Supply voltage in volts",
+    "Spannung der Starterbatterie in Volt": "Starter battery voltage in volts",
+    "Starterbatterie": "Starter battery",
+    "Boardbatterie": "House battery",
+    "Solarertrag": "Solar yield",
+    "Solar": "Solar",
+    "Batteriestrom": "Battery current",
+    "Laderegler": "Charger",
+    "Ladereglerfehler": "Charger error",
+    "Ertrag heute {0} Wh": "Yield today {0} Wh",
+    "Spannung der Boardbatterie in Volt": "House battery voltage in volts",
+    "Solarleistung in Watt": "Solar power in watts",
+    "Laderegler-Zustand {0}": "Charger state {0}",
+    "Sparmodus": "Low power",
+    "Laden (Bulk)": "Charging (bulk)",
+    "Laden (Absorption)": "Charging (absorption)",
+    "Erhaltungsladung (Float)": "Maintenance charge (float)",
+    "Lagerung": "Storage",
+    "Ausgleichsladung": "Equalize",
+    "Wechselrichter": "Inverting",
+    "Netzteil": "Power supply",
+    "Startet": "Starting up",
+    "Laden (wiederholte Absorption)": "Charging (repeated absorption)",
+    "Regeneration": "Recondition",
+    "Batterie geschützt": "Battery safe",
+    "Externe Steuerung": "External control",
     "Spannung": "Voltage",
     "Gesamt {0} ml": "Total {0} ml",
     "Verbrauch je Heizlauf in ml": "Fuel per heating run in ml",
@@ -458,7 +482,7 @@
     "Lauf": "Run"
   };
 
-  var CSV_HEAD_EN = ['Time', 'Phase', 'Phase_Text', 'Power_W', 'Fuel_ml', 'Coolant_C', 'Inside_C', 'Outside_C', 'Voltage_V', 'Climate_Status', 'Target_C', 'Gap'];
+  var CSV_HEAD_EN = ['Time', 'Phase', 'Phase_Text', 'Power_W', 'Fuel_ml', 'Coolant_C', 'Inside_C', 'Outside_C', 'Voltage_V', 'Climate_Status', 'Target_C', 'Gap', 'Solar_Batt_V', 'Solar_PV_W', 'Solar_Yield_Wh'];
 
   function detect() {
     if (!root.document) return 'de';

@@ -108,7 +108,7 @@ Text in the MFA+ now works in the car over the audio page 0x66C, without a clust
 - Check on both boards that WPA2-PSK and BLE still work with the mbedTLS and WPA3 trims in `sdkconfig.defaults` (FW 2.0.4). PEAP and the HTTPS update work with them (FW 2.0.5, both boards). The TLS-PSK options (`CONFIG_MBEDTLS_PSK_MODES`) stay on, a build without them is not tested.
 - Arduino 4.0 / ESP-IDF 6.1.1 (pioarduino): branch `poc/arduino4` builds sender and receiver. With the same trims it needs about 145 KB more flash and 4 KB more static RAM than IDF 4.4, so the receiver would likely allocate only half of the history (`REDUCED`), and the PEAP heap peak under mbedTLS 4 is not measured. Compared with esp-nimble-cpp, the Arduino 4.0 BLE library needs about 43 KB more flash on NimBLE and about 250 KB more flash and 11 KB more RAM on Bluedroid, so esp-nimble-cpp stays.
 - History in flash, open checks (FW 2.2.0, not measured on hardware):
-  - A sector erase stalls both cores for about 30 to 50 ms (flash cache off), once per 408 buckets (about every 13 h). Check that the CAN controller's receive buffer covers it on a busy bus (`CONFIG_TWAI_ISR_IN_IRAM`).
+  - A sector erase stalls both cores for about 30 to 50 ms (flash cache off), once per 226 buckets (about every 7.5 h). Check that the CAN controller's receive buffer covers it on a busy bus (`CONFIG_TWAI_ISR_IN_IRAM`).
   - Time of the boot scan of all sector headers (`[hist] flash log ... opened in N ms`).
   - Duration of a full download over BLE, and the PWA with 65535 records.
   - SNTP on the PEAP network: public NTP may be blocked there; use the DHCP-provided server.
