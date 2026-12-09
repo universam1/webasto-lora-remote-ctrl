@@ -9,7 +9,7 @@
 //  OP_STOP (2)      Stop           Stop
 //  OP_CLIMATE_SET   ClimateSet     ClimateSet (targetC 10..24, minutes 10..480)
 //  OP_CLIMATE_OFF   ClimateOff     ClimateOff
-//  OP_QUERY (5)     Query          QueryStatus
+//  OP_QUERY (5)     Query          QueryWake
 //  OP_TX_POWER (6)  TxPower        no LoRa command: the sender sets its own radio, rejected here
 // RunMinutes has no BLE op (serial "run <min>" only). Anything else: Unsupported.
 #include <stdint.h>
@@ -33,7 +33,7 @@ inline bool bleCommandToPayload(const rt::Command& c, uint16_t defaultRunMinutes
       p.kind = proto::CommandKind::Stop;
       break;
     case rt::CmdType::Query:
-      p.kind = proto::CommandKind::QueryStatus;
+      p.kind = proto::CommandKind::QueryWake;  // the PWA button: a person asked, wake the bus
       break;
     case rt::CmdType::ClimateSet:
       if (c.targetC < kBleClimateMinC || c.targetC > kBleClimateMaxC) return false;

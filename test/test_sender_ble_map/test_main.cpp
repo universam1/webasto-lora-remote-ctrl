@@ -25,7 +25,7 @@ void test_command_mapping() {
   TEST_ASSERT_TRUE(p.kind == proto::CommandKind::Stop);
   TEST_ASSERT_EQUAL_UINT16(0, p.minutes);
   TEST_ASSERT_TRUE(wh::bleCommandToPayload(cmd(rt::CmdType::Query), 45, p));
-  TEST_ASSERT_TRUE(p.kind == proto::CommandKind::QueryStatus);
+  TEST_ASSERT_TRUE(p.kind == proto::CommandKind::QueryWake);  // the PWA button: a person asked
   TEST_ASSERT_TRUE(wh::bleCommandToPayload(cmd(rt::CmdType::ClimateOff), 45, p));
   TEST_ASSERT_TRUE(p.kind == proto::CommandKind::ClimateOff);
   TEST_ASSERT_TRUE(wh::bleCommandToPayload(cmd(rt::CmdType::ClimateSet, 21, 90), 45, p));

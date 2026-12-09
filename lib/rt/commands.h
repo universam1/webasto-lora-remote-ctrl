@@ -11,7 +11,7 @@ enum class CmdType : uint8_t { Heat = 1, Stop = 2, Query = 3, ClimateSet = 4, Cl
 struct Command {
   Source src;
   CmdType type;
-  uint8_t targetC;
+  uint8_t targetC;  // TxPower: dBm. Query: 1 = wake the bus (LoRa QueryWake), the other sources wake always
   uint8_t tag;
   uint16_t minutes;
   uint16_t loraSeq;

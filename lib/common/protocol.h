@@ -36,6 +36,7 @@ enum class CommandKind : uint8_t {
   QueryStatus = 4,  // Request a status poll without starting the heater
   ClimateSet = 5,   // Enable climate control: targetC (10..24), minutes = session duration (10..480)
   ClimateOff = 6,   // Disable climate control (does not stop the heater)
+  QueryWake = 7,    // Like QueryStatus, and the receiver wakes the vehicle bus for fresh values (a person asked)
 };
 
 enum class HeaterState : uint8_t {

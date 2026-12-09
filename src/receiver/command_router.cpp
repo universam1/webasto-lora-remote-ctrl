@@ -77,7 +77,17 @@ void CommandRouter::route(const rt::Command& c, uint32_t now) {
     case rt::CmdType::Query:
       // A LoRa query is answered by its own result event (forceNow); do not send twice.
       if (c.src != rt::Source::Lora) sink_.forceStatus();
-      emit(r, (uint8_t)wh::CmdResult::Ok, 3);
+      emit(r, (uint8_t)wh::CmdResult::Ok, 3);  // answer first: a wake takes seconds and the sender retries after 5 s
+      // A person asked (menu, PWA, Home Assistant, LoRa QueryWake): wake the bus for fresh values and send them
+      // as a second status. The sender's keep-alive is a plain QueryStatus and never wakes it. A busy heater means
+      // the bus is in use already; nothing is parked.
+      if (c.src != rt::Source::Lora || c.targetC == 1) {
+        heater::HeaterRequest w;
+        w.kind = wh::CmdKind::Wake;
+        w.src = static_cast<heater::Source>(c.src);
+        w.tag = c.tag;
+        if (!heater_.snapshot().busAwake) heater_.submit(w);
+      }
       break;
     case rt::CmdType::ClimateSet: {
       wh::ClimateSettings s = climate_.settings();
@@ -131,7 +141,12 @@ void CommandRouter::service(uint32_t now) {
 }
 
 void CommandRouter::onHeaterEvent(const heater::HeaterEvent& ev, uint32_t now) {
-  if (ev.req.kind == wh::CmdKind::Wake) return;  // internal, nobody waits for it
+  if (ev.req.kind == wh::CmdKind::Wake) {
+    // The poll wake and the climate wake are internal, nobody waits for them. The wake of a query is: the
+    // bus is awake now, so send the fresh values as a status.
+    if (ev.req.src != heater::Source::Climate) sink_.forceStatus();
+    return;
+  }
   if (ev.req.src == heater::Source::Climate) {
     climate_.notifyStartResult(now, ev.result);
     return;

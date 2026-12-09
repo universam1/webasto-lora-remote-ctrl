@@ -52,7 +52,7 @@ Sequence counters:
 
 | Offset | Field | Content |
 |---|---|---|
-| 0 | kind | 1 Stop, 2 Start, 3 RunMinutes, 4 QueryStatus, 5 ClimateSet, 6 ClimateOff |
+| 0 | kind | 1 Stop, 2 Start, 3 RunMinutes, 4 QueryStatus, 5 ClimateSet, 6 ClimateOff, 7 QueryWake |
 | 1 | targetC | ClimateSet: 10..24 degC, otherwise 0 |
 | 2 | minutes (u16) | ClimateSet: session length 10..480. Start and RunMinutes: 1..480, ignored over CAN. Otherwise 0 |
 | 4 | txDbm | LoRa TX power the sender used for this transmission, 2..20 dBm, 0 unknown. The receiver answers at this level in TX power Auto, see [radio.md](radio.md) |
