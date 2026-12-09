@@ -90,7 +90,7 @@ Settings and timing, all in `ClimateSettings` and `ClimateParams`:
 | Back-off after the first and second failed start | 2 min, 5 min | `backoffMs[0]`, `backoffMs[1]` |
 | Invalid interior sensor before `SensorFault` | 5 min | `sensorInvalidGraceMs` |
 | Board battery lockout on, off | below 11500 mV, above 11800 mV | `lowBoard_mV`, `lowBoardRecover_mV` |
-| Age after which the board battery voltage is ignored | 5 min (Victron), 10 min (W-BUS supply) | `kSolarMaxAgeMs`, `kBoardMaxAgeMs` in `heater_types.h` |
+| Age after which the board battery voltage is ignored | 5 min (Victron; MQTT 13 h, `kSolarMqttMaxAgeMs`), 10 min (W-BUS supply) | `kSolarMaxAgeMs`, `kBoardMaxAgeMs` in `heater_types.h` |
 | Wait before the next bus wake request | 15 min | `busWakeRetryMs` |
 | Save of the remaining session time | every 15 min | `kRemainingSaveMs` in `control_task.cpp` |
 

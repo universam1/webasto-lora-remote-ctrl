@@ -50,7 +50,7 @@ The receiver build publishes its state to an MQTT broker and accepts commands fr
 ### State publishing
 
 - `state` is published on change at most every 10 s, and at least every 60 s. It is also published at once after a reconnect, after a command result, after a duration was stored while the climate was off, and when the power task asks for it.
-- Values that are unknown or stale are omitted from the JSON. Home Assistant shows them as unknown through the `is defined` check in each value template.
+- Values that are unknown or stale are omitted from the JSON. A field whose source reports only in short windows while the car sleeps (the solar block and the board battery) must stay in the document for the full `expire_after` (13 h). A shorter freshness limit drops it from the retained document and the entity shows unknown. Home Assistant shows them as unknown through the `is defined` check in each value template.
 - Freshness: outside temperature, starter battery, ignition, engine running and engine coolant are omitted when older than 10 min. Engine speed, vehicle speed, clutch, brake and the door, low beam and reverse signals are omitted when older than 5 s. The cabin blower needs the ignition seen within the last 120 s and on. Odometer and fuel level stay after the last value, also while parked.
 - `state` is retained, so Home Assistant has the last document right after its own restart. The entities have no `availability_topic`, so they keep the last value while the receiver sleeps. Sensors and binary sensors carry `expire_after` 46800 s (13 h: the 12 h passive interval plus 1 h), so they turn unavailable when the receiver has not reported for that long. `update_status` does not expire.
 
@@ -66,8 +66,8 @@ The receiver build publishes its state to an MQTT broker and accepts commands fr
 | `aux_heater` | boolean | Zuheizer run, the phase stays `heating`, see `docs/can/komfort.md` |
 | `outside`, `interior` | number, degC | interior is the DS18B20 |
 | `starter_battery` | number, V | starter battery voltage from the CAN (0x571), omitted when older than 10 min |
-| `board_battery` | number, V | board battery voltage from the Victron charger, see [ble-pwa.md](ble-pwa.md) (Victron SmartSolar); in the W-BUS build the heater supply. Omitted when no record arrived in the last 5 min |
-| `solar_current` | number, A | board battery charge current, negative = discharge. All `solar_*` fields are omitted when no record arrived in the last 5 min |
+| `board_battery` | number, V | board battery voltage from the Victron charger, see [ble-pwa.md](ble-pwa.md) (Victron SmartSolar); in the W-BUS build the heater supply. Omitted when no record arrived within 13 h (`kSolarMqttMaxAgeMs`) |
+| `solar_current` | number, A | board battery charge current, negative = discharge. All `solar_*` fields are omitted when no record arrived within 13 h (`kSolarMqttMaxAgeMs`, equal to `expire_after`), so they stay valid while the car sleeps |
 | `solar_power_w` | integer, W | PV power |
 | `solar_yield` | number, kWh | yield today |
 | `solar_state` | `off`, `low_power`, `fault`, `bulk`, `absorption`, `float`, `storage`, `equalize`, `starting`, `external_control` | omitted for other values |
