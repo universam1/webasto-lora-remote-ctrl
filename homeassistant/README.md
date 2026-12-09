@@ -8,7 +8,7 @@ Only core cards are used (`markdown`, `shortcut`, `tile`, `heading`, `history-gr
 
 - Übersicht: state sentence ("Heizt", "Aus", "Nachlauf", "Lüftet", "Zuheizer läuft", "Klima: Ziel erreicht", "Klima wartet", "Keine Verbindung" or the error title) with interior and target temperature, Heizen and Aus buttons, error box (only on an error), value tiles, and the groups Heizung and Fahrzeug under "Weitere Werte" (Fahrzeug hidden while no vehicle value arrives).
 - Klima: session state, Klima starten and Klima aus, target (only while a session runs) and duration.
-- Verlauf: history graphs over 2, 12 and 24 hours for temperatures, heating power, heater and session state, board voltage and fuel used per run.
+- Verlauf: history graphs over 2, 12 and 24 hours for temperatures, heating power, heater and session state, starter battery and fuel used per run.
 - Fahrzeug: rpm and speed gauges and tiles for ignition, engine, engine coolant, fuel level, odometer and Zuheizer. A card is hidden while its entity is `unavailable`.
 
 ## Controls and confirmations
@@ -41,14 +41,14 @@ The entity IDs are the ones Home Assistant creates from the discovery device "We
 | `sensor.webasto_thermotop_c_heater_state` | state (off, heating, run_on, ventilating, error) |
 | `sensor.webasto_thermotop_c_heater_error` | error code (`code_1` … `code_6`) and help text |
 | `sensor.webasto_thermotop_c_interior_temperature`, `_outside_temperature`, `_coolant_temperature` | temperatures |
-| `sensor.webasto_thermotop_c_board_voltage`, `_heating_power`, `_fuel_used`, `_fuel_rate` | heater values |
+| `sensor.webasto_thermotop_c_board_voltage` (starter battery, the entity id keeps its old name), `_heating_power`, `_fuel_used`, `_fuel_rate` | heater values |
 | `sensor.webasto_thermotop_c_last_command_source`, `_lora_rssi` | Letzter Befehl, Funk (diagnostic sensors, only with `MQTT_ENABLE_DIAGNOSTIC_SENSORS`) |
 | `binary_sensor.webasto_thermotop_c_bus_awake` | Verbindung zur Heizung, "Bus schläft" |
 | `binary_sensor.webasto_thermotop_c_auxiliary_heater_engine_running` | "Zuheizer läuft" |
 | `sensor.webasto_thermotop_c_engine_speed`, `_vehicle_speed`, `_engine_coolant_temperature`, `_fuel_level`, `_odometer`, `_gear_derived` | vehicle values (receiver CAN only) |
 | `binary_sensor.webasto_thermotop_c_ignition`, `_engine_running`, `_clutch_pressed`, `_brake_pressed`, `_driver_door_open`, `_low_beam`, `_reverse_gear`, `_cabin_blower` | vehicle values (receiver CAN only) |
 
-Values that are missing show "–". The MQTT state JSON carries `climate` (pause, sensor fault, low voltage, failed start) and `remaining`, but discovery publishes no entities for them, so the dashboard cannot show "Klima pausiert" or "Klima bis …" the way the PWA does. "Klima: Ziel erreicht" is derived from interior temperature ≥ target.
+Values that are missing show "–". The MQTT state JSON carries `climate` (pause, sensor fault, low board battery, failed start) and `remaining`, but discovery publishes no entities for them, so the dashboard cannot show "Klima pausiert" or "Klima bis …" the way the PWA does. "Klima: Ziel erreicht" is derived from interior temperature ≥ target.
 
 ## Import
 

@@ -54,7 +54,7 @@ enum StatusOff : uint8_t {
   S_OUTSIDE_DC = 12,    // i16
   S_COOLANT_DC = 14,    // i16 (heater coolant)
   S_ENGINE_DC = 16,     // i16 (engine coolant, 0x35B)
-  S_VOLTAGE_MV = 18,    // u16
+  S_STARTER_MV = 18,    // u16 starter battery voltage (CAN 0x571), 0 unknown
   S_ODOMETER_KM = 20,   // u32
   S_TARGET_C = 24,      // u8
   S_DURATION_MIN = 25,  // u16 (configured)
@@ -76,8 +76,9 @@ enum StatusOff : uint8_t {
                         // b7 TX power Auto is on (S_TX_DBM is then the current level), both devices
   S_GEAR = 42,          // u8 derived gear: 0 none (standing, clutch pressed, no match), 1..3, 4 higher (4th/5th),
                         // 0xFF unknown
-  // Solar block (receiver only, Victron SmartSolar MPPT record younger than kSolarMaxAgeMs; all unknown otherwise)
-  S_SOLAR_BATT_MV = 43, // u16 board battery voltage at the charger, 0 unknown
+  // Board battery and solar block (receiver only; Victron SmartSolar MPPT record younger than kSolarMaxAgeMs, with the
+  // W-BUS build the board voltage is the heater supply; all unknown otherwise)
+  S_BOARD_MV = 43,      // u16 board battery voltage, 0 unknown
   S_SOLAR_PV_W = 45,    // u16 PV power, 0xFFFF unknown
   S_SOLAR_YIELD_WH = 47,// u16 yield today in Wh, 0xFFFF unknown
   S_SOLAR_CURRENT_DA = 49,  // i16 battery current in 0.1 A (negative = discharge), INT16_MIN unknown

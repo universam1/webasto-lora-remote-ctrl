@@ -132,7 +132,7 @@ Text in the MFA+ now works in the car over the audio page 0x66C, without a clust
 
 ## MQTT and Home Assistant ([mqtt-ha.md](mqtt-ha.md))
 
-- Add discovery entities for the climate status (`state.climate`: off, idle, starting, heater_running, pause, sensor_fault, low_voltage, failed) and the remaining session time (`state.remaining`, min). The JSON already carries both, so the dashboard cannot show "Klima pausiert" or "Klima bis ..." only for lack of entities.
+- Add discovery entities for the climate status (`state.climate`: off, idle, starting, heater_running, pause, sensor_fault, low_board_battery, failed) and the remaining session time (`state.remaining`, min). The JSON already carries both, so the dashboard cannot show "Klima pausiert" or "Klima bis ..." only for lack of entities.
 - The MQTT user name and password go over plain TCP. Add TLS (port 8883) if the broker is not on a trusted network.
 
 ## BLE and PWA ([ble-pwa.md](ble-pwa.md))
@@ -148,7 +148,6 @@ Victron SmartSolar readout (FW 2.7.1, [ble-pwa.md](ble-pwa.md), section Victron 
 - Hold a key set, power-cycle the receiver, and check `[victron] key from NVS`, then clear the key from the PWA and check that the SOLAR page and the MQTT fields disappear and the next passive window does not start the scan.
 - Home Assistant: the six `solar_*` entities appear without a key and stay unknown; check the unit and class of `solar_yield` (kWh, `total_increasing`) in the energy view.
 - Confirm the VictronConnect menu path in the PWA hint text ("Produktinfo, Instant Readout").
-- Does the SOLAR OLED page need a Fuel-style full-screen version for the heater-on pages? Today it exists only on the idle home pages.
 
 - Measure the PWA handshake on Android (Chrome) against a real receiver and sender: connect time, handshake time, free heap after connect.
 - Test a wrong passphrase in the PWA end to end (expected: "Passphrase falsch", no retry loop).

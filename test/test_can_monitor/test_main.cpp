@@ -42,7 +42,7 @@ void test_dispatch_status_and_signals() {
   m.onFrame(simple(kIdIgnition, 0x87), 1000);
   m.onFrame(simple(kIdEngine, 0, 0, 0, 149), 1000);
   m.onFrame(simple(kIdOutside, 0, 0, 0, 0, 120), 1000);
-  TEST_ASSERT_EQUAL_UINT16(13200, s.voltage_mV.v);
+  TEST_ASSERT_EQUAL_UINT16(13200, s.starter_mV.v);
   TEST_ASSERT_EQUAL_UINT32(296314, s.odometer_km.v);
   TEST_ASSERT_TRUE(s.ignitionOn.v);
   TEST_ASSERT_FALSE(s.engineRunning.v);
@@ -163,15 +163,15 @@ void test_staleness_windows() {
   m.onFrame(simple(kIdEngine, 0, 0, 0, 100), 0);
   m.onFrame(simple(kIdIgnition, 0x87), 0);
   const HeaterSnapshot& s = m.snapshot();
-  TEST_ASSERT_TRUE(s.voltage_mV.fresh(kVoltageMaxAgeMs, kVoltageMaxAgeMs));
-  TEST_ASSERT_FALSE(s.voltage_mV.fresh(kVoltageMaxAgeMs + 1, kVoltageMaxAgeMs));
+  TEST_ASSERT_TRUE(s.starter_mV.fresh(kStarterMaxAgeMs, kStarterMaxAgeMs));
+  TEST_ASSERT_FALSE(s.starter_mV.fresh(kStarterMaxAgeMs + 1, kStarterMaxAgeMs));
   TEST_ASSERT_TRUE(s.outside_dC.fresh(kOutsideMaxAgeMs, kOutsideMaxAgeMs));
   TEST_ASSERT_FALSE(s.outside_dC.fresh(kOutsideMaxAgeMs + 1, kOutsideMaxAgeMs));
   TEST_ASSERT_FALSE(s.odometer_km.fresh(kOdometerMaxAgeMs + 1, kOdometerMaxAgeMs));
   TEST_ASSERT_TRUE(s.engineCoolant_dC.fresh(kEngineMaxAgeMs, kEngineMaxAgeMs));
   TEST_ASSERT_FALSE(s.engineCoolant_dC.fresh(kEngineMaxAgeMs + 1, kEngineMaxAgeMs));
   TEST_ASSERT_FALSE(s.ignitionOn.fresh(kIgnitionMaxAgeMs + 1, kIgnitionMaxAgeMs));
-  TEST_ASSERT_EQUAL_UINT32(600000, kVoltageMaxAgeMs);
+  TEST_ASSERT_EQUAL_UINT32(600000, kStarterMaxAgeMs);
   TEST_ASSERT_EQUAL_UINT32(1800000, kOutsideMaxAgeMs);
   TEST_ASSERT_EQUAL_UINT32(120000, kEngineMaxAgeMs);
 }

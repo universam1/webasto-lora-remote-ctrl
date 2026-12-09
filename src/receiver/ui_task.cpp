@@ -13,7 +13,6 @@
 #include "prov_control.h"
 #endif
 #include "oled_home.h"
-#include "oled_pages.h"
 #include "oled_ui.h"
 #include "project_config.h"
 #include "receiver_ctx.h"
@@ -33,7 +32,6 @@ namespace {
 constexpr uint32_t kPollMs = 20;
 
 OledUi g_ui;
-OledPages g_pages;
 OledHome g_home;
 wh::HomeNav g_nav;
 wh::OledOverlay g_overlay;
@@ -127,8 +125,8 @@ void printStatus() {
                 (unsigned)s.climateRemainingMin, s.interiorValid ? "" : "invalid");
   if (s.interiorValid) Serial.printf("%.1fC", s.interior_dC / 10.0f);
   Serial.println();
-  Serial.printf("[status] vehicle ign=%s voltage=%s panel5D3=%s lastCmd id=%u result=%u\n",
-                h.ignitionOn.seen ? (h.ignitionOn.v ? "on" : "off") : "?", h.voltage_mV.seen ? "seen" : "none",
+  Serial.printf("[status] vehicle ign=%s starter=%s panel5D3=%s lastCmd id=%u result=%u\n",
+                h.ignitionOn.seen ? (h.ignitionOn.v ? "on" : "off") : "?", h.starter_mV.seen ? "seen" : "none",
                 h.panelByte0.seen ? "seen" : "none", (unsigned)s.lastCmdId, (unsigned)s.lastCmdResult);
 }
 
@@ -271,13 +269,10 @@ wh::HomeInput makeHomeInput(const wh::SystemSnapshot& s, bool haveSnap) {
     return in;
   }
   const wh::HeaterSnapshot& h = s.heater;
-  in.battValid = s.battValid;
-  in.batt_mV = s.batt_mV;
-  if (s.solar.fresh(s.nowMs, wh::kSolarMaxAgeMs)) {
-    in.solarValid = true;
-    in.solarBatt_mV = s.solar.v.batt_mV;
-    in.solarPvValid = s.solar.v.pvValid;
-    in.solarPv_W = s.solar.v.pv_W;
+  in.boardValid = wh::boardVoltage_mV(s, in.board_mV);
+  if (s.solar.fresh(s.nowMs, wh::kSolarMaxAgeMs) && s.solar.v.pvValid) {
+    in.pvValid = true;
+    in.pv_W = s.solar.v.pv_W;
   }
   in.p = wh::makeOledInput(s);
   in.haveData = true;
@@ -390,8 +385,6 @@ void uiTaskFn(void*) {
         g_home.drawOverlay(g_overlay);
       } else if (menuOpen) {
         drawMenu();
-      } else if (haveSnap && g_pages.update(now, snap)) {
-        // full screen heater pages own the display (one page every 3 s, large font)
       } else {
         drawNormal(now, homeIn);
       }
@@ -408,7 +401,6 @@ void startUiTask() {
   g_ui.setLine(0, "Webasto Receiver");
   g_ui.setLine(1, "Start...");
   g_ui.render();
-  g_pages.begin(g_ui.display());
   g_home.begin(g_ui.display());
   g_menu.begin(MENU_BUTTON_PIN);
   #if defined(ENABLE_BLE) && ENABLE_BLE

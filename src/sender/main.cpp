@@ -352,7 +352,7 @@ static const char *climateStatusToStr(wh::ClimateStatus s)
   case wh::ClimateStatus::HeaterRunning: return UI_TXT("heizt", "heating");
   case wh::ClimateStatus::Pause: return UI_TXT("Pause", "pause");
   case wh::ClimateStatus::SensorFault: return UI_TXT("Sensor def.", "sensor fault");
-  case wh::ClimateStatus::LowVoltage: return UI_TXT("Spannung", "voltage");
+  case wh::ClimateStatus::LowBoardBattery: return UI_TXT("Boardbatt.", "board batt.");
   case wh::ClimateStatus::Failed: return UI_TXT("fehlgeschl.", "failed");
   default: return "?";
   }
@@ -559,15 +559,15 @@ static void renderOled(uint32_t now)
   in.haveData = gStatusRxMs != 0;
   in.loraOk = gLoraOk;
   in.stale = in.haveData && ageMs > kSenderInactiveHintMs;
-  in.battValid = gBatt.valid();
-  in.batt_mV = gBatt.mV();
+  in.remoteCellValid = gBatt.valid();  // the cell of this remote control
+  in.remoteCell_mV = gBatt.mV();
   in.rssiValid = in.haveData;
   in.rssi_dBm = gStatus.rssi;
   in.snrValid = in.haveData;
   in.snr_dB = gStatus.snr;
   if (in.haveData)
   {
-    wh::OledPageInput &p = in.p;
+    wh::OledInput &p = in.p;
     p.phase = gStatus.phase;
     p.powerW = gStatus.powerW;
     p.fuelUsedMl = gStatus.fuelUsedMl;
@@ -577,8 +577,8 @@ static void renderOled(uint32_t now)
     p.interiorValid = gStatus.interiorValid && gStatus.interior_dC != wh::kUnknownDC;
     p.outside_dC = gStatus.outside_dC;
     p.outsideValid = gStatus.outside_dC != wh::kUnknownDC;
-    p.voltage_mV = gStatus.voltage_mV;
-    p.voltageValid = gStatus.voltage_mV != 0;
+    p.starter_mV = gStatus.starter_mV;
+    p.starterValid = gStatus.starter_mV != 0;
     p.climateActive = gStatus.climateActive;
     p.climateStatus = gStatus.climateStatus;
     p.climateTargetC = gStatus.climateTargetC;

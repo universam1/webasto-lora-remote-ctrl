@@ -17,7 +17,7 @@ static wh::SystemSnapshot full() {
   s.heater.fuelUsedMl = 123;
   s.heater.coolant_dC = 712;
   s.heater.outside_dC.set(85, 99000);
-  s.heater.voltage_mV.set(12800, 99000);
+  s.heater.starter_mV.set(12800, 99000);
   s.heater.odometer_km.set(296314, 99000);
   s.heater.ignitionOn.set(false, 99000);
   s.interiorValid = true;
@@ -36,7 +36,7 @@ void test_state_json_full() {
   TEST_ASSERT_TRUE(n > 0);
   TEST_ASSERT_EQUAL_STRING(
       "{\"phase\":\"heating\",\"power_w\":4802,\"fuel_ml\":123,\"fuel_lph\":0.56,\"coolant\":71.2,"
-      "\"aux_heater\":false,\"outside\":8.5,\"interior\":14.3,\"voltage\":12.80,\"odometer\":296314,\"error\":\"none\","
+      "\"aux_heater\":false,\"outside\":8.5,\"interior\":14.3,\"starter_battery\":12.80,\"odometer\":296314,\"error\":\"none\","
       "\"bus_awake\":true,\"ign\":false,\"climate\":\"heater_running\",\"climate_active\":true,"
       "\"target\":20,\"duration\":120,\"remaining\":97,\"assumed\":false}",
       b);
@@ -46,7 +46,7 @@ void test_state_json_solar() {
   wh::SystemSnapshot s = full();
   wvic::Solar v;
   v.state = 4;
-  v.batt_mV = 13880;
+  v.board_mV = 13880;
   v.currentValid = true;
   v.current_dA = -14;
   v.pvValid = true;
@@ -56,18 +56,22 @@ void test_state_json_solar() {
   s.solar.set(v, s.nowMs - 1000);
   char b[600];
   TEST_ASSERT_TRUE(buildStateJson(s, b, sizeof b) > 0);
-  TEST_ASSERT_NOT_NULL(strstr(b, "\"solar_batt\":13.88,\"solar_current\":-1.4,\"solar_power_w\":19,\"solar_yield\":0.03,"
+  TEST_ASSERT_NOT_NULL(strstr(b, "\"board_battery\":13.88"));  // the voltage is the board battery, not a solar field
+  TEST_ASSERT_NULL(strstr(b, "solar_batt"));
+  TEST_ASSERT_NOT_NULL(strstr(b, "\"solar_current\":-1.4,\"solar_power_w\":19,\"solar_yield\":0.03,"
                                  "\"solar_state\":\"absorption\",\"solar_error\":0,"));
   v.currentValid = v.pvValid = v.yieldValid = false;
   v.state = 99;
   s.solar.set(v, s.nowMs - 1000);
   buildStateJson(s, b, sizeof b);
-  TEST_ASSERT_NOT_NULL(strstr(b, "\"solar_batt\":13.88,\"solar_error\":0,"));
+  TEST_ASSERT_NOT_NULL(strstr(b, "\"board_battery\":13.88"));
+  TEST_ASSERT_NOT_NULL(strstr(b, "\"solar_error\":0,"));
   TEST_ASSERT_NULL(strstr(b, "solar_current"));
   TEST_ASSERT_NULL(strstr(b, "solar_state"));
-  s.solar.set(v, s.nowMs - wh::kSolarMaxAgeMs - 1);  // stale: all solar fields omitted
+  s.solar.set(v, s.nowMs - wh::kSolarMaxAgeMs - 1);  // stale: all solar fields and the board battery omitted
   buildStateJson(s, b, sizeof b);
   TEST_ASSERT_NULL(strstr(b, "solar_"));
+  TEST_ASSERT_NULL(strstr(b, "board_battery"));
   buildStateJson(full(), b, sizeof b);
   TEST_ASSERT_NULL(strstr(b, "solar_"));  // no record at all
 }
@@ -75,8 +79,6 @@ void test_state_json_solar() {
 void test_state_json_worst_case_fits_the_net_task_buffer() {
   wh::SystemSnapshot s = full();
   const uint32_t t = s.nowMs - 100;
-  s.battValid = true;
-  s.batt_mV = 3925;
   s.heater.engineRunning.set(true, t);
   s.heater.engineCoolant_dC.set(-123, t);
   s.heater.engineRpm.set(6543, t);
@@ -92,7 +94,7 @@ void test_state_json_worst_case_fits_the_net_task_buffer() {
   wvic::Solar v;
   v.state = 245;
   v.error = 255;
-  v.batt_mV = 13880;
+  v.board_mV = 13880;
   v.currentValid = v.pvValid = v.yieldValid = true;
   v.current_dA = -1234;
   v.pv_W = 65535;
@@ -118,15 +120,22 @@ void test_state_json_unknowns_omitted() {
   TEST_ASSERT_NOT_NULL(strstr(b, "\"bus_awake\":false"));
 }
 
-void test_state_json_battery() {
+void test_state_json_batteries() {
   wh::SystemSnapshot s = full();
-  char b[500];
+  char b[600];
   buildStateJson(s, b, sizeof b);
-  TEST_ASSERT_NULL(strstr(b, "battery"));  // no own battery measured
-  s.battValid = true;
-  s.batt_mV = 3925;
+  TEST_ASSERT_NOT_NULL(strstr(b, "\"starter_battery\":12.80"));  // CAN 0x571
+  TEST_ASSERT_NULL(strstr(b, "board_battery"));  // no Victron record, no W-BUS value
+  TEST_ASSERT_NULL(strstr(b, "\"battery\""));  // the receiver has no cell of its own
+  s.heater.board_mV.set(13100, s.nowMs - 100);  // W-BUS build: the heater supply
   buildStateJson(s, b, sizeof b);
-  TEST_ASSERT_NOT_NULL(strstr(b, "\"battery\":3.93"));
+  TEST_ASSERT_NOT_NULL(strstr(b, "\"board_battery\":13.10"));
+  wvic::Solar v;
+  v.board_mV = 13880;
+  s.solar.set(v, s.nowMs - 100);  // the Victron record wins
+  buildStateJson(s, b, sizeof b);
+  TEST_ASSERT_NOT_NULL(strstr(b, "\"board_battery\":13.88"));
+  TEST_ASSERT_NULL(strstr(b, "solar_batt"));
 }
 
 void test_state_json_stale_and_negative() {
@@ -333,7 +342,7 @@ int main() {
   RUN_TEST(test_state_json_worst_case_fits_the_net_task_buffer);
   RUN_TEST(test_state_json_unknowns_omitted);
   RUN_TEST(test_state_json_stale_and_negative);
-  RUN_TEST(test_state_json_battery);
+  RUN_TEST(test_state_json_batteries);
   RUN_TEST(test_state_json_vehicle);
   RUN_TEST(test_state_json_body_gear_aux);
   RUN_TEST(test_gear_name);

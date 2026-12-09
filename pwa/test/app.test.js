@@ -111,7 +111,7 @@ test('renderStatus handles a full status from the demo model', () => {
 test('renderStatus handles a sender status with missing values', () => {
   const { cb, els, win } = withCallbacks();
   const status = Object.assign(win.Demo.createModel(Date.now(), 0).status(), {
-    interior: null, interiorValid: false, outside: null, coolant: null, voltage: null, odometer: null,
+    interior: null, interiorValid: false, outside: null, coolant: null, starterV: null, boardV: null, odometer: null,
     fuelUsedMl: 0, fuelRateLph: 0, stale: true, busAwake: false, errorCode: 0,
   });
   cb.onInfo({ role: 1, roleText: 'Sender', transport: 2, transportText: 'kein', fw: 'x' }, 'Webasto-TX-TEST');
@@ -353,10 +353,11 @@ test('solar rows show with a solar block and hide without one (demo, sender, old
   const { cb, els, win } = withCallbacks();
   const status = win.Demo.createModel(Date.now(), 0).status();
   cb.onInfo({ role: 0, roleText: 'Receiver', transport: 0, transportText: 'CAN', fw: 'x' }, 'Webasto-RX-TEST');
-  const sol = { battV: 13.4, pvW: 80, yieldWh: 300, currentA: -0.3, state: 4, stateText: 'Laden (Absorption)', error: 0 };
-  cb.onStatus(Object.assign({}, status, { solar: sol }));
+  const sol = { pvW: 80, yieldWh: 300, currentA: -0.3, state: 4, stateText: 'Laden (Absorption)', error: 0 };
+  cb.onStatus(Object.assign({}, status, { solar: sol, boardV: 13.4, starterV: 12.6 }));
   assert.strictEqual(els.solarRows.hidden, false);
-  assert.strictEqual(els.vSolarBatt.textContent, '13,40 V');
+  assert.strictEqual(els.vBoard.textContent, '13,40 V');  // board battery from the Victron record
+  assert.strictEqual(els.vStarter.textContent, '12,6 V');  // starter battery from the CAN, a separate row
   assert.strictEqual(els.vSolarPv.textContent, '80 W');
   assert.match(els.vSolarYield.textContent, /300 Wh/);
   assert.strictEqual(els.vSolarState.textContent, 'Laden (Absorption)');
@@ -378,11 +379,12 @@ test('demo: solar block in the status, none for the sender scenario, receiver do
   const m = win.Demo.createModel(noon.getTime(), 0);
   m.step(noon.getTime());
   const s = m.status().solar;
-  assert.ok(s.battV >= 12.9 && s.battV <= 13.9, 'battery ' + s.battV);
+  const bv = m.status().boardV;
+  assert.ok(bv >= 12.9 && bv <= 13.9, 'board battery ' + bv);
   assert.ok(s.pvW > 100 && s.pvW <= 120, 'pv ' + s.pvW);
   assert.ok(s.yieldWh > 100 && s.currentA > 0);
   assert.strictEqual(typeof s.stateText, 'string');
-  assert.strictEqual(typeof win.Hist.fromStatus(m.status(), noon.getTime()).solarBattV, 'number');
+  assert.strictEqual(typeof win.Hist.fromStatus(m.status(), noon.getTime()).boardV, 'number');
 
   let cbs = null;
   const rx = load('?demo=1', (w) => { const o = w.Demo.create; w.Demo.create = (c) => { cbs = c; return o(c); }; });
@@ -393,11 +395,11 @@ test('demo: solar block in the status, none for the sender scenario, receiver do
   assert.ok(dl.records.every((r) => typeof r.starterV === 'number'));
   const samples = rx.win.Hist.fromReceiver(dl);
   assert.ok(samples.length > 10);
-  assert.ok(samples.every((x) => x.solarBattV === null || typeof x.solarBattV === 'number'));
+  assert.ok(samples.every((x) => x.boardV === null || typeof x.boardV === 'number'));
 
   const snd = load('?demo=1&scn=sender').win;
   const sdev = snd.Demo.create({});
   const hist = sdev.backfill();
   assert.ok(hist.length > 10);
-  assert.ok(hist.every((x) => x.solarBattV === null && x.solarPvW === null && x.solarYieldWh === null));
+  assert.ok(hist.every((x) => x.boardV === null && x.solarPvW === null && x.solarYieldWh === null));
 });

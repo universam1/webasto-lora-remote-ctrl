@@ -60,7 +60,7 @@ test('stateSummary: Pause never claims a start threshold', () => {
 
 test('stateSummary: climate faults keep their reason', () => {
   assert.strictEqual(U.stateSummary(st({ climateActive: true, climateStatus: 5 })).title, 'Fühlerfehler');
-  assert.strictEqual(U.stateSummary(st({ climateActive: true, climateStatus: 6 })).title, 'Spannung zu niedrig');
+  assert.strictEqual(U.stateSummary(st({ climateActive: true, climateStatus: 6 })).title, 'Boardbatterie zu niedrig');
   const f = U.stateSummary(st({ climateActive: true, climateStatus: 7 }));
   assert.deepStrictEqual([f.title, f.sub], ['Start fehlgeschlagen', 'Klima-Sitzung neu starten']);
 });

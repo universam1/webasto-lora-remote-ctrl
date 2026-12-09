@@ -22,7 +22,7 @@ views:
               {%- set clim = is_state('switch.webasto_thermotop_c_climate_automation', 'on') -%}
               {%- set tgt = state_attr('climate.webasto_thermotop_c_webasto_heater', 'temperature') -%}
               {%- set ins = states('sensor.webasto_thermotop_c_interior_temperature') -%}
-              {%- set titles = {'code_1': 'Batterie leer', 'code_2': 'Tank leer', 'code_3': 'Heizgerät defekt', 'code_4': 'Crash erkannt', 'code_5': 'Sonstige Störung', 'code_6': 'Überhitzung'} -%}
+              {%- set titles = {'code_1': 'Boardbatterie leer', 'code_2': 'Tank leer', 'code_3': 'Heizgerät defekt', 'code_4': 'Crash erkannt', 'code_5': 'Sonstige Störung', 'code_6': 'Überhitzung'} -%}
               {%- set has_err = st == 'error' or err.startswith('code_') -%}
               {%- set sub = namespace(t=[]) -%}
               {%- if st in ['unavailable', 'unknown'] -%}
@@ -119,7 +119,7 @@ views:
             content: |-
               {%- set err = states('sensor.webasto_thermotop_c_heater_error') -%}
               {%- set info = {
-                'code_1': ['Batterie leer', 'Fahrzeugbatterie laden oder den Motor kurz laufen lassen, danach erneut versuchen.'],
+                'code_1': ['Boardbatterie leer', 'Boardbatterie laden, danach erneut versuchen.'],
                 'code_2': ['Tank leer', 'Kraftstoff nachfüllen. Danach das Heizgerät erneut starten.'],
                 'code_3': ['Heizgerät defekt', 'Heizgerät kurz stromlos machen und neu starten. Bei Wiederholung die Werkstatt aufsuchen.'],
                 'code_4': ['Crash erkannt', 'Fahrzeug auf Schäden prüfen. Zündung aus und wieder ein, dann den Fehler am Bedienteil quittieren.'],
@@ -134,8 +134,8 @@ views:
             grid_options:
               columns: 6
           - type: tile
-            entity: sensor.webasto_thermotop_c_board_voltage
-            name: Bordnetz
+            entity: sensor.webasto_thermotop_c_board_voltage  # the entity id keeps its old name: it is the starter battery
+            name: Starterbatterie
             icon: mdi:car-battery
             grid_options:
               columns: 6
@@ -455,13 +455,13 @@ views:
               - entity: sensor.webasto_thermotop_c_heating_power
                 name: Heizleistung
           - type: history-graph
-            title: Bordnetz
+            title: Starterbatterie
             hours_to_show: 24
             grid_options:
               columns: full
             entities:
               - entity: sensor.webasto_thermotop_c_board_voltage
-                name: Bordnetz
+                name: Starterbatterie
           - type: history-graph
             title: Verbrauch je Lauf
             hours_to_show: 24

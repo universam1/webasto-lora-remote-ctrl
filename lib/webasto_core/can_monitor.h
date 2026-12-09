@@ -14,7 +14,6 @@
 
 namespace wh {
 
-constexpr uint32_t kVoltageMaxAgeMs = 600000;
 constexpr uint32_t kOutsideMaxAgeMs = 1800000;
 constexpr uint32_t kOdometerMaxAgeMs = 1800000;
 constexpr uint32_t kEngineMaxAgeMs = 120000;

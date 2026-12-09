@@ -26,7 +26,7 @@ constexpr size_t kMaxMfgLen = kHeaderLen + kMaxPayload;
 struct Solar {
   uint8_t state = 0;       // Victron device state (3 bulk, 4 absorption, 5 float, ...)
   uint8_t error = 0;       // charger error, 0 = none
-  uint16_t batt_mV = 0;    // always valid after a successful decode
+  uint16_t board_mV = 0;   // board battery voltage at the charger, always valid after a successful decode
   bool currentValid = false;
   int16_t current_dA = 0;  // battery current, 0.1 A, negative = discharge
   bool pvValid = false;
@@ -85,7 +85,7 @@ inline Result decodeSolar(const uint8_t key[kKeyLen], const uint8_t* m, size_t n
   Solar s;
   s.state = p[0];
   s.error = p[1];
-  s.batt_mV = (uint16_t)(vRaw * 10u);
+  s.board_mV = (uint16_t)(vRaw * 10u);
   const uint16_t iRaw = u16(4);  // 0.1 A, signed; 0x7FFF = not available
   if (iRaw != 0x7FFF) {
     s.currentValid = true;
