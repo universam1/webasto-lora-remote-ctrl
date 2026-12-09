@@ -27,8 +27,8 @@ Receiver only, in the CAN build (default):
 | Function | Signal | GPIO | Notes |
 | --- | --- | --- | --- |
 | CAN (SN65HVD230) | TX (CTX) | 32 | `CAN_TX_PIN` |
-| CAN (SN65HVD230) | RX (CRX) | 25 | `CAN_RX_PIN` |
-| CAN (SN65HVD230) | Rs | 33 | `CAN_RS_PIN`. The default is -1 (Rs not wired); `[env:receiver]` sets 33. High is standby (listen only), low is normal mode. GPIO33 sits on the left header between GPIO32 and GPIO25 and is labelled XTAL32 on the pinout, a pin that is free because no 32 kHz crystal is fitted. Bus electricals and the CTX pull-up are in `docs/can/webasto.md`. |
+| CAN (SN65HVD230) | RX (CRX) | 33 | `CAN_RX_PIN`. The default is 25; `[env:receiver]` sets 33. GPIO33 sits on the left header between GPIO32 and GPIO25 and is labelled XTAL32 on the pinout, a pin that is free because no 32 kHz crystal is fitted. GPIO33 is RTC capable, so a dominant level on it wakes the receiver from Sleep (`docs/power.md`). |
+| CAN (SN65HVD230) | Rs | 25 | `CAN_RS_PIN`. The default is -1 (Rs not wired); `[env:receiver]` sets 25. High is standby (listen only), low is normal mode. Bus electricals and the CTX pull-up are in `docs/can/webasto.md`. |
 | DS18B20 interior sensor | data | 13 | `DS18B20_PIN`, with a 4.7 kOhm pull-up to 3.3 V. The pin must be able to output, so GPIO34 to 39 (input only) do not work. |
 
 Receiver only, in the W-BUS build (`receiver_wbus`):
@@ -36,7 +36,7 @@ Receiver only, in the W-BUS build (`receiver_wbus`):
 | Function | Signal | GPIO | Notes |
 | --- | --- | --- | --- |
 | W-BUS UART (`Serial2`) | TX | 17 | `WBUS_TX_PIN` |
-| W-BUS UART (`Serial2`) | RX | 25 | `WBUS_RX_PIN`, the same pin as CAN RX. Details in `docs/wbus.md`. |
+| W-BUS UART (`Serial2`) | RX | 25 | `WBUS_RX_PIN`, the same pin as Rs in the CAN build. Details in `docs/wbus.md`. |
 
 Both roles:
 

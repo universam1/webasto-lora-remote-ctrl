@@ -79,7 +79,7 @@
 // Firmware version (SemVer), reported to Home Assistant as sw_version. Bump it with every change to
 // the firmware (CLAUDE.md, Rules).
 #ifndef FW_VERSION
-#define FW_VERSION "2.8.0"
+#define FW_VERSION "2.8.1"
 #endif
 
 // GitHub repository the devices take firmware releases from (lib/common/fw_update.cpp).
@@ -315,7 +315,7 @@
 // Heater transport: CAN (TWAI) is the default. Define HEATER_TRANSPORT_WBUS=1 for W-BUS.
 // (not defined here on purpose)
 
-// Receiver CAN block on the left header: TX 32, Rs 33, RX 25 (adjacent), VBAT 35 just above.
+// Receiver CAN block on the left header: TX 32, RX 33, Rs 25 (adjacent, set in [env:receiver]), VBAT 35 just above.
 #ifndef CAN_TX_PIN
 #define CAN_TX_PIN 32
 #endif
@@ -323,7 +323,7 @@
 #define CAN_RX_PIN 25
 #endif
 #ifndef CAN_RS_PIN
-#define CAN_RS_PIN -1  // -1: Rs not wired. HIGH = standby/listen-only, LOW = normal mode (receiver: 33)
+#define CAN_RS_PIN -1  // -1: Rs not wired. HIGH = standby/listen-only, LOW = normal mode (receiver: 25)
 #endif
 #ifndef CAN_BITRATE
 #define CAN_BITRATE 100000
