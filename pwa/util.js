@@ -9,7 +9,7 @@
 
   // App build shown under Einstellungen. Bump it with every PWA change, together with CACHE in sw.js
   // ('standheizung-v' + VERSION); test/util.test.js fails when the two disagree.
-  var VERSION = '36';
+  var VERSION = '37';
   var STALE_MS = 30000;
 
   var PRESETS = [
