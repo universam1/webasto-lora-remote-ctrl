@@ -25,9 +25,14 @@ static Sample mk(uint8_t phase, int16_t in, int16_t out, uint8_t power = 0, uint
 
 
 void test_record_size_and_pack() {
-  TEST_ASSERT_EQUAL(8, sizeof(Record));
-  Record r = makeRecord(mk(2, -123, 215, 100, 4321));
-  uint8_t b[8];
+  TEST_ASSERT_EQUAL(16, sizeof(Record));
+  Sample sm = mk(2, -123, 215, 100, 4321);
+  sm.starter_mV = 12345;
+  sm.board_mV = 13850;
+  sm.pv_W = 87;
+  sm.yield_Wh = 412;
+  Record r = makeRecord(sm);
+  uint8_t b[kRecordBytes];
   packRecord(r, b);
   Record u = unpackRecord(b);
   TEST_ASSERT_EQUAL(r.flags, u.flags);
@@ -41,6 +46,55 @@ void test_record_size_and_pack() {
   TEST_ASSERT_EQUAL_HEX8(0x10, b[3]);
   TEST_ASSERT_EQUAL_HEX8(0x85, b[4]);  // -123 = 0xFF85
   TEST_ASSERT_EQUAL_HEX8(0xFF, b[5]);
+  TEST_ASSERT_EQUAL(12345, u.starter_mV);
+  TEST_ASSERT_EQUAL(13850, u.board_mV);
+  TEST_ASSERT_EQUAL(87, u.pv_W);
+  TEST_ASSERT_EQUAL(412, u.yield_Wh);
+  TEST_ASSERT_EQUAL_HEX8(0x39, b[8]);   // 12345 = 0x3039
+  TEST_ASSERT_EQUAL_HEX8(0x30, b[9]);
+  TEST_ASSERT_EQUAL_HEX8(0x1A, b[10]);  // 13850 = 0x361A
+  TEST_ASSERT_EQUAL_HEX8(0x36, b[11]);
+  TEST_ASSERT_EQUAL_HEX8(87, b[12]);
+  TEST_ASSERT_EQUAL_HEX8(0x9C, b[14]);  // 412 = 0x019C
+  TEST_ASSERT_EQUAL_HEX8(0x01, b[15]);
+  // a sample without solar and CAN voltage keeps the sentinels
+  Record n = makeRecord(mk(1, 100, 0));
+  TEST_ASSERT_EQUAL(kVoltUnknown, n.starter_mV);
+  TEST_ASSERT_EQUAL(kVoltUnknown, n.board_mV);
+  TEST_ASSERT_EQUAL(kSolarUnknown, n.pv_W);
+  TEST_ASSERT_EQUAL(kSolarUnknown, n.yield_Wh);
+  TEST_ASSERT_EQUAL(kSolarUnknown, makeInvalid().pv_W);
+}
+
+void test_bucket_aggregates_voltage_and_solar() {
+  Acc a;
+  a.reset(0);
+  const uint16_t starter[4] = {12000, 12400, 0, 12800};   // 0 = unknown, skipped
+  const uint16_t board[4] = {13000, 13200, 13400, 0};
+  const uint16_t pv[4] = {0, 100, 200, kSolarUnknown};    // mean of 0, 100, 200
+  const uint16_t yield[4] = {10, 30, 20, kSolarUnknown};  // maximum
+  for (int i = 0; i < 4; i++) {
+    Sample sm = mk(1, 100, 0);
+    sm.starter_mV = starter[i];
+    sm.board_mV = board[i];
+    sm.pv_W = pv[i];
+    sm.yield_Wh = yield[i];
+    a.add(makeRecord(sm));
+  }
+  Record r = a.finish();
+  TEST_ASSERT_EQUAL(12400, r.starter_mV);
+  TEST_ASSERT_EQUAL(13200, r.board_mV);
+  TEST_ASSERT_EQUAL(100, r.pv_W);
+  TEST_ASSERT_EQUAL(30, r.yield_Wh);
+  // a bucket where nothing was known stays unknown
+  Acc e;
+  e.reset(0);
+  e.add(makeRecord(mk(1, 100, 0)));
+  Record u = e.finish();
+  TEST_ASSERT_EQUAL(kVoltUnknown, u.starter_mV);
+  TEST_ASSERT_EQUAL(kVoltUnknown, u.board_mV);
+  TEST_ASSERT_EQUAL(kSolarUnknown, u.pv_W);
+  TEST_ASSERT_EQUAL(kSolarUnknown, u.yield_Wh);
 }
 
 void test_outside_encoding() {
@@ -168,6 +222,51 @@ void test_log_sector_opened_but_empty_at_reboot() {
   TEST_ASSERT_EQUAL(kEntriesPerSector - 1, val(b));
 }
 
+static void rec16(uint8_t* o, uint32_t v) { memset(o, 0, 16); memcpy(o, &v, 4); o[15] = 0xA5; }
+
+void test_log_16_byte_records() {
+  FakeNor nor(4);
+  FlashLog l;
+  TEST_ASSERT_TRUE(l.begin(&nor, kHistMagic, 16));
+  TEST_ASSERT_EQUAL(226, l.entriesPerSector());  // (4096 - 16) / 18
+  uint8_t b[16];
+  for (uint32_t i = 0; i < 700; i++) { rec16(b, i); TEST_ASSERT_TRUE(l.append(b)); }
+  FlashLog r;
+  TEST_ASSERT_TRUE(r.begin(&nor, kHistMagic, 16));
+  TEST_ASSERT_EQUAL(700, r.head());
+  for (uint32_t i = 0; i < 700; i += 41) {
+    TEST_ASSERT_TRUE(r.read(i, b));
+    TEST_ASSERT_EQUAL(i, val(b));
+    TEST_ASSERT_EQUAL_HEX8(0xA5, b[15]);
+  }
+  // a torn 16 byte entry is skipped
+  nor.failWriteAfter = 0;
+  rec16(b, 700);
+  TEST_ASSERT_FALSE(r.append(b));
+  FlashLog t;
+  TEST_ASSERT_TRUE(t.begin(&nor, kHistMagic, 16));
+  TEST_ASSERT_EQUAL(701, t.head());
+  TEST_ASSERT_FALSE(t.read(700, b));
+}
+
+void test_old_format_log_is_ignored() {
+  FakeNor nor(4);
+  FlashLog old;  // format 2: magic HLG1, 8 byte records
+  TEST_ASSERT_TRUE(old.begin(&nor));
+  uint8_t b8[8];
+  for (uint32_t i = 0; i < 500; i++) { rec8(b8, i); old.append(b8); }
+  History h;
+  static Record t1[kT1Slots];
+  h.init(t1, kT1Slots);
+  h.attach(&nor);
+  TEST_ASSERT_TRUE(h.logReady());
+  TEST_ASSERT_EQUAL(1, h.log().head());  // only the new RunStart, nothing of the old log is read as 16 byte records
+  TEST_ASSERT_EQUAL(0, h.log().oldest());
+  uint8_t b[16];
+  TEST_ASSERT_TRUE(h.log().read(0, b));
+  TEST_ASSERT_TRUE(isMarker(unpackRecord(b)));
+}
+
 static Record g_t1b[kT1Slots];
 
 struct Hist {
@@ -257,7 +356,7 @@ void test_history_anchors() {
   TEST_ASSERT_TRUE(x.h.setTime(1750000000u, x.t));
   TEST_ASSERT_FALSE(x.h.setTime(1000, x.t));  // below kMinEpoch
   x.run(60);
-  uint8_t b[8];
+  uint8_t b[kRecordBytes];
   uint32_t anchors = 0, firstEpoch = 0;
   for (uint32_t i = x.h.log().oldest(); i < x.h.log().head(); i++) {
     TEST_ASSERT_TRUE(x.h.log().read(i, b));
@@ -298,7 +397,7 @@ void test_history_stall_starts_new_run() {
   x.t += (kT1Slots + 50) * kPeriodMs;
   x.h.advance(x.t, mk(1, 5, 5));
   TEST_ASSERT_TRUE(x.h.log().head() > h0);
-  uint8_t b[8];
+  uint8_t b[kRecordBytes];
   x.h.log().read(x.h.log().head() - 1, b);
   TEST_ASSERT_TRUE(isMarker(unpackRecord(b)));
   TEST_ASSERT_EQUAL(1, x.h.ring().count1());
@@ -349,7 +448,7 @@ void test_ble_header_and_chunks() {
   TEST_ASSERT_EQUAL(19, n);
   TEST_ASSERT_EQUAL(kKindHeader, b[0]);
   TEST_ASSERT_EQUAL(0, b[1]);
-  TEST_ASSERT_EQUAL(2, b[2]);
+  TEST_ASSERT_EQUAL(3, b[2]);
   TEST_ASSERT_EQUAL(9, b[3]);
   TEST_ASSERT_EQUAL(1020, get16(b + 4));
   TEST_ASSERT_EQUAL(300, get16(b + 6));
@@ -358,15 +457,15 @@ void test_ble_header_and_chunks() {
   TEST_ASSERT_EQUAL(10, b[16]);
   TEST_ASSERT_EQUAL(kBucketPeriodMs / 1000, b[17]);
   TEST_ASSERT_EQUAL(120, b[17]);  // 2-minute buckets on the wire
-  TEST_ASSERT_EQUAL(8, b[18]);
-  TEST_ASSERT_EQUAL(30, recordsPerChunk(244));
+  TEST_ASSERT_EQUAL(16, b[18]);
+  TEST_ASSERT_EQUAL(15, recordsPerChunk(244));
   TEST_ASSERT_EQUAL(1, recordsPerChunk(5));
   Record rr[2] = {makeRecord(mk(2, 100, 0)), makeRecord(mk(1, 110, 0))};
   n = encodeData(3, rr, 2, b);
-  TEST_ASSERT_EQUAL(18, n);
+  TEST_ASSERT_EQUAL(34, n);
   TEST_ASSERT_EQUAL(kKindData, b[0]);
   TEST_ASSERT_EQUAL(3, b[1]);
-  TEST_ASSERT_EQUAL(110, unpackRecord(b + 10).interior_dC);
+  TEST_ASSERT_EQUAL(110, unpackRecord(b + 2 + kRecordBytes).interior_dC);
   n = encodeEnd(4, 35, 1020, 0, b);
   TEST_ASSERT_EQUAL(7, n);
   TEST_ASSERT_EQUAL(kKindEnd, b[0]);
@@ -430,7 +529,7 @@ void test_download_full_with_retries() {
   uint32_t recs = 0;
   for (size_t i = 0; i < sink.msgs.size(); i++) {
     TEST_ASSERT_EQUAL((uint8_t)i, sink.msgs[i][1]);
-    if (sink.msgs[i][0] == kKindData) recs += (sink.msgs[i].size() - 2) / 8;
+    if (sink.msgs[i][0] == kKindData) recs += (sink.msgs[i].size() - 2) / kRecordBytes;
   }
   TEST_ASSERT_EQUAL(p.total(), recs);
   const std::vector<uint8_t>& e = sink.msgs.back();
@@ -438,7 +537,7 @@ void test_download_full_with_retries() {
   TEST_ASSERT_EQUAL(p.total(), get16(&e[4]));
   TEST_ASSERT_EQUAL(p.total(), get16(&sink.msgs.front()[4]));
   const std::vector<uint8_t>& last = sink.msgs[sink.msgs.size() - 2];
-  Record lr = unpackRecord(&last[last.size() - 8]);
+  Record lr = unpackRecord(&last[last.size() - kRecordBytes]);
   TEST_ASSERT_EQUAL((int16_t)(100 + kT1Slots + 600 - 1), lr.interior_dC);
 }
 
@@ -454,11 +553,11 @@ void test_download_small_mtu_and_empty() {
   x.run(5);
   Sink s2;
   Plan p = src.plan(x.t, 0);
-  d.start(2, p, 20, x.t);  // 2 records per chunk
+  d.start(2, p, 36, x.t);  // 2 records per chunk
   Download::Outcome o = Download::None;
   while (o == Download::None) o = d.step(src, x.t, sinkSend, &s2);
   TEST_ASSERT_EQUAL(1 + (p.total() + 1) / 2 + 1, s2.msgs.size());
-  for (auto& m : s2.msgs) TEST_ASSERT_TRUE(m.size() <= 20);
+  for (auto& m : s2.msgs) TEST_ASSERT_TRUE(m.size() <= 36);
 }
 
 void test_download_stall_aborts() {
@@ -500,6 +599,9 @@ int main() {
   UNITY_BEGIN();
   RUN_TEST(test_record_size_and_pack);
   RUN_TEST(test_outside_encoding);
+  RUN_TEST(test_bucket_aggregates_voltage_and_solar);
+  RUN_TEST(test_log_16_byte_records);
+  RUN_TEST(test_old_format_log_is_ignored);
   RUN_TEST(test_log_append_read_and_reboot);
   RUN_TEST(test_log_wraps_and_drops_oldest);
   RUN_TEST(test_log_torn_entry_is_skipped);

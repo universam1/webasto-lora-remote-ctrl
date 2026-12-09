@@ -7,7 +7,10 @@
   'use strict';
 
   var FIELDS = ['phase', 'powerW', 'fuelUsedMl', 'coolant', 'interior', 'outside', 'voltage', 'climateStatus', 'targetC'];
-  var AVG = ['powerW', 'coolant', 'interior', 'outside', 'voltage'];
+  // Solar values (Victron SmartSolar). Not part of FIELDS: pack()/unpack() address FIELDS by position and stored rows
+  // exist, so these three are appended after the last element of the row (see pack).
+  var EXTRA = ['solarBattV', 'solarPvW', 'solarYieldWh'];
+  var AVG = ['powerW', 'coolant', 'interior', 'outside', 'voltage', 'solarBattV', 'solarPvW'];
   var GAP_MS = 150000; // lines break when two samples are further apart than this
   // Receiver samples carry the period of their tier (p, ms; 10 s or the bucket period, see fromReceiver). Between two
   // samples the line breaks only beyond GAP_FACTOR times the larger p, so coarse buckets stay one line.
@@ -26,13 +29,15 @@
     var o = { t: s.t, g: s.g ? 1 : 0, n: s.n > 0 ? s.n : 1, r: s.r ? 1 : 0 }; // r = 1: delivered by the receiver (BLE history)
     if (s.p > 0) o.p = s.p; // sample period of a receiver sample (ms)
     for (var i = 0; i < FIELDS.length; i++) o[FIELDS[i]] = num(s[FIELDS[i]]);
+    for (i = 0; i < EXTRA.length; i++) o[EXTRA[i]] = num(s[EXTRA[i]]);
     return o;
   }
 
   function fromStatus(s, t) {
     var climate = !!s.climateActive || (s.climateStatus >= 2 && s.climateStatus <= 4);
-    var known = s.phase !== 0;
+    var known = s.phase !== 0, sol = s.solar || null;
     return norm({
+      solarBattV: sol ? sol.battV : null, solarPvW: sol ? sol.pvW : null, solarYieldWh: sol ? sol.yieldWh : null,
       t: t, phase: s.phase, powerW: known ? s.powerW : null, fuelUsedMl: known ? s.fuelUsedMl : null,
       coolant: s.coolant, interior: s.interior, outside: s.outside, voltage: s.voltage,
       climateStatus: s.climateStatus, targetC: climate && s.targetC > 0 ? s.targetC : null
@@ -61,6 +66,9 @@
     var fuel = null;
     group.forEach(function (s) { if (s.fuelUsedMl !== null && (fuel === null || s.fuelUsedMl > fuel)) fuel = s.fuelUsedMl; });
     o.fuelUsedMl = fuel;
+    var yw = null;
+    group.forEach(function (s) { if (s.solarYieldWh !== null && (yw === null || s.solarYieldWh > yw)) yw = s.solarYieldWh; });
+    o.solarYieldWh = yw;
     o.phase = dominant(group, 'phase');
     o.climateStatus = dominant(group, 'climateStatus');
     o.targetC = null;
@@ -84,11 +92,13 @@
     return out;
   }
 
-  function pack(s) { return [s.t].concat(FIELDS.map(function (f) { return s[f]; }), [s.g, s.n, s.r, s.p || 0]); }
+  // Row: t, FIELDS, g, n, r, p, EXTRA. EXTRA comes last so that rows stored before the solar values still unpack.
+  function pack(s) { return [s.t].concat(FIELDS.map(function (f) { return s[f]; }), [s.g, s.n, s.r, s.p || 0], EXTRA.map(function (f) { return s[f]; })); }
   function unpack(r) {
     if (!Array.isArray(r) || typeof r[0] !== 'number' || !isFinite(r[0])) return null;
     var o = { t: r[0], g: r[FIELDS.length + 1], n: r[FIELDS.length + 2], r: r[FIELDS.length + 3], p: r[FIELDS.length + 4] }; // p: missing in old rows
     for (var i = 0; i < FIELDS.length; i++) o[FIELDS[i]] = r[i + 1];
+    for (i = 0; i < EXTRA.length; i++) o[EXTRA[i]] = r[FIELDS.length + 5 + i]; // missing in old rows: null via norm
     return norm(o);
   }
 
@@ -138,7 +148,8 @@
       var known = r.phase !== 0;
       var s = norm({ t: Math.round(t), g: first || afterInvalid, n: r.weight, r: 1, p: i < n2 ? res.periodT2Ms : res.periodT1Ms,
         phase: r.phase, powerW: known ? r.powerW : null,
-        fuelUsedMl: known ? r.fuelUsedMl : null, interior: r.interior, outside: r.outside });
+        fuelUsedMl: known ? r.fuelUsedMl : null, interior: r.interior, outside: r.outside,
+        voltage: r.starterV === undefined ? null : r.starterV, solarBattV: r.boardV, solarPvW: r.pvW, solarYieldWh: r.yieldWh });
       s.inv = afterInvalid;
       out.push(s); first = false; afterInvalid = false;
     });
@@ -289,12 +300,13 @@
     opts = opts || {};
     var dec = opts.decimal || ',';
     function f(v, d) { return v === null ? '' : v.toFixed(d).replace('.', dec); }
-    var lines = [(opts.header || ['Zeit', 'Phase', 'Phase_Text', 'Leistung_W', 'Kraftstoff_ml', 'Kuehlmittel_C', 'Innen_C', 'Aussen_C', 'Spannung_V', 'Klima_Status', 'Ziel_C', 'Luecke']).join(';')];
+    var lines = [(opts.header || ['Zeit', 'Phase', 'Phase_Text', 'Leistung_W', 'Kraftstoff_ml', 'Kuehlmittel_C', 'Innen_C', 'Aussen_C', 'Spannung_V', 'Klima_Status', 'Ziel_C', 'Luecke', 'Solar_Batt_V', 'Solar_PV_W', 'Solar_Ertrag_Wh']).join(';')];
     samples.forEach(function (s) {
       lines.push([
         stamp(s.t), s.phase === null ? '' : s.phase, s.phase !== null && opts.phaseText ? opts.phaseText[s.phase] || '' : '',
         f(s.powerW, 0), f(s.fuelUsedMl, 0), f(s.coolant, 1), f(s.interior, 1), f(s.outside, 1), f(s.voltage, 2),
-        s.climateStatus === null ? '' : s.climateStatus, f(s.targetC, 0), s.g ? 1 : 0
+        s.climateStatus === null ? '' : s.climateStatus, f(s.targetC, 0), s.g ? 1 : 0,
+        f(s.solarBattV, 2), f(s.solarPvW, 0), f(s.solarYieldWh, 0)
       ].join(';'));
     });
     return lines.join('\r\n') + '\r\n';
@@ -337,7 +349,7 @@
   }
 
   return {
-    FIELDS: FIELDS, GAP_MS: GAP_MS, GAP_FACTOR: GAP_FACTOR, gapLimit: gapLimit, fromReceiver: fromReceiver, DEFAULTS: DEFAULTS, fromStatus: fromStatus, norm: norm, merge: merge, pack: pack, unpack: unpack,
+    FIELDS: FIELDS, EXTRA: EXTRA, GAP_MS: GAP_MS, GAP_FACTOR: GAP_FACTOR, gapLimit: gapLimit, fromReceiver: fromReceiver, DEFAULTS: DEFAULTS, fromStatus: fromStatus, norm: norm, merge: merge, pack: pack, unpack: unpack,
     create: create, createRecorder: createRecorder, fuelRuns: fuelRuns, bands: bands, toCsv: toCsv, openStore: openStore
   };
 }));

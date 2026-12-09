@@ -25,7 +25,7 @@ class History : public BucketSink {
 
   // Opens the flash log and starts a run. A null io (no partition) leaves tier 1 only.
   void attach(NorIo* io) {
-    logOk_ = io && log_.begin(io);
+    logOk_ = io && log_.begin(io, kHistMagic, (uint8_t)kRecordBytes);
     startRun();
   }
   bool logReady() const { return logOk_; }
@@ -54,7 +54,7 @@ class History : public BucketSink {
       return;
     }
     bucketLogIdx_[bucketsDone_ & 63] = log_.head();
-    uint8_t b[8];
+    uint8_t b[kRecordBytes];
     packRecord(bucket, b);
     log_.append(b);
     bucketsDone_++;
@@ -128,7 +128,7 @@ class History : public BucketSink {
 
   bool read(const Plan& p, uint16_t i, Record& out) {
     if (i < p.n2) {
-      uint8_t b[8];
+      uint8_t b[kRecordBytes];
       if (!log_.read(p.firstLog + i, b)) return false;
       out = unpackRecord(b);
       return true;
@@ -143,7 +143,7 @@ class History : public BucketSink {
     anchorEpoch_ = 0;
     anchorBucket_ = 0;
     if (!logOk_) return;
-    uint8_t b[8];
+    uint8_t b[kRecordBytes];
     packRecord(makeRunStart(), b);
     log_.append(b);
     log_.takeOpened();

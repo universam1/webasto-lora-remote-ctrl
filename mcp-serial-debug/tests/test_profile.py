@@ -163,6 +163,36 @@ def test_status_body_block():
     assert P.decode_status(raw[:-2] + P.encode_body(gear=4))["body"]["gear"] == "higher"
 
 
+def test_status_solar_block():
+    veh, body = P.encode_vehicle(), P.encode_body()
+    base = P.encode_status(phase=1, tx_dbm=10, vehicle=veh, body=body)
+    assert len(base) == P.STATUS_LEN_V4
+    assert P.decode_status(base)["solar"] is None  # 43 bytes: older firmware
+    unknown = P.decode_status(P.encode_status(phase=1, tx_dbm=10, vehicle=veh, body=body, solar=P.encode_solar()))
+    assert unknown["solar"] is None  # battery voltage 0 = no fresh Victron record
+    solar = P.encode_solar(batt_mv=13520, pv_w=87, yield_wh=412, current_da=-35, state=5, error=0)
+    raw = P.encode_status(phase=1, tx_dbm=10, vehicle=veh, body=body, solar=solar)
+    assert len(raw) == P.STATUS_LEN_V5
+    s = P.decode_status(raw)
+    assert s["solar"] == {"battery_v": 13.52, "pv_w": 87, "yield_wh": 412, "current_a": -3.5, "state": 5, "error": 0}
+    assert len(bytes.fromhex(s["raw"].replace(" ", ""))) == P.STATUS_LEN_V5
+    part = P.decode_status(P.encode_status(phase=1, tx_dbm=10, vehicle=veh, body=body,
+                                           solar=P.encode_solar(batt_mv=12900)))
+    assert part["solar"] == {"battery_v": 12.9, "pv_w": None, "yield_wh": None, "current_a": None,
+                             "state": None, "error": None}
+
+
+def test_status_solar_block_matches_pwa_vectors():
+    import json
+    import pathlib
+    vec = json.loads((pathlib.Path(__file__).resolve().parents[2] / "pwa" / "test" / "vectors.json").read_text())
+    byname = {v["name"]: P.decode_status(bytes.fromhex(v["hex"])) for v in vec["bleStatusV1"]}
+    assert byname["heating_climate"]["solar"] == {"battery_v": 13.52, "pv_w": 87, "yield_wh": 412,
+                                                  "current_a": -3.5, "state": 5, "error": 0}
+    for n in ("off_idle", "unknown_error", "aux_heater_driving"):
+        assert byname[n]["solar"] is None, n
+
+
 def test_status_body_block_matches_pwa_vectors():
     import json
     import pathlib

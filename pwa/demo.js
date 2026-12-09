@@ -36,6 +36,20 @@
     driverDoorOpen: null, lowBeam: null, reverseGear: null, cabinBlowerOn: null, gear: null
   };
 
+  // Victron SmartSolar of the demo, a pure function of the time: PV power is a bell curve between 7:00 and 19:00 local
+  // time (peak 120 W at 13:00), the yield is its integral since sunrise and resets at midnight.
+  function solarAt(t) {
+    var d = new Date(t), h = d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600;
+    var pv = h > 7 && h < 19 ? 120 * Math.pow(Math.sin(Math.PI * (h - 7) / 12), 2) : 0;
+    var yieldWh = 0, x;
+    for (x = 7; x < h && x < 19; x += 0.25) yieldWh += 120 * Math.pow(Math.sin(Math.PI * (Math.min(x + 0.125, h) - 7) / 12), 2) * (Math.min(x + 0.25, h) - x);
+    var sun = pv / 120, charging = pv > 5;
+    return {
+      battV: Math.round((12.9 + sun * 1.0) * 100) / 100, pvW: Math.round(pv), yieldWh: Math.round(yieldWh),
+      currentA: charging ? Math.round(pv / 13.5 * 10) / 10 : -0.3, state: !charging ? 0 : sun > 0.8 ? 5 : sun > 0.3 ? 4 : 3, error: 0
+    };
+  }
+
   function mkStatus(o) {
     var phase = o.phase, v = o.vehicle || PARKED;
     return {
@@ -49,7 +63,8 @@
       voltage: Math.round((o.voltage + (v.engineRunning ? 1.9 : 0)) * 100) / 100, odometer: ODO, fuelRateLph: o.powerW * 0.104 / 1000,
       rpm: v.rpm, speedKmh: v.speedKmh, fuelLevelL: v.fuelLevelL, engineRunning: v.engineRunning, clutchPressed: v.clutchPressed,
       brakePressed: v.brakePressed, driverDoorOpen: v.driverDoorOpen, lowBeam: v.lowBeam, reverseGear: v.reverseGear,
-      cabinBlowerOn: v.cabinBlowerOn, gear: v.gear, auxHeater: !!o.auxHeater && phase === 2
+      cabinBlowerOn: v.cabinBlowerOn, gear: v.gear, auxHeater: !!o.auxHeater && phase === 2,
+      solar: null
     };
   }
 
@@ -98,7 +113,7 @@
     m.status = function () {
       var s = m.session, active = !!s && m.t >= s.s && m.t < s.s + s.dur * MIN;
       var rem = active ? Math.ceil((s.s + s.dur * MIN - m.t) / MIN) : 0;
-      return mkStatus({
+      var st = mkStatus({
         phase: m.errorCode ? 5 : m.phase, climateActive: active,
         // as the firmware reports it: running, target reached (Idle) or the wait after a run (Pause)
         climateStatus: !active ? 0 : (m.phase === 2 || m.phase === 3) ? 3 : m.interior >= s.target ? 1 : 4,
@@ -107,6 +122,11 @@
         interiorValid: !m.noSensor, busAwake: !m.stale, stale: m.stale,
         vehicle: m.vehicle, auxHeater: m.aux, lastCmdId: m.cmdId
       });
+      if (m.vehicle !== REMOTE) {  // the remote gets no solar block over LoRa
+        var sl = solarAt(m.t), P = root.Parser;
+        st.solar = { battV: sl.battV, pvW: sl.pvW, yieldWh: sl.yieldWh, currentA: sl.currentA, state: sl.state, stateText: P.solarStateText(sl.state), error: sl.error };
+      }
+      return st;
     };
     return m;
   }
@@ -154,18 +174,19 @@
       model.t = now - HISTORY; model.phase = 1; model.prevPhase = 1;
       for (t = now - HISTORY + H10; t <= now; t += H10) { model.step(t); all.push({ t: t, s: model.status() }); }
       function rec(group, aggregate) {
-        var last = group[group.length - 1].s, sum = 0, ti = 0, to = 0, heat = false, fuel = 0;
-        group.forEach(function (g) { sum += g.s.powerW; ti += g.s.interior; to += g.s.outside; if (g.s.phase === 2) heat = true; fuel = Math.max(fuel, g.s.fuelUsedMl); });
+        var last = group[group.length - 1].s, sum = 0, ti = 0, to = 0, heat = false, fuel = 0, sv = 0, bv = 0, pv = 0, yw = 0;
+        group.forEach(function (g) { sv += g.s.voltage; bv += g.s.solar ? g.s.solar.battV : 0; pv += g.s.solar ? g.s.solar.pvW : 0; yw = Math.max(yw, g.s.solar ? g.s.solar.yieldWh : 0); sum += g.s.powerW; ti += g.s.interior; to += g.s.outside; if (g.s.phase === 2) heat = true; fuel = Math.max(fuel, g.s.fuelUsedMl); });
         var n = group.length;
         return { valid: true, phase: heat ? 2 : last.phase, aggregate: aggregate, powerW: Math.round(sum / n), fuelUsedMl: fuel,
-          interior: Math.round(ti / n * 10) / 10, outside: Math.round(to / n * 2) / 2, weight: n };
+          interior: Math.round(ti / n * 10) / 10, outside: Math.round(to / n * 2) / 2, weight: n,
+          starterV: Math.round(sv / n * 100) / 100, boardV: last.solar ? Math.round(bv / n * 100) / 100 : null, pvW: last.solar ? Math.round(pv / n) : null, yieldWh: last.solar ? yw : null };
       }
       var older = all.filter(function (x) { return x.t < now - T1; }), recent = all.filter(function (x) { return x.t >= now - T1; });
       for (var i = 0; i < older.length; i += B) recs.push(rec(older.slice(i, i + B), true));
       var n2 = recs.length;
       recent.forEach(function (x) { recs.push(rec([x], false)); });
       return {
-        version: 1, cmdId: 0, total: recs.length, n2: n2, periodT1Ms: H10, periodT2Ms: B * H10, recvAt: now,
+        version: 3, cmdId: 0, total: recs.length, n2: n2, periodT1Ms: H10, periodT2Ms: B * H10, recvAt: now,
         ageT1Ms: 0, ageT2Ms: now - older[Math.floor((older.length - 1) / B) * B].t, records: recs
       };
     }

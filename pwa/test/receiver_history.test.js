@@ -243,3 +243,84 @@ test('trip list: parse, sequence check and end marker', () => {
   assert.strictEqual(short.feed(hex('02 01 0100 0200 00')).state, 'error');        // wrong count
   assert.deepStrictEqual(Array.from(P.encodeCommand(0x20, 6)), [0x20, 6]);
 });
+
+// ---- format version 3: 16 byte records with starter/board battery, PV power and yield ----
+const HDR3 = '00 00 03 09 0300 0100 a00f0000 48e80100 0a f0 10';
+// off: starter 12.6 V, board 13.25 V, PV 87 W, yield 412 Wh | heating aggregate, unknown solar | marker (RunStart)
+const REC3A = '09 00 0000 8f00 55 01  3831 c233 5700 9c01';
+const REC3B = '1a 04 0c00 d700 4d 06  0000 0000 ffff ffff';
+const REC3M = '20 00 0000 0080 ff 00  0000 0000 ffff ffff';
+const END3 = '02 02 0200 0300 00';
+
+test('history v3: header with 16 byte records, solar values per record', () => {
+  const r = P.createHistoryReader();
+  assert.strictEqual(r.feed(hex(HDR3), 1000).state, 'more');
+  assert.strictEqual(r.feed(hex('01 01 ' + REC3A + ' ' + REC3B + ' ' + REC3M), 1001).state, 'more');
+  assert.strictEqual(r.feed(hex(END3), 1002).state, 'done');
+  const d = r.result();
+  assert.strictEqual(d.version, 3);
+  const [a, b, m] = d.records;
+  assert.deepStrictEqual([a.valid, a.phase, a.interior, a.outside, a.starterV, a.boardV, a.pvW, a.yieldWh], [true, 1, 14.3, 2.5, 12.6, 13.25, 87, 412]);
+  assert.deepStrictEqual([b.phase, b.aggregate, b.fuelUsedMl, b.interior, b.starterV, b.boardV, b.pvW, b.yieldWh], [2, true, 12, 21.5, null, null, null, null]);
+  assert.strictEqual(m.marker, true);
+  assert.strictEqual(m.anchor, false);
+  assert.strictEqual(m.valid, false);
+});
+
+test('history v3: a partial 16 byte record and 8 byte records are errors', () => {
+  let r = P.createHistoryReader(); r.feed(hex(HDR3), 0);
+  assert.strictEqual(r.feed(hex('01 01 ' + REC3A + ' aabbccdd'), 0).state, 'error');
+  r = P.createHistoryReader(); r.feed(hex(HDR3), 0);
+  assert.strictEqual(r.feed(hex('01 01 ' + DATA.slice(6)), 0).state, 'error');  // three 8 byte records = 24 bytes, no multiple of 16
+});
+
+test('history v3: anchor marker keeps its time', () => {
+  const r = P.createHistoryReader(); r.feed(hex(HDR3), 0);
+  // flags 0x60 (marker + anchor), the epoch seconds sit in bytes 2..5
+  r.feed(hex('01 01 60 00 80f0fa02 ff 00  0000 0000 ffff ffff'), 0);
+  const a = r.result().records[0];
+  assert.deepStrictEqual([a.marker, a.anchor, a.anchorMs], [true, true, 0x02faf080 * 1000]);
+});
+
+test('history: version 1 and 2 with 8 byte records still parse, unknown pairs are rejected', () => {
+  for (const ok of ['01', '02']) {
+    const r = P.createHistoryReader();
+    assert.strictEqual(r.feed(hex(HDR.replace('00 00 01', '00 00 ' + ok)), 0).state, 'more', 'version ' + ok);
+    assert.strictEqual(r.feed(hex(DATA), 0).state, 'more');
+    assert.strictEqual(r.feed(hex(END), 0).state, 'done');
+    const rec = r.result().records[0];
+    assert.deepStrictEqual([rec.starterV, rec.boardV, rec.pvW, rec.yieldWh], [null, null, null, null]);
+  }
+  const bad = (h) => { const r = P.createHistoryReader(); const x = r.feed(hex(h), 0); assert.strictEqual(x.state, 'error'); return x.text; };
+  assert.match(bad(HDR.replace('00 00 01', '00 00 09')), /Format nicht unterstützt/);      // unknown version
+  assert.match(bad(HDR.replace('00 00 01', '00 00 03')), /Format nicht unterstützt/);      // v3 with 8 bytes
+  assert.match(bad(HDR3.replace('00 00 03', '00 00 02')), /Format nicht unterstützt/);     // v2 with 16 bytes
+  assert.match(bad(HDR3.replace('00 00 03', '00 00 04')), /Format nicht unterstützt/);
+  assert.match(bad(HDR.replace('0a f0 08', '0a f0 10')), /Format nicht unterstützt/);      // v1 with 16 bytes
+});
+
+test('parseHistoryRecord: size argument selects the layout', () => {
+  const b = hex(REC3A);
+  const dv = new DataView(b.buffer);
+  assert.strictEqual(P.parseHistoryRecord(dv, 0, 16).boardV, 13.25);
+  assert.strictEqual(P.parseHistoryRecord(dv, 0).boardV, null);
+  assert.strictEqual(P.parseHistoryRecord(dv, 0, 8).starterV, null);
+});
+
+test('fromReceiver: v3 records give voltage and the solar fields, 8 byte records keep voltage null', () => {
+  const NOW = T0 + 10 * MIN;
+  const s = H.fromReceiver(dl(NOW, [rrec({ starterV: 12.6, boardV: 13.2, pvW: 40, yieldWh: 100 }), rrec({ starterV: null, boardV: null, pvW: null, yieldWh: null }), rrec()]));
+  assert.deepStrictEqual([s[0].voltage, s[0].solarBattV, s[0].solarPvW, s[0].solarYieldWh], [12.6, 13.2, 40, 100]);
+  assert.deepStrictEqual([s[1].voltage, s[1].solarBattV, s[1].solarPvW, s[1].solarYieldWh], [null, null, null, null]);
+  assert.deepStrictEqual([s[2].voltage, s[2].solarBattV, s[2].solarPvW, s[2].solarYieldWh], [null, null, null, null]);
+});
+
+test('fill: receiver samples with solar values go into a gap and survive pack/unpack', () => {
+  const h = H.create();
+  h.add(mk(T0));
+  const remote = H.fromReceiver(dl(T0 + 30 * MIN, [rrec({ starterV: 12.4, boardV: 13.3, pvW: 20, yieldWh: 50 })]));
+  assert.strictEqual(h.fill(remote, T0 + 31 * MIN), 1);
+  const added = h.samples()[1];
+  assert.deepStrictEqual([added.voltage, added.solarBattV, added.solarPvW, added.solarYieldWh], [12.4, 13.3, 20, 50]);
+  assert.deepStrictEqual(H.unpack(JSON.parse(JSON.stringify(H.pack(added)))), added);
+});
