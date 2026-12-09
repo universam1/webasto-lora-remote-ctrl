@@ -37,6 +37,8 @@ What the firmware decides on its own: which builds exist, how the receiver and s
 
 Stack sizes are in `lib/rt/task_stacks.h`. They come from the high-water marks that `loraTask` logs every 60 s (`[rt] stack <task>: min free ...`), with about 2 KB left above the highest peak seen. The header comment of `src/receiver/main.cpp` lists every task except `powerTask`. Sleep behaviour of the tasks: [power.md](power.md).
 
+CAN diagnostics of the receiver: `canTask` never prints. It pushes events into a queue (`IHeater::popLog`, capacity 32, the newest event is dropped when full) and a counter snapshot (`IHeater::diag`). `ctrlTask` prints them as `[can]` lines: driver install result, every transmitted frame, `TX ACKed` or `TX FAILED` per frame, the TWAI error counters when normal mode ends, bus awake and silent edges, and bus-off alerts. `ctrlTask` also logs every routed command (`[ctrl] command`), heater results, climate status changes with the inputs that decide them (`[climate]`), bus wake and start requests, and phase and bus changes (`[heater]`). The serial commands `status`, `can` and `can wake` are in [radio.md](radio.md), section Sender console. `NimBLE` logs are at WARN, because one INFO line per notify every 5 s fills the buffer.
+
 Data flow:
 
 - Sources (button menu, LoRa, MQTT, BLE) push `rt::Command` into `cmdQueue` (capacity 8). `ctrlTask` is the only consumer.

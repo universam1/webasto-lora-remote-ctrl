@@ -71,6 +71,8 @@ void setup() {
   // analogReadMilliVolts() (battery, every second) reconfigures GPIO35 and the IDF gpio driver logs
   // each call at INFO: one UART line per second (log noise; measured cost in Sleep below 1 mA).
   esp_log_level_set("gpio", ESP_LOG_WARN);
+  // NimBLE logs one INFO line per notify every 5 s while a phone is connected; it buries the CAN lines.
+  esp_log_level_set("NimBLE", ESP_LOG_WARN);
   Serial.println("\n==================================");
   Serial.println("  WEBASTO LORA RECEIVER (Phase D)");
   printBootId(ble::RoleReceiver);

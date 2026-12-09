@@ -30,6 +30,8 @@ class HeaterCan : public IHeater, public wh::CanPort {
   bool supportsVentilation() const override { return false; }
   bool supportsRunMinutes() const override { return false; }
   void setSuspended(bool on) override { suspendReq_.store(on); }
+  bool popLog(LogEvent& e) override { return log_.pop(e); }
+  bool diag(CanDiag& d) const override { return diagBuf_.read(d); }
 
   // wh::CanPort (called only from canTask, through the FSM)
   bool setNormalMode(bool on) override;
@@ -55,11 +57,18 @@ class HeaterCan : public IHeater, public wh::CanPort {
   void updateHealth(uint32_t now);
   void publish(uint32_t now);
   void pushEvent(const HeaterEvent& e);
+  void pushLog(LogCode code, uint32_t a = 0, uint32_t b = 0, uint32_t c = 0);
+  void logStatus();
+  void noteFrame(const wh::Frame& f, uint32_t now);
+  void updateDiag(uint32_t now);
 
   wh::CanCommandFsm fsm_;
   wh::CanMonitor monitor_;
   rt::SnapshotBuffer<wh::HeaterSnapshot> snap_;
   rt::CommandQueue<HeaterEvent, 4> events_;
+  rt::CommandQueue<LogEvent, 32> log_;  // canTask -> ctrlTask, drop on full
+  rt::SnapshotBuffer<CanDiag> diagBuf_;
+  CanDiag d_;                           // canTask only, copied into diagBuf_ by publish()
 
   // single slot mailbox: kMbWriting while a submitter fills req_
   std::atomic<uint8_t> mb_;
@@ -76,6 +85,8 @@ class HeaterCan : public IHeater, public wh::CanPort {
   uint32_t retryAt_ = 0;
   uint8_t retriesLeft_ = 0;
   uint32_t lastPublish_ = 0;
+  uint32_t lastDiag_ = 0;
+  bool rxSilent_ = true;         // no frame for kRxSilentMs (or none since boot)
 
   // health
   uint32_t busOffAt_[4] = {0, 0, 0, 0};

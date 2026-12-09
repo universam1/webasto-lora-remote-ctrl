@@ -216,6 +216,7 @@ void powerTaskFn(void*) {
                     stateName(lastState), stateName(out.state), policy.wifiFails(), in.wakeLora, in.wakeButton,
                     in.wakeMqtt, in.bleConnected, in.wakeCanRx, (int)((int32_t)(now - nextTimerSeen) >= 0));
       lastState = out.state;
+      c.powerState.store((uint8_t)out.state);
     }
 #ifdef RX_POWER_STATS
     reportSleepStats(sleep);
