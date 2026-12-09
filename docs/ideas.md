@@ -157,6 +157,13 @@ Victron SmartSolar readout (FW 2.7.1, [ble-pwa.md](ble-pwa.md), section Victron 
 - Re-test PWA install and offline start from GitHub Pages after the profile v2 change.
 - Test the automatic reconnect of the PWA (Chrome on Android) against both roles (`Webasto-RX-XXXX`, `Webasto-TX-XXXX`).
 
+Debug logging over BLE. The receiver sits in the car with no USB cable, so the serial log (`[can]`, `[climate]`, `[ctrl]`, `[power]`, the `status` and `can` console commands) is out of reach and the only view is the status notification. Plan: a log characteristic that streams the same lines to an authenticated client, and a console characteristic that takes the commands of `ui_task.cpp` (`status`, `can`, `can wake`). Open points:
+- Where the lines come from. `ctrlTask` prints all of them with `Serial.printf`. A small ring (for example 4 KB) filled next to the print, drained by `bleTask`, keeps the NimBLE calls in one task. Lines are dropped when the ring is full, never blocked on.
+- Cost. The log stays off until a client subscribes. A subscribed client keeps the receiver out of Sleep like any connected client, so a log session ends the sleep test it is meant to watch. A line buffer in Sleep (kept and sent at the next connect) would show what happened while the car slept; its RAM cost has to be measured against the free heap in the `[diag] heap` line (about 75 KB free, 33 KB minimum since boot in the car).
+- Authentication and size. The log reveals no secrets today (keys, passphrase and WiFi are never printed). Keep it that way: no `[secrets]` values, no raw payloads of provisioning. Notifications carry about 180 bytes at the negotiated MTU, so a line longer than that is split.
+- Client. The PWA gets a log view under Einstellungen with a filter by tag. The `mcp-serial-debug` tools (`ble_watch`, `ble_command`) get a `ble_log` call, so a session like this one can read the receiver without a cable.
+- Console commands over BLE need the same sealed command path as the other ops (replay counter, no unauthenticated write) and an allow list: no `sleep`, `update` or `txpower` from the log characteristic.
+
 ## Hardware ([hw/README.md](hw/README.md))
 
 - `CAN_RS_PIN` defaults to -1 in `include/project_config.h` and is 25 only through `[env:receiver]`, and `CAN_RX_PIN` defaults to 25 but is 33 there. Other builds that use the CAN driver without those flags get Rs unwired and RX on GPIO25. Consider making 25 and 33 the defaults for the receiver role.
