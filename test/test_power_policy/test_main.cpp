@@ -114,7 +114,7 @@ static PowerInputs inListen(PowerPolicy& pp, bool solarWanted) {
   return w;
 }
 
-void test_passive_scan_waits_for_a_record_before_publishing() {
+void test_passive_scan_runs_for_the_listen_time_then_publishes() {
   PowerPolicy pp = asleep();
   PowerInputs w = inListen(pp, true);
   const uint32_t t0 = w.now;
@@ -122,12 +122,11 @@ void test_passive_scan_waits_for_a_record_before_publishing() {
   PowerOutputs o = pp.step(w);
   TEST_ASSERT_TRUE(o.scanOn);
   TEST_ASSERT_FALSE(o.bleOn);  // scan only, the GATT side is not an "Active" reason
-  w.now = t0 + 7 * S;  // listenMs is over, no record yet: keep listening
+  w.now = t0 + 6 * S - 1;
   o = pp.step(w);
   TEST_ASSERT_FALSE(o.requestPublish);
   TEST_ASSERT_TRUE(o.scanOn);
-  w.now = t0 + 9 * S;
-  w.solarReceived = true;
+  w.now = t0 + 6 * S;  // listenMs over: BLE off, publish requested, no record needed
   o = pp.step(w);
   TEST_ASSERT_TRUE(o.requestPublish);
   TEST_ASSERT_FALSE(o.scanOn);
@@ -136,23 +135,7 @@ void test_passive_scan_waits_for_a_record_before_publishing() {
   o = pp.step(w);
   TEST_ASSERT_EQUAL(PowerState::Sleep, o.state);
   TEST_ASSERT_FALSE(o.scanOn);
-  TEST_ASSERT_EQUAL_UINT8(0, pp.wifiFails());
-}
-
-void test_passive_scan_publishes_without_record_after_the_wait() {
-  PowerPolicy pp = asleep();
-  PowerInputs w = inListen(pp, true);
-  const uint32_t t0 = w.now;
-  w.now = t0 + 20 * S - 1;
-  TEST_ASSERT_FALSE(pp.step(w).requestPublish);
-  w.now = t0 + 20 * S;
-  PowerOutputs o = pp.step(w);
-  TEST_ASSERT_TRUE(o.requestPublish);
-  w.now += S;
-  w.published = true;
-  o = pp.step(w);
-  TEST_ASSERT_EQUAL(PowerState::Sleep, o.state);  // a missing record is no WiFi failure
-  TEST_ASSERT_EQUAL_UINT8(0, pp.wifiFails());
+  TEST_ASSERT_EQUAL_UINT8(0, pp.wifiFails());  // a missing record is no WiFi failure
 }
 
 void test_passive_without_key_does_not_scan_or_wait() {
@@ -318,8 +301,7 @@ int main(int, char**) {
   RUN_TEST(test_force_sleep_refused_while_heater_busy_or_user_wakes);
   RUN_TEST(test_user_wakes_from_sleep);
   RUN_TEST(test_passive_ok_wakes_bus_once_and_publishes);
-  RUN_TEST(test_passive_scan_waits_for_a_record_before_publishing);
-  RUN_TEST(test_passive_scan_publishes_without_record_after_the_wait);
+  RUN_TEST(test_passive_scan_runs_for_the_listen_time_then_publishes);
   RUN_TEST(test_passive_without_key_does_not_scan_or_wait);
   RUN_TEST(test_scan_is_off_while_waiting_for_wifi_and_in_peek);
   RUN_TEST(test_passive_without_wifi_never_wakes_bus);
