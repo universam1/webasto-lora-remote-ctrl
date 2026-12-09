@@ -12,7 +12,7 @@ What runs in each state:
 | LoRa SX1276 | CAD scan once per 500 ms with the radio in sleep mode in between (`RX_LORA_CAD`, default 1); a hit switches to continuous RX and DIO0 wakes the CPU. With `RX_LORA_CAD=0`: continuous RX | continuous RX | continuous RX |
 | BLE | off (`NimBLEDevice::deinit`) | off | on, advertising every 1.0 s, see [ble-pwa.md](ble-pwa.md) |
 | WiFi and MQTT | associated, modem sleep `WIFI_PS_MAX_MODEM` | associated, publishes once | associated |
-| CAN (TWAI) | driver uninstalled, TX (GPIO32) held recessive, Rs high (standby; firmware only until the wire exists, see "Rs pin wiring") | listen-only, one wake frame after MQTT is up | as in Passive, normal mode only while sending |
+| CAN (TWAI) | driver uninstalled, TX (GPIO32) held recessive, Rs high (standby, see "Rs pin wiring") | listen-only, one wake frame after MQTT is up | as in Passive, normal mode only while sending |
 | Task periods | at least 500 ms each (`kSleepFloorMs`, `rt::setLoopFloorMs`), canTask 100 ms while suspended | normal (2 to 100 ms) | normal |
 | OLED | off | off | on until `RX_OLED_IDLE_MS` without input, see "OLED rule" |
 
@@ -174,9 +174,9 @@ Firmware: `HeaterCan::begin()` first holds TX recessive and drives Rs HIGH (stan
 
 Status: hardware and firmware.
 
-The wire from pin 8 (or its pad) to GPIO33 is not soldered yet. GPIO33 drives nothing until it is, so the `CAN_RS_PIN=33` firmware is harmless without it. A 1 kOhm series resistor in the wire is optional protection. R2 = 120 Ohm between CANH and CANL is removed on our module, see [webasto.md](can/webasto.md).
+The wire from pin 8 (or its pad) to GPIO33 is soldered. A 1 kOhm series resistor in the wire is optional protection. R2 = 120 Ohm between CANH and CANL is removed on our module, see [webasto.md](can/webasto.md).
 
-Until the wire exists, the transceiver sits in normal mode in Sleep and draws about 10 mA (datasheet), which is the 30 mA estimate row in "Battery life". The firmware for climate in Sleep is not flashed yet (see "Climate mode").
+With the wire, the transceiver sits in standby in Sleep and draws about 0.7 mA (datasheet, not measured), which is the 21 mA estimate row in "Battery life". The saving of about 9.3 mA against normal mode is not measured yet. The firmware for climate in Sleep is not flashed yet (see "Climate mode").
 
 ## Current measurement
 
@@ -259,14 +259,14 @@ Inputs:
 | Vehicle battery capacity | not known | results are given as Ah per day and days per 10 Ah usable (example capacity) |
 | Sleep, car | 20 mA | measured, CP2102 suspended, +-15 mA absolute |
 | Sleep, bench | 41 mA | measured, CP2102 active |
-| Sleep, CAN transceiver in normal mode | 30 mA | estimate: 20 mA + 10 mA datasheet, Rs wire not soldered |
+| Sleep, CAN transceiver in standby | 21 mA | estimate: 20 mA + 0.7 mA datasheet, Rs wired |
 | Active | 120 mA and 140 mA | derived car estimate and bench value, see "Active current" |
 | BLE kept on in Sleep | 135 to 142 mA | measured, test build only |
 | LoRa status reply at 10 dBm | +14 mA x 1.81 s = 25 mC = 0.0070 mAh | current measured, time computed for 31 bytes; at most 15 replies fit in the 30 min window at 120 s, about 0.1 mAh per use |
 | Heater run | adds (A - 20 mA) x run hours | Heating and RunOn hold Active; a 30 min run adds 50 to 60 mAh at 5 V |
 | Day | 24 h | |
 
-Q per day at 5 V is the sum of current x hours over the state mix. The use, climate and BLE rows take 20 mA for Sleep and do not include the transceiver; add 10 mA x hours in Sleep for today's hardware. Rows are based on the firmware that was flashed, where an active climate session holds Active. The climate-in-Sleep row depends on firmware that is not flashed.
+Q per day at 5 V is the sum of current x hours over the state mix. The use, climate and BLE rows take 20 mA for Sleep and do not include the transceiver; add 0.7 mA x hours in Sleep for the transceiver in standby. Rows are based on the firmware that was flashed, where an active climate session holds Active. The climate-in-Sleep row depends on firmware that is not flashed.
 
 Receiver, per day (18650 days = 2125 mAh / Q; boost days = 2125 mAh / (1.59 x Q); the vehicle column multiplies Q by 0.467 and divides the 10 Ah example capacity by the result):
 
@@ -274,7 +274,7 @@ Receiver, per day (18650 days = 2125 mAh / Q; boost days = 2125 mAh / (1.59 x Q)
 | --- | --- | --- | --- | --- |
 | Parked, Sleep only, 20 mA (measured, no transceiver, no DS18B20) | 24 x 20 = 480 mAh | 4.4 days | 763 mAh per day, 2.8 days | 0.224 Ah per day (9.3 mA average), 45 days per 10 Ah |
 | Parked, Sleep only, bench (41 mA, CP2102 active) | 24 x 41 = 984 mAh | 2.2 days | 1564 mAh per day, 1.4 days | 0.459 Ah per day (19.1 mA), 22 days per 10 Ah |
-| Parked, Sleep only, 30 mA (estimate for today's hardware: transceiver in normal mode, Rs unwired) | 24 x 30 = 720 mAh | 3.0 days | 1145 mAh per day, 1.9 days | 0.336 Ah per day (14.0 mA), 30 days per 10 Ah |
+| Parked, Sleep only, 21 mA (estimate: transceiver in standby, Rs wired) | 24 x 21 = 504 mAh | 4.2 days | 801 mAh per day, 2.7 days | 0.235 Ah per day (9.8 mA), 42 days per 10 Ah |
 | 2 uses per day, 10 min Active each, Active 120 mA to 140 mA | 20 x (24 - 1/3) + A x 1/3 = 513 to 520 mAh | 4.1 days | 816 to 827 mAh per day, 2.6 days | 0.240 to 0.243 Ah per day (10.0 to 10.1 mA), 41 to 42 days per 10 Ah |
 | Climate session 8 h per night (flashed firmware, Active held), Active 120 mA to 140 mA | 8 x A + 16 x 20 = 1280 to 1440 mAh | 1.7 to 1.5 days | 2035 to 2289 mAh per day, 1.04 to 0.93 days | 0.598 to 0.672 Ah per day (24.9 to 28.0 mA), 16.7 to 14.9 days per 10 Ah |
 | BLE kept on in Sleep (test build, not a product state) | 24 x 135 to 142 = 3240 to 3408 mAh | 15.7 to 15.0 hours | 5151 to 5418 mAh per day, 9.9 to 9.4 hours | 1.51 to 1.59 Ah per day (63 to 66 mA), 6.6 to 6.3 days per 10 Ah |
