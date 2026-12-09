@@ -68,7 +68,12 @@ void test_state_json_solar() {
   TEST_ASSERT_NOT_NULL(strstr(b, "\"solar_error\":0,"));
   TEST_ASSERT_NULL(strstr(b, "solar_current"));
   TEST_ASSERT_NULL(strstr(b, "solar_state"));
-  s.solar.set(v, s.nowMs - wh::kSolarMaxAgeMs - 1);  // stale: all solar fields and the board battery omitted
+  v.pvValid = true;
+  s.solar.set(v, s.nowMs - wh::kSolarMaxAgeMs - 1);  // older than the OLED limit: MQTT keeps the last record
+  buildStateJson(s, b, sizeof b);
+  TEST_ASSERT_NOT_NULL(strstr(b, "solar_power_w"));
+  TEST_ASSERT_NOT_NULL(strstr(b, "board_battery"));
+  s.solar.set(v, s.nowMs - wh::kSolarMqttMaxAgeMs - 1);  // older than expire_after: all solar fields and the board battery omitted
   buildStateJson(s, b, sizeof b);
   TEST_ASSERT_NULL(strstr(b, "solar_"));
   TEST_ASSERT_NULL(strstr(b, "board_battery"));
