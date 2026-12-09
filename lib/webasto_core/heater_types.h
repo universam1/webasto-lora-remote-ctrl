@@ -8,7 +8,8 @@
 namespace wh {
 
 constexpr int16_t kUnknownDC = INT16_MIN;  // unknown temperature, in 0.1 degC
-constexpr uint32_t kSolarMaxAgeMs = 5UL * 60UL * 1000UL;  // Victron record older than this is dropped (MQTT, OLED)
+constexpr uint32_t kSolarMaxAgeMs = 5UL * 60UL * 1000UL;  // Victron record older than this is dropped (OLED, BLE, history, controller)
+constexpr uint32_t kSolarMqttMaxAgeMs = 13UL * 60UL * 60UL * 1000UL;  // MQTT keeps the last Victron record as long as expire_after (46800 s)
 constexpr uint32_t kStarterMaxAgeMs = 10UL * 60UL * 1000UL;  // 0x571 stops when the bus sleeps
 constexpr uint32_t kBoardMaxAgeMs = 10UL * 60UL * 1000UL;    // W-BUS heater supply voltage older than this is dropped
 constexpr uint32_t kDriveMaxAgeMs = 5000;   // rpm, speed, pedals, 0x470, 0x5E1: sent every 50-200 ms while the bus is awake
@@ -114,8 +115,9 @@ struct SystemSnapshot {
 };
 
 // Board battery voltage: the Victron record while it is fresh, otherwise the heater's own supply (W-BUS build).
-inline bool boardVoltage_mV(const Sig<wvic::Solar>& solar, const HeaterSnapshot& h, uint32_t now, uint16_t& mV) {
-  if (solar.fresh(now, kSolarMaxAgeMs)) {
+inline bool boardVoltage_mV(const Sig<wvic::Solar>& solar, const HeaterSnapshot& h, uint32_t now, uint16_t& mV,
+                            uint32_t solarMaxAgeMs = kSolarMaxAgeMs) {
+  if (solar.fresh(now, solarMaxAgeMs)) {
     mV = solar.v.board_mV;
     return true;
   }
@@ -125,8 +127,8 @@ inline bool boardVoltage_mV(const Sig<wvic::Solar>& solar, const HeaterSnapshot&
   }
   return false;
 }
-inline bool boardVoltage_mV(const SystemSnapshot& s, uint16_t& mV) {
-  return boardVoltage_mV(s.solar, s.heater, s.nowMs, mV);
+inline bool boardVoltage_mV(const SystemSnapshot& s, uint16_t& mV, uint32_t solarMaxAgeMs = kSolarMaxAgeMs) {
+  return boardVoltage_mV(s.solar, s.heater, s.nowMs, mV, solarMaxAgeMs);
 }
 
 }  // namespace wh
