@@ -25,7 +25,7 @@ Transitions:
 | Sleep or Passive | LoRa packet from the sender, button, routed command, climate wake | Active | DIO0 high or GPIO0 low wakes the CPU; an MQTT command arrives over the associated link |
 | Sleep | timer: next passive time reached | Passive | `esp_sleep_enable_timer_wakeup` to that time |
 | Sleep | CAN RX goes dominant inside the hold-off | Passive (peek) | only a look at the bus for `peekMs` (1.5 s), no WiFi and no publish. `vehicleOn` seen: Active; else Sleep, the next peek waits 10 s, doubling up to 60 s. The level wake is armed again when the peek is due |
-| Sleep | CAN RX (GPIO25) goes dominant | Passive, without own wake frame | another unit woke the bus; ignored for `canWakeHoldoffMs` after a window; enabled by `RX_SLEEP_CAN_WAKE` (default 1) |
+| Sleep | CAN RX (GPIO33) goes dominant | Passive, without own wake frame | another unit woke the bus; ignored for `canWakeHoldoffMs` after a window; enabled by `RX_SLEEP_CAN_WAKE` (default 1) |
 | Passive | no MQTT connection within `wifiWaitMs` | Sleep | bus is not woken, next try after `wifiRetryDelayMs()`, failure counter incremented |
 | Passive | MQTT up | Listen | one wake frame (skipped after a CAN RX wake), listen for `listenMs` |
 | Passive (Listen) | `listenMs` passed | Publish | forced state publish |
@@ -90,11 +90,11 @@ Status: flashed on the bench (2026-12-02), a sender query in Sleep gets one answ
 | Button | GPIO0 | low-level GPIO wake; the pin ISR counts the press and disables itself, powerTask re-arms it after release; any press wakes to Active |
 | MQTT command | associated WiFi link | the modem-sleep beacon wakes (about every 307 ms) bring the packet in; measured: wake within about 1 s |
 | Passive timer | `esp_sleep_enable_timer_wakeup` | next passive window |
-| CAN RX | GPIO25 (RTC capable) | low-level wake, armed only in Sleep and outside the hold-off; assumes RX stays quiet while the bus sleeps, unconfirmed in the car; `-D RX_SLEEP_CAN_WAKE=0` disables it |
+| CAN RX | GPIO33 (RTC capable) | low-level wake, armed only in Sleep and outside the hold-off; assumes RX stays quiet while the bus sleeps, unconfirmed in the car; `-D RX_SLEEP_CAN_WAKE=0` disables it |
 
 The serial console does not work in Sleep: the PM lowers the APB clock, so the baud rate is wrong, output is garbled and input (`txpower ...`) is lost. Commands work only in Active. The receiver command `sleep` leaves Active at once instead of after `activeIdleMs` (bench shortcut). It is refused while the heater is busy and a button, LoRa, MQTT or BLE wake overrides it. Wake the receiver with a sender query or the button, because the console is dead afterwards.
 
-Each state change is logged with the wake reason (`lora= button= cmd= ble= canRx= timer=`). Tested: LoRa packet, MQTT command, timer, CAN RX. On the bench no transceiver is connected, so GPIO25 floats and every Active to Sleep transition is followed at once by a passive window with `canRx=1` (7 s at 87 mA, then the 30 min hold-off). That does not occur with the transceiver connected. LoRa wake timing: RxDone wakes the CPU, about 0.4 s at 67 to 74 mA, then Active at about 157 mA settling to 143 mA; from packet to Active about 0.5 s. Both steps include about +14 mA of the 10 dBm status reply.
+Each state change is logged with the wake reason (`lora= button= cmd= ble= canRx= timer=`). Tested: LoRa packet, MQTT command, timer, CAN RX. On the bench no transceiver is connected, so GPIO33 floats and every Active to Sleep transition is followed at once by a passive window with `canRx=1` (7 s at 87 mA, then the 30 min hold-off). That does not occur with the transceiver connected. LoRa wake timing: RxDone wakes the CPU, about 0.4 s at 67 to 74 mA, then Active at about 157 mA settling to 143 mA; from packet to Active about 0.5 s. Both steps include about +14 mA of the 10 dBm status reply.
 
 ## WiFi connect and recovery
 
@@ -155,7 +155,7 @@ The OLED is on only in Active, and only until `RX_OLED_IDLE_MS` (30 min) after t
 - The board (TTGO LoRa32 SX1276 OLED) has no 32 kHz crystal, so the RTC clock source is the internal RC. BLE and automatic light sleep exclude each other on this build (see "BLE in Sleep"). Pins and board: [hw/README.md](hw/README.md).
 - The XTAL is 26 MHz and detected automatically (`CONFIG_ESP32_XTAL_FREQ_AUTO=y`); a fixed 40 MHz runs every clock at 65 % and gives UART garbage and no WiFi or BLE.
 - SX1276 in continuous RX draws about 11 mA at 3.3 V (datasheet); the ESP32 draws about 0.8 mA in light sleep and 0.01 mA in deep sleep (datasheet).
-- DIO0 is wired to GPIO26 (`LORA_DIO0`). GPIO26, GPIO25 (CAN RX) and GPIO33 (Rs) are RTC capable. See "Rs pin wiring" for the CAN transceiver.
+- DIO0 is wired to GPIO26 (`LORA_DIO0`). GPIO26, GPIO33 (CAN RX) and GPIO25 (Rs) are RTC capable. See "Rs pin wiring" for the CAN transceiver.
 
 ## Rs pin wiring
 
@@ -168,13 +168,13 @@ Datasheet figures ([TI SLOS346O](https://www.ti.com/lit/ds/symlink/sn65hvd230.pd
 | Normal | 10 mA typical, 17 mA max | below 1.2 V; the driver transmits |
 | Standby | 370 uA typical, 600 uA max, receiver still active | above 0.75 x VCC; driver off, listen only |
 
-The saving is about 9.6 mA at 3.3 V. Driving Rs HIGH into the 10 kOhm pull-down costs 3.3 V / 10 kOhm = 0.33 mA, so the net saving is about 9.3 mA. These are datasheet values and were not measured here. Standby keeps listening, so the CAN RX wake on GPIO25 still works. The pin must be low whenever the node transmits.
+The saving is about 9.6 mA at 3.3 V. Driving Rs HIGH into the 10 kOhm pull-down costs 3.3 V / 10 kOhm = 0.33 mA, so the net saving is about 9.3 mA. These are datasheet values and were not measured here. Standby keeps listening, so the CAN RX wake on GPIO33 still works. The pin must be low whenever the node transmits.
 
-Firmware: `HeaterCan::begin()` first holds TX recessive and drives Rs HIGH (standby, listen-only). `HeaterCan::install(normal)` sets Rs LOW before the TWAI driver goes to normal mode to send and HIGH again afterwards. `[env:receiver]` sets `-D CAN_RS_PIN=33`. GPIO33 is no strapping pin and is RTC capable, and light sleep keeps output levels. The pin is labelled XTAL32 on the board (the 32 kHz crystal pin, unused because no crystal is fitted). Without firmware (boot, reset, crash) the pull-down keeps Rs low, the driver is on and TXD is held recessive.
+Firmware: `HeaterCan::begin()` first holds TX recessive and drives Rs HIGH (standby, listen-only). `HeaterCan::install(normal)` sets Rs LOW before the TWAI driver goes to normal mode to send and HIGH again afterwards. `[env:receiver]` sets `-D CAN_RS_PIN=25 -D CAN_RX_PIN=33`. GPIO25 is no strapping pin and is RTC capable, and light sleep keeps output levels. CAN RX sits on GPIO33, labelled XTAL32 on the board (the 32 kHz crystal pin, unused because no crystal is fitted). Without firmware (boot, reset, crash) the pull-down keeps Rs low, the driver is on and TXD is held recessive.
 
 Status: hardware and firmware.
 
-The wire from pin 8 (or its pad) to GPIO33 is soldered. A 1 kOhm series resistor in the wire is optional protection. R2 = 120 Ohm between CANH and CANL is removed on our module, see [webasto.md](can/webasto.md).
+The wire from pin 8 (or its pad) to GPIO25 is soldered. A 1 kOhm series resistor in the wire is optional protection. R2 = 120 Ohm between CANH and CANL is removed on our module, see [webasto.md](can/webasto.md).
 
 With the wire, the transceiver sits in standby in Sleep and draws about 0.7 mA (datasheet, not measured), which is the 21 mA estimate row in "Battery life". The saving of about 9.3 mA against normal mode is not measured yet. The firmware for climate in Sleep is not flashed yet (see "Climate mode").
 

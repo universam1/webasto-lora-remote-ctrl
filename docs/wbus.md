@@ -8,7 +8,7 @@ The receiver talks to the heater over CAN by default (`docs/can/webasto.md`). Th
 
 - W-BUS is a single-wire 12 V K-line style bus (open collector), 2400 baud, 8 data bits, even parity, 1 stop bit (8E1). It is not TTL.
 - The ESP32 needs a transceiver between its UART and the bus: an NXP MC33660 or MC33290 class part, or an open-collector transistor level shifter. The ESP32 TX pin must not drive the bus directly.
-- The firmware uses `Serial2` on `WBUS_TX_PIN` 17 and `WBUS_RX_PIN` 25 (`include/project_config.h`, `[env:receiver_wbus]`). GPIO25 is also the CAN RX pin of the CAN build, see `docs/hw/README.md`. GPIO16 cannot serve as RX because it is `OLED_RST` on the TTGO.
+- The firmware uses `Serial2` on `WBUS_TX_PIN` 17 and `WBUS_RX_PIN` 25 (`include/project_config.h`, `[env:receiver_wbus]`). GPIO25 is also the CAN Rs pin of the CAN build, see `docs/hw/README.md`. GPIO16 cannot serve as RX because it is `OLED_RST` on the TTGO.
 - `WBUS_EN_PIN` (default -1, unused) switches an optional transceiver enable line: high during a transmission, low otherwise.
 - `WBUS_SEND_BREAK` (default 1) sends a break once before the first command: UART off, TX high 1000 ms, low 50 ms, high 50 ms, UART on. The first command therefore starts about 1.1 s after the call.
 

@@ -16,13 +16,13 @@ Known risks to look at while doing this: BLE and WiFi together on the sender (ne
 
 ## Power and battery ([power.md](power.md))
 
-- Solder the wire from SN65HVD230 pin 8 (or its pad) to GPIO33 on the TTGO (left header, between GPIO32 and GPIO25, labelled XTAL32). A 1 kOhm series resistor is optional. Flash the receiver with `CAN_RS_PIN=33` (already set in `[env:receiver]`). Check with a scope or multimeter that pin 8 sits at about 3.3 V while idle and near 0 V during a wake frame or a heater command, and that the command still works. Then measure the supply current with the bus asleep, with `CAN_RS_PIN=33` and with `-1`. Expected difference: about 9.3 mA (datasheet 9.6 mA at 3.3 V minus 0.33 mA through the 10 kOhm pull-down). Also check about 10 kOhm from pin 8 to GND on the module, unpowered.
+- Solder the wire from SN65HVD230 pin 8 (or its pad) to GPIO25 on the TTGO (left header, next to GPIO33 and GPIO32). A 1 kOhm series resistor is optional. Flash the receiver with `CAN_RS_PIN=25` (already set in `[env:receiver]`). Check with a scope or multimeter that pin 8 sits at about 3.3 V while idle and near 0 V during a wake frame or a heater command, and that the command still works. Then measure the supply current with the bus asleep, with `CAN_RS_PIN=25` and with `-1`. Expected difference: about 9.3 mA (datasheet 9.6 mA at 3.3 V minus 0.33 mA through the 10 kOhm pull-down). Also check about 10 kOhm from pin 8 to GND on the module, unpowered.
 - Flash the climate-in-Sleep firmware (ctrlTask keeps running in Sleep, `ClimateOutput::requestBusWake`) and try it in the car: a Heat request on a sleeping bus must work after the receiver's own wake (`HeaterCan::startPending` waits up to 3 s for it). Measure the real current over a night and replace the unverified climate-in-Sleep row in the battery table.
 - Measure the 12 V input current in the car (Sleep, Active, climate night), including the converter's own quiescent current, to replace the assumed 85 % converter efficiency and the 12.6 V battery voltage.
 - Measure Sleep with a floating supply (no USB to the PC, probe ground on the shunt, x1 probes, 0.5 V range: a few mA per code) to resolve the Sleep current and the CP2102 share better than +-15 mA.
 - Measure Active in the car with the CP2102 suspended and the OLED off and on, to replace the derived 120 to 130 mA. The only capture with the CP2102 suspended and the CPU at 240 MHz (BLE kept on in Sleep) read 135 to 142 mA.
 - Measure the CAN transceiver (Rs standby against normal) and the DS18B20 once they are connected to the receiver. Their share is in no current figure.
-- Confirm in the installed state that CAN RX (GPIO25) stays quiet while the bus sleeps. If it does not, build with `-D RX_SLEEP_CAN_WAKE=0`. On the bench with no transceiver the floating pin triggers a passive window after every Active phase.
+- Confirm in the installed state that CAN RX (GPIO33) stays quiet while the bus sleeps. If it does not, build with `-D RX_SLEEP_CAN_WAKE=0`. On the bench with no transceiver the floating pin triggers a passive window after every Active phase.
 - Check on the device that the DIO0 high-level wake works for TxDone as well as RxDone, and check the heap after several BLE stop and start cycles (`BleServer::start()` reuses the derived key).
 - Measure the real sender deep-sleep current (ESP32 deep sleep, SX1276 sleep, OLED off, regulator, CP2102 suspended) with a microamp or milliamp meter in series with the cell and no USB. The 8-bit scope cannot resolve it. Measure the sender Active phase without USB.
 - Measure the CAD scan in Sleep (`RX_LORA_CAD`, [power.md](power.md)): Sleep current with the default against `-D RX_LORA_CAD=0` in the car, CAD sensitivity at range (range test loss with both settings), the false hit rate from the `[lora] CAD scans=..` log line and the command latency. Check the duty cycle of the sender with the 2.01 s command.
@@ -160,7 +160,7 @@ Victron SmartSolar readout (FW 2.7.1, [ble-pwa.md](ble-pwa.md), section Victron 
 
 ## Hardware ([hw/README.md](hw/README.md))
 
-- `CAN_RS_PIN` defaults to -1 in `include/project_config.h` and is 33 only through `[env:receiver]`. Other builds that use the CAN driver without that flag leave Rs unwired. Consider making 33 the default for the receiver role.
+- `CAN_RS_PIN` defaults to -1 in `include/project_config.h` and is 25 only through `[env:receiver]`, and `CAN_RX_PIN` defaults to 25 but is 33 there. Other builds that use the CAN driver without those flags get Rs unwired and RX on GPIO25. Consider making 25 and 33 the defaults for the receiver role.
 - The external VBAT divider on GPIO35 and the DS18B20 on GPIO13 are described from the code and the pin comments. The power measurements in [power.md](power.md) were taken without them connected. Measure with both fitted.
 - Check stack watermarks and free heap with BLE, WiFi, MQTT and LoRa running together, and check that LoRa timing does not shift.
 

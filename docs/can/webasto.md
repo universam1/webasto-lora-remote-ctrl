@@ -24,11 +24,11 @@ All other known IDs: [komfort.md](komfort.md).
 - The bus runs at 100 kbit/s. T5.1 heaters use "CAN 1.6", T5.2 "CAN 2.0".
 - The bus is low-speed fault-tolerant CAN (ISO 11898-3). Asleep, CAN-L sits at 5-12 V and CAN-H at 0 V (conventions in [komfort.md](komfort.md)). High-speed CAN would idle both lines at about 2.5 V.
 - No terminating resistor. Every FT-CAN node terminates CAN-H and CAN-L to its own RTH/RTL pins (about 100 Ohm over all nodes), and a 120 Ohm across the lines loads the bus. The WCMCU-230 module carries such a resistor (R2, `docs/hw/wcmcu-230-schematic.png`). R2 is removed on the receiver's module.
-- Pins. Receiver (TTGO LoRa32): CTX GPIO32, CRX GPIO25, Rs GPIO33 (`include/project_config.h`, `platformio.ini`). Sniffer (LOLIN ESP32-S2 mini): CTX GPIO11, CRX GPIO9, Rs unwired.
+- Pins. Receiver (TTGO LoRa32): CTX GPIO32, CRX GPIO33, Rs GPIO25 (`include/project_config.h`, `platformio.ini`). Sniffer (LOLIN ESP32-S2 mini): CTX GPIO11, CRX GPIO9, Rs unwired.
 
 ## Hardware that works
 
-- SN65HVD230 module (3.3 V). On the sniffer the module ties Rs to GND. On the receiver Rs is on GPIO33: HIGH is standby while listening (370 uA instead of 10 mA), LOW only while sending.
+- SN65HVD230 module (3.3 V). On the sniffer the module ties Rs to GND. On the receiver Rs is on GPIO25: HIGH is standby while listening (370 uA instead of 10 mA), LOW only while sending.
 - The SN65HVD230 is a high-speed transceiver on a fault-tolerant bus and still reads it reliably: 0 missed frames and 1-2 bus errors over hours. It evaluates only CAN-H minus CAN-L, and FT-CAN drives dominant with CAN-H high and CAN-L low, so dominant bits decode as a positive difference. It lacks the single-wire fallback of a TJA1055 and the FT wake-up handling. Transmitting works (wake frames, heater commands), with dominant levels in the high-speed range.
 - The transceiver TX pin must be recessive (HIGH) from power-up. The firmware drives CTX HIGH first in `HeaterCan::begin()`. A pull-up of about 10 kOhm from CTX to 3.3 V keeps a reset from disturbing the bus.
 - Sniffer board: LOLIN ESP32-S2 mini with native USB CDC (`/dev/ttyACM*`, udev symlink `/dev/ttyCANSNIFF`).
