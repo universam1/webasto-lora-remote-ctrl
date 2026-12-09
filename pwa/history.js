@@ -6,11 +6,11 @@
 }(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var FIELDS = ['phase', 'powerW', 'fuelUsedMl', 'coolant', 'interior', 'outside', 'voltage', 'climateStatus', 'targetC'];
-  // Solar values (Victron SmartSolar). Not part of FIELDS: pack()/unpack() address FIELDS by position and stored rows
-  // exist, so these three are appended after the last element of the row (see pack).
-  var EXTRA = ['solarBattV', 'solarPvW', 'solarYieldWh'];
-  var AVG = ['powerW', 'coolant', 'interior', 'outside', 'voltage', 'solarBattV', 'solarPvW'];
+  var FIELDS = ['phase', 'powerW', 'fuelUsedMl', 'coolant', 'interior', 'outside', 'starterV', 'climateStatus', 'targetC'];
+  // Board battery and solar values (Victron SmartSolar). Not part of FIELDS: pack()/unpack() address FIELDS by position
+  // and stored rows exist, so these three are appended after the last element of the row (see pack).
+  var EXTRA = ['boardV', 'solarPvW', 'solarYieldWh'];
+  var AVG = ['powerW', 'coolant', 'interior', 'outside', 'starterV', 'boardV', 'solarPvW'];
   var GAP_MS = 150000; // lines break when two samples are further apart than this
   // Receiver samples carry the period of their tier (p, ms; 10 s or the bucket period, see fromReceiver). Between two
   // samples the line breaks only beyond GAP_FACTOR times the larger p, so coarse buckets stay one line.
@@ -37,9 +37,9 @@
     var climate = !!s.climateActive || (s.climateStatus >= 2 && s.climateStatus <= 4);
     var known = s.phase !== 0, sol = s.solar || null;
     return norm({
-      solarBattV: sol ? sol.battV : null, solarPvW: sol ? sol.pvW : null, solarYieldWh: sol ? sol.yieldWh : null,
+      boardV: s.boardV, solarPvW: sol ? sol.pvW : null, solarYieldWh: sol ? sol.yieldWh : null,
       t: t, phase: s.phase, powerW: known ? s.powerW : null, fuelUsedMl: known ? s.fuelUsedMl : null,
-      coolant: s.coolant, interior: s.interior, outside: s.outside, voltage: s.voltage,
+      coolant: s.coolant, interior: s.interior, outside: s.outside, starterV: s.starterV,
       climateStatus: s.climateStatus, targetC: climate && s.targetC > 0 ? s.targetC : null
     });
   }
@@ -149,7 +149,7 @@
       var s = norm({ t: Math.round(t), g: first || afterInvalid, n: r.weight, r: 1, p: i < n2 ? res.periodT2Ms : res.periodT1Ms,
         phase: r.phase, powerW: known ? r.powerW : null,
         fuelUsedMl: known ? r.fuelUsedMl : null, interior: r.interior, outside: r.outside,
-        voltage: r.starterV === undefined ? null : r.starterV, solarBattV: r.boardV, solarPvW: r.pvW, solarYieldWh: r.yieldWh });
+        starterV: r.starterV === undefined ? null : r.starterV, boardV: r.boardV, solarPvW: r.pvW, solarYieldWh: r.yieldWh });
       s.inv = afterInvalid;
       out.push(s); first = false; afterInvalid = false;
     });
@@ -300,13 +300,13 @@
     opts = opts || {};
     var dec = opts.decimal || ',';
     function f(v, d) { return v === null ? '' : v.toFixed(d).replace('.', dec); }
-    var lines = [(opts.header || ['Zeit', 'Phase', 'Phase_Text', 'Leistung_W', 'Kraftstoff_ml', 'Kuehlmittel_C', 'Innen_C', 'Aussen_C', 'Spannung_V', 'Klima_Status', 'Ziel_C', 'Luecke', 'Solar_Batt_V', 'Solar_PV_W', 'Solar_Ertrag_Wh']).join(';')];
+    var lines = [(opts.header || ['Zeit', 'Phase', 'Phase_Text', 'Leistung_W', 'Kraftstoff_ml', 'Kuehlmittel_C', 'Innen_C', 'Aussen_C', 'Starterbatterie_V', 'Klima_Status', 'Ziel_C', 'Luecke', 'Boardbatterie_V', 'Solar_PV_W', 'Solar_Ertrag_Wh']).join(';')];
     samples.forEach(function (s) {
       lines.push([
         stamp(s.t), s.phase === null ? '' : s.phase, s.phase !== null && opts.phaseText ? opts.phaseText[s.phase] || '' : '',
-        f(s.powerW, 0), f(s.fuelUsedMl, 0), f(s.coolant, 1), f(s.interior, 1), f(s.outside, 1), f(s.voltage, 2),
+        f(s.powerW, 0), f(s.fuelUsedMl, 0), f(s.coolant, 1), f(s.interior, 1), f(s.outside, 1), f(s.starterV, 2),
         s.climateStatus === null ? '' : s.climateStatus, f(s.targetC, 0), s.g ? 1 : 0,
-        f(s.solarBattV, 2), f(s.solarPvW, 0), f(s.solarYieldWh, 0)
+        f(s.boardV, 2), f(s.solarPvW, 0), f(s.solarYieldWh, 0)
       ].join(';'));
     });
     return lines.join('\r\n') + '\r\n';

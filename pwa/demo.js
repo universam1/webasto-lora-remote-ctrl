@@ -45,7 +45,7 @@
     for (x = 7; x < h && x < 19; x += 0.25) yieldWh += 120 * Math.pow(Math.sin(Math.PI * (Math.min(x + 0.125, h) - 7) / 12), 2) * (Math.min(x + 0.25, h) - x);
     var sun = pv / 120, charging = pv > 5;
     return {
-      battV: Math.round((12.9 + sun * 1.0) * 100) / 100, pvW: Math.round(pv), yieldWh: Math.round(yieldWh),
+      boardV: Math.round((12.9 + sun * 1.0) * 100) / 100, pvW: Math.round(pv), yieldWh: Math.round(yieldWh),
       currentA: charging ? Math.round(pv / 13.5 * 10) / 10 : -0.3, state: !charging ? 0 : sun > 0.8 ? 5 : sun > 0.3 ? 4 : 3, error: 0
     };
   }
@@ -60,7 +60,7 @@
       lastCmdId: o.lastCmdId || 0, lastCmdResult: 1, raw: {}, txDbm: o.txDbm === undefined ? 10 : o.txDbm, txAuto: !!o.txAuto,
       interior: o.interiorValid === false ? null : Math.round(o.interior * 10) / 10, outside: Math.round(o.outside * 10) / 10, coolant: Math.round(o.coolant * 10) / 10,
       engineCoolant: v === REMOTE ? null : Math.round((o.coolant - (v.engineRunning ? 3 : 0)) * 10) / 10,
-      voltage: Math.round((o.voltage + (v.engineRunning ? 1.9 : 0)) * 100) / 100, odometer: ODO, fuelRateLph: o.powerW * 0.104 / 1000,
+      starterV: Math.round((o.starterV + (v.engineRunning ? 1.9 : 0)) * 100) / 100, odometer: ODO, fuelRateLph: o.powerW * 0.104 / 1000,
       rpm: v.rpm, speedKmh: v.speedKmh, fuelLevelL: v.fuelLevelL, engineRunning: v.engineRunning, clutchPressed: v.clutchPressed,
       brakePressed: v.brakePressed, driverDoorOpen: v.driverDoorOpen, lowBeam: v.lowBeam, reverseGear: v.reverseGear,
       cabinBlowerOn: v.cabinBlowerOn, gear: v.gear, auxHeater: !!o.auxHeater && phase === 2,
@@ -75,7 +75,7 @@
       t: start, runs: [{ s: start + 45 * MIN - sh, e: start + 75 * MIN - sh }, { s: start + 125 * MIN - sh, e: start + 155 * MIN - sh }, { s: start + 205 * MIN - sh, e: start + 235 * MIN - sh }],
       vents: [{ s: start + 158 * MIN - sh, e: start + 168 * MIN - sh }],
       session: { s: start + 125 * MIN - sh, dur: 240, target: 21 }, errorCode: 0,
-      txDbm: 10, txAuto: true, cmdId: 1, coolant: 14, interior: 9.5, voltage: 12.62, fuel: 0, power: 0, phase: 1, prevPhase: 1
+      txDbm: 10, txAuto: true, cmdId: 1, coolant: 14, interior: 9.5, starterV: 12.62, fuel: 0, power: 0, phase: 1, prevPhase: 1
     };
     m.outside = 3.2;
     function phaseAt(t) {
@@ -106,8 +106,8 @@
       if (p === 2) m.fuel += m.power * 0.104 / 3600000 * dt;
       var v = p === 2 ? 12.35 : (p === 3 ? 12.45 : 12.62 - Math.min(0.15, (to - start) / HISTORY * 0.1));
       if (p === 2 && e < 0.6) v -= 0.9 * (1 - e / 0.6); // glow plug dip
-      m.voltage = v + (rnd() - 0.5) * 0.06;
-      if (rnd() < 0.002) m.voltage -= 0.45; // other consumers
+      m.starterV = v + (rnd() - 0.5) * 0.06;
+      if (rnd() < 0.002) m.starterV -= 0.45; // other consumers
       m.t = to;
     };
     m.status = function () {
@@ -117,14 +117,15 @@
         phase: m.errorCode ? 5 : m.phase, climateActive: active,
         // as the firmware reports it: running, target reached (Idle) or the wait after a run (Pause)
         climateStatus: !active ? 0 : (m.phase === 2 || m.phase === 3) ? 3 : m.interior >= s.target ? 1 : 4,
-        powerW: m.power, fuelUsedMl: m.fuel, coolant: m.coolant, interior: m.interior, outside: m.outside, voltage: m.voltage,
+        powerW: m.power, fuelUsedMl: m.fuel, coolant: m.coolant, interior: m.interior, outside: m.outside, starterV: m.starterV,
         targetC: active ? s.target : 21, durationMin: active ? s.dur : 0, remainingMin: rem, errorCode: m.errorCode, txDbm: m.txDbm, txAuto: m.txAuto,
         interiorValid: !m.noSensor, busAwake: !m.stale, stale: m.stale,
         vehicle: m.vehicle, auxHeater: m.aux, lastCmdId: m.cmdId
       });
       if (m.vehicle !== REMOTE) {  // the remote gets no solar block over LoRa
         var sl = solarAt(m.t), P = root.Parser;
-        st.solar = { battV: sl.battV, pvW: sl.pvW, yieldWh: sl.yieldWh, currentA: sl.currentA, state: sl.state, stateText: P.solarStateText(sl.state), error: sl.error };
+        st.boardV = sl.boardV;
+        st.solar = { pvW: sl.pvW, yieldWh: sl.yieldWh, currentA: sl.currentA, state: sl.state, stateText: P.solarStateText(sl.state), error: sl.error };
       }
       return st;
     };
@@ -175,7 +176,7 @@
       for (t = now - HISTORY + H10; t <= now; t += H10) { model.step(t); all.push({ t: t, s: model.status() }); }
       function rec(group, aggregate) {
         var last = group[group.length - 1].s, sum = 0, ti = 0, to = 0, heat = false, fuel = 0, sv = 0, bv = 0, pv = 0, yw = 0;
-        group.forEach(function (g) { sv += g.s.voltage; bv += g.s.solar ? g.s.solar.battV : 0; pv += g.s.solar ? g.s.solar.pvW : 0; yw = Math.max(yw, g.s.solar ? g.s.solar.yieldWh : 0); sum += g.s.powerW; ti += g.s.interior; to += g.s.outside; if (g.s.phase === 2) heat = true; fuel = Math.max(fuel, g.s.fuelUsedMl); });
+        group.forEach(function (g) { sv += g.s.starterV; bv += g.s.solar ? g.s.boardV : 0; pv += g.s.solar ? g.s.solar.pvW : 0; yw = Math.max(yw, g.s.solar ? g.s.solar.yieldWh : 0); sum += g.s.powerW; ti += g.s.interior; to += g.s.outside; if (g.s.phase === 2) heat = true; fuel = Math.max(fuel, g.s.fuelUsedMl); });
         var n = group.length;
         return { valid: true, phase: heat ? 2 : last.phase, aggregate: aggregate, powerW: Math.round(sum / n), fuelUsedMl: fuel,
           interior: Math.round(ti / n * 10) / 10, outside: Math.round(to / n * 2) / 2, weight: n,

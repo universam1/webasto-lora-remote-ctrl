@@ -30,7 +30,7 @@ int main() {
   cases[0].d.interior_dC = 143;
   cases[0].d.interiorValid = true;
   cases[0].d.outside_dC = 85;
-  cases[0].d.voltage_mV = 12800;
+  cases[0].d.starter_mV = 12800;
   cases[0].d.odometer_km = 296314;
   cases[0].x.engineCoolant_dC = 90;
   cases[0].x.txDbm = 2;
@@ -58,7 +58,7 @@ int main() {
   cases[1].d.coolant_dC = 712;
   cases[1].d.interior_dC = 143;
   cases[1].d.outside_dC = 85;
-  cases[1].d.voltage_mV = 13150;
+  cases[1].d.starter_mV = 13150;
   cases[1].d.odometer_km = 296314;
   cases[1].d.climateTargetC = 20;
   cases[1].d.rssi = -87;
@@ -79,7 +79,7 @@ int main() {
   cases[1].x.bodyKnown = true;
   cases[1].x.lowBeam = true;
   cases[1].x.gear = wh::kGearNone;  // 1547 rpm / 31.5 km/h = 49: between 2nd and 3rd, no match
-  cases[1].x.solarBatt_mV = 13520;  // Victron SmartSolar: float charge, 87 W, 412 Wh today, 3.5 A discharge
+  cases[1].x.board_mV = 13520;  // Victron SmartSolar: float charge, 87 W, 412 Wh today, 3.5 A discharge
   cases[1].x.solarPv_W = 87;
   cases[1].x.solarYield_Wh = 412;
   cases[1].x.solarCurrent_dA = -35;
@@ -110,7 +110,7 @@ int main() {
   cases[3].d.fuelUsedMl = 4;
   cases[3].d.coolant_dC = 345;
   cases[3].d.outside_dC = 45;
-  cases[3].d.voltage_mV = 14450;
+  cases[3].d.starter_mV = 14450;
   cases[3].d.odometer_km = 296655;
   cases[3].x.engineCoolant_dC = 270;
   cases[3].x.txDbm = 10;
@@ -139,7 +139,7 @@ int main() {
            "\"transportHealthy\": %s, \"ignitionOn\": %s, \"errorCode\": %u, \"errorStored\": %s, \"kl30Lost\": %s, "
            "\"assumed\": %s, \"stale\": %s, \"climateStatus\": %u, \"powerW\": %u, \"fuelUsedMl\": %u, "
            "\"fuelRate_mlph\": %u, \"interior_dC\": %d, \"outside_dC\": %d, \"coolant_dC\": %d, "
-           "\"engineCoolant_dC\": %d, \"voltage_mV\": %u, \"odometer_km\": %u, \"targetC\": %u, "
+           "\"engineCoolant_dC\": %d, \"starter_mV\": %u, \"odometer_km\": %u, \"targetC\": %u, "
            "\"durationMin\": %u, \"remainingMin\": %u, \"rssi\": %d, \"snr\": %d, \"linkAgeS\": %u, "
            "\"lastCmdId\": %u, \"lastCmdResult\": %u, \"txDbm\": %u, \"rpm\": %u, \"speed_dKmh\": %u, "
            "\"fuelLevel_l\": %u, \"engineRunning\": %s, \"clutchPressed\": %s, \"brakePressed\": %s, "
@@ -149,7 +149,7 @@ int main() {
            d.interiorValid ? "true" : "false", d.transportHealthy ? "true" : "false", d.ignitionOn ? "true" : "false",
            d.errorCode, d.errorStored ? "true" : "false", x.kl30Lost ? "true" : "false", d.assumed ? "true" : "false",
            x.stale ? "true" : "false", (unsigned)d.climateStatus, d.powerW, d.fuelUsedMl, d.fuelRate_mlph,
-           d.interior_dC, d.outside_dC, d.coolant_dC, x.engineCoolant_dC, d.voltage_mV, d.odometer_km, d.climateTargetC,
+           d.interior_dC, d.outside_dC, d.coolant_dC, x.engineCoolant_dC, d.starter_mV, d.odometer_km, d.climateTargetC,
            x.durationMin, x.remainingMin, d.rssi, d.snr, x.linkAgeS, x.lastCmdId, x.lastCmdResult, x.txDbm, x.rpm,
            x.speed_dKmh, x.fuelLevel_l, tri(x.engineRunningKnown, x.engineRunning), tri(x.pedalsKnown, x.clutchPressed),
            tri(x.pedalsKnown, x.brakePressed), tri(x.bodyKnown, x.driverDoorOpen), tri(x.bodyKnown, x.lowBeam),
@@ -175,7 +175,7 @@ int main() {
   s.heater.coolant_dC = 712;
   s.heater.ignitionOn.set(false, 0);
   s.heater.outside_dC.set(85, 0);
-  s.heater.voltage_mV.set(13150, 0);
+  s.heater.starter_mV.set(13150, 0);
   s.heater.odometer_km.set(296314, 0);
   s.interiorValid = true;
   s.interior_dC = 143;
@@ -188,9 +188,9 @@ int main() {
   hex(reinterpret_cast<const uint8_t*>(&p), sizeof(p));
   wh::DecodedStatus d = wh::unpackLoraStatus(p);
   printf("\", \"expect\": {\"phase\": %u, \"powerW\": %u, \"fuelRate_mlph\": %u, \"fuelUsedMl\": %u, "
-         "\"coolant_dC\": %d, \"interior_dC\": %d, \"outside_dC\": %d, \"voltage_mV\": %u, \"odometer_km\": %u, "
+         "\"coolant_dC\": %d, \"interior_dC\": %d, \"outside_dC\": %d, \"starter_mV\": %u, \"odometer_km\": %u, "
          "\"targetC\": %u, \"lastCmdSeq\": %u}}\n}\n",
          (unsigned)d.phase, d.powerW, d.fuelRate_mlph, d.fuelUsedMl, d.coolant_dC, d.interior_dC, d.outside_dC,
-         d.voltage_mV, d.odometer_km, d.climateTargetC, d.lastCmdSeq);
+         d.starter_mV, d.odometer_km, d.climateTargetC, d.lastCmdSeq);
   return 0;
 }

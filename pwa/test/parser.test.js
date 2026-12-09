@@ -8,7 +8,7 @@ const V = JSON.parse(fs.readFileSync(path.join(__dirname, 'vectors.json'), 'utf8
 const view = (hex) => new DataView(P.hexToBytes(hex).buffer);
 
 const RAW = ['powerW', 'fuelUsedMl', 'fuelRate_mlph', 'interior_dC', 'outside_dC', 'coolant_dC', 'engineCoolant_dC',
-  'voltage_mV', 'odometer_km', 'targetC', 'durationMin', 'remainingMin', 'rssi', 'snr', 'linkAgeS', 'lastCmdId', 'lastCmdResult',
+  'starter_mV', 'odometer_km', 'targetC', 'durationMin', 'remainingMin', 'rssi', 'snr', 'linkAgeS', 'lastCmdId', 'lastCmdResult',
   'rpm', 'speed_dKmh', 'fuelLevel_l', 'gear'];
 
 for (const v of V.bleStatusV1) {
@@ -24,7 +24,7 @@ for (const v of V.bleStatusV1) {
     assert.strictEqual(s.outside, t(e.outside_dC));
     assert.strictEqual(s.coolant, t(e.coolant_dC));
     assert.strictEqual(s.engineCoolant, t(e.engineCoolant_dC));
-    assert.strictEqual(s.voltage, e.voltage_mV === 0 ? null : e.voltage_mV / 1000);
+    assert.strictEqual(s.starterV, e.starter_mV === 0 ? null : e.starter_mV / 1000);
     assert.strictEqual(s.odometer, e.odometer_km === 4294967295 ? null : e.odometer_km);
     assert.strictEqual(s.rpm, e.rpm === 0xFFFF ? null : e.rpm);
     assert.strictEqual(s.speedKmh, e.speed_dKmh === 0xFFFF ? null : e.speed_dKmh / 10);
@@ -35,7 +35,7 @@ for (const v of V.bleStatusV1) {
 
 test('sentinels give null in the unknown sample', () => {
   const s = P.parseStatus(view(V.bleStatusV1[2].hex));
-  for (const k of ['interior', 'outside', 'coolant', 'engineCoolant', 'voltage', 'odometer', 'rpm', 'speedKmh', 'fuelLevelL',
+  for (const k of ['interior', 'outside', 'coolant', 'engineCoolant', 'starterV', 'boardV', 'odometer', 'rpm', 'speedKmh', 'fuelLevelL',
     'engineRunning', 'clutchPressed', 'brakePressed', 'driverDoorOpen', 'lowBeam', 'reverseGear', 'cabinBlowerOn', 'gear'])
     assert.strictEqual(s[k], null, k);
   assert.strictEqual(s.auxHeater, false);
@@ -311,8 +311,8 @@ function solarStatus(o) {
 test('solar block: values of a 53-byte status', () => {
   assert.strictEqual(P.STATUS_LEN_SOLAR, 53);
   const s = P.parseStatus(solarStatus());
-  assert.deepStrictEqual(Object.assign({}, s.solar), { battV: 13.25, pvW: 87, yieldWh: 412, currentA: 6.5, state: 4, stateText: 'Laden (Absorption)', error: 0 });
-  assert.deepStrictEqual([s.raw.solarBatt_mV, s.raw.solarPv_W, s.raw.solarYield_Wh, s.raw.solarCurrent_dA, s.raw.solarState, s.raw.solarError], [13250, 87, 412, 65, 4, 0]);
+  assert.deepStrictEqual(Object.assign({}, s.solar), { pvW: 87, yieldWh: 412, currentA: 6.5, state: 4, stateText: 'Laden (Absorption)', error: 0 });
+  assert.deepStrictEqual([s.raw.board_mV, s.raw.solarPv_W, s.raw.solarYield_Wh, s.raw.solarCurrent_dA, s.raw.solarState, s.raw.solarError], [13250, 87, 412, 65, 4, 0]);
   assert.strictEqual(s.powerW, 4989, 'the older fields stay');
   assert.strictEqual(P.parseStatus(solarStatus({ cur: -23 })).solar.currentA, -2.3);
 });
@@ -322,14 +322,14 @@ test('solar block: shorter statuses give solar null', () => {
   for (const n of [34, 35, 41, 43, 48, 52]) assert.strictEqual(P.parseStatus(b.slice(0, n)).solar, null, String(n));
   const fw = P.hexToBytes(V.bleStatusV1[1].hex);  // generated from the C++ codec: Victron record present
   assert.deepStrictEqual(Object.assign({}, P.parseStatus(fw).solar),
-    { battV: 13.52, pvW: 87, yieldWh: 412, currentA: -3.5, state: 5, stateText: 'Erhaltungsladung (Float)', error: 0 });
+    { pvW: 87, yieldWh: 412, currentA: -3.5, state: 5, stateText: 'Erhaltungsladung (Float)', error: 0 });
   assert.strictEqual(P.parseStatus(fw.slice(0, 43)).solar, null);
   for (const i of [0, 2, 3]) assert.strictEqual(P.parseStatus(P.hexToBytes(V.bleStatusV1[i].hex)).solar, null, 'vector ' + i + ' has no Victron record');
 });
 
 test('solar block: sentinels give null, battery 0 gives no solar', () => {
   const s = P.parseStatus(solarStatus({ pv: 0xFFFF, yieldWh: 0xFFFF, cur: -32768, state: 0xFF, err: 0xFF })).solar;
-  assert.deepStrictEqual(Object.assign({}, s), { battV: 13.25, pvW: null, yieldWh: null, currentA: null, state: null, stateText: null, error: null });
+  assert.deepStrictEqual(Object.assign({}, s), { pvW: null, yieldWh: null, currentA: null, state: null, stateText: null, error: null });
   assert.strictEqual(P.parseStatus(solarStatus({ batt: 0 })).solar, null);
   assert.strictEqual(P.parseStatus(solarStatus({ pv: 0 })).solar.pvW, 0, '0 W is a value, not unknown');
 });

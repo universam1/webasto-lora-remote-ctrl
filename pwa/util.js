@@ -20,7 +20,7 @@
   var DURATIONS = [60, 120, 240, 480];
 
   var ERR_HELP = {
-    1: { title: 'Batterie leer', help: 'Fahrzeugbatterie laden oder den Motor kurz laufen lassen, danach erneut versuchen.' },
+    1: { title: 'Boardbatterie leer', help: 'Boardbatterie laden, danach erneut versuchen.' },
     2: { title: 'Tank leer', help: 'Kraftstoff nachfüllen. Danach das Heizgerät erneut starten.' },
     3: { title: 'Heizgerät defekt', help: 'Heizgerät kurz stromlos machen und neu starten. Bei Wiederholung die Werkstatt aufsuchen.' },
     4: { title: 'Crash erkannt', help: 'Fahrzeug auf Schäden prüfen. Zündung aus und wieder ein, dann den Fehler am Bedienteil quittieren.' },
@@ -83,7 +83,8 @@
     if (s.outside !== null) parts.push(_t('Außen {0} °C', fmtNum(s.outside)));
     if (s.coolant !== null) parts.push(_t('Kühlmittel {0} °C', fmtNum(s.coolant)));
     if (s.phase === 2) parts.push(_t('Leistung {0} kW', fmtNum(s.powerW / 1000, 1)));
-    if (s.voltage !== null) parts.push(_t('Spannung {0} V', fmtNum(s.voltage)));
+    if (s.starterV !== null) parts.push(_t('Starterbatterie {0} V', fmtNum(s.starterV)));
+    if (s.boardV !== null) parts.push(_t('Boardbatterie {0} V', fmtNum(s.boardV)));
     if (s.climateActive && s.remainingMin > 0) parts.push(_t('Klima {0} °C, Rest {1} h', s.targetC, hm(s.remainingMin)));
     if (opts.now) parts.push(_t('Stand {0}', clock(opts.now, opts.hour12)));
     return parts.join(' · ');
@@ -139,9 +140,9 @@
 
   // Climate status while the heater itself is off (index = firmware ClimateStatus, heater_types.h):
   // 1 Idle = target reached, 2 Starting, 4 Pause = forced wait after a run, an early external stop
-  // or failed starts, 5 SensorFault, 6 LowVoltage, 7 Failed (latched after repeated failed starts).
-  var CLIMATE_IDLE = { 1: 'Ziel erreicht', 2: 'Startet', 3: 'Startet', 4: 'Klima pausiert', 5: 'Fühlerfehler', 6: 'Spannung zu niedrig', 7: 'Start fehlgeschlagen' };
-  var CLIMATE_HINT = { 4: 'Wartet nach dem letzten Heizlauf', 5: 'Der Innenfühler liefert keinen Wert', 6: 'Startet erst wieder bei mehr Bordspannung', 7: 'Klima-Sitzung neu starten' };
+  // or failed starts, 5 SensorFault, 6 LowBoardBattery, 7 Failed (latched after repeated failed starts).
+  var CLIMATE_IDLE = { 1: 'Ziel erreicht', 2: 'Startet', 3: 'Startet', 4: 'Klima pausiert', 5: 'Fühlerfehler', 6: 'Boardbatterie zu niedrig', 7: 'Start fehlgeschlagen' };
+  var CLIMATE_HINT = { 4: 'Wartet nach dem letzten Heizlauf', 5: 'Der Innenfühler liefert keinen Wert', 6: 'Startet erst wieder bei mehr Spannung der Boardbatterie', 7: 'Klima-Sitzung neu starten' };
   var KIND = ['unknown', 'off', 'heating', 'runon', 'vent', 'error'];
   // Zuheizer: the heater burns (phase Heizt), but the vehicle started it with the engine running,
   // not the roof unit or this app.

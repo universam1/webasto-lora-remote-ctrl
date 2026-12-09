@@ -141,9 +141,9 @@ ClimateOutput ClimateController::step(const ClimateInputs& in) {
   } else {
     sensorBad_ = false;
   }
-  if (!in.voltageValid) lowVolt_ = false;
-  else if (in.voltage_mV < p_.lowVoltage_mV) lowVolt_ = true;
-  else if (in.voltage_mV > p_.lowVoltageRecover_mV) lowVolt_ = false;
+  if (!in.boardValid) lowBoard_ = false;
+  else if (in.board_mV < p_.lowBoard_mV) lowBoard_ = true;
+  else if (in.board_mV > p_.lowBoardRecover_mV) lowBoard_ = false;
 
   if (latched_) { out.status = ClimateStatus::Failed; return out; }
   if (running) { out.status = ClimateStatus::HeaterRunning; return out; }
@@ -154,7 +154,7 @@ ClimateOutput ClimateController::step(const ClimateInputs& in) {
                                                                               : ClimateStatus::Idle;
     return out;
   }
-  if (lowVolt_) { out.status = ClimateStatus::LowVoltage; return out; }
+  if (lowBoard_) { out.status = ClimateStatus::LowBoardBattery; return out; }
 
   const bool pauseOn = backoff_.active(now) || external_.active(now) ||
                        (haveOff_ && (uint32_t)(now - lastOff_) < p_.minPauseAfterOffMs);

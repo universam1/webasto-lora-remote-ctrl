@@ -89,7 +89,7 @@ Polling:
 - One poll round reads page `0x07`, then the multi-status snapshot, then (as fallback) page `0x05`, `0x0F` and `0x02`.
 - The snapshot is probed once after boot. If it fails, the receiver never asks for it again and uses pages `0x05`, `0x0F` and `0x02` from then on. Each page wait is 250 ms at most.
 - The receiver polls every 5 s (`kPollMs`) while the phase is Heating or Ventilating, and during a 60 s window (`kPollAfterMs`). The window opens at boot, after every request (with an immediate poll), and when the phase falls from running to Off. Outside these cases the receiver sends nothing on the bus.
-- From the poll the snapshot gets: the phase, the temperature (as heater coolant, times 10 for 0.1 degC), the supply voltage, bus awake and transport health. Heating power and fuel used are reported as 0, the error code as none, and outside temperature and the vehicle values stay unknown.
+- From the poll the snapshot gets: the phase, the temperature (as heater coolant, times 10 for 0.1 degC), the supply voltage (reported as the board battery), bus awake and transport health. Heating power and fuel used are reported as 0, the error code as none, and outside temperature and the vehicle values stay unknown.
 - A round with no response at all counts as a failure. After 3 failures in a row the transport reports unhealthy (detail 4) and bus awake false. The next successful round clears it.
 
 The BLE info characteristic reports transport value 1 for this build (`docs/ble-pwa.md`). Sleep and power behavior is in `docs/power.md`.

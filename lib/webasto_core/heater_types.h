@@ -9,6 +9,8 @@ namespace wh {
 
 constexpr int16_t kUnknownDC = INT16_MIN;  // unknown temperature, in 0.1 degC
 constexpr uint32_t kSolarMaxAgeMs = 5UL * 60UL * 1000UL;  // Victron record older than this is dropped (MQTT, OLED)
+constexpr uint32_t kStarterMaxAgeMs = 10UL * 60UL * 1000UL;  // 0x571 stops when the bus sleeps
+constexpr uint32_t kBoardMaxAgeMs = 10UL * 60UL * 1000UL;    // W-BUS heater supply voltage older than this is dropped
 constexpr uint32_t kDriveMaxAgeMs = 5000;   // rpm, speed, pedals, 0x470, 0x5E1: sent every 50-200 ms while the bus is awake
 
 enum class HeaterPhase : uint8_t { Unknown = 0, Off = 1, Heating = 2, RunOn = 3, Ventilating = 4, Error = 5 };
@@ -40,7 +42,7 @@ enum class ClimateStatus : uint8_t {
   HeaterRunning = 3,
   Pause = 4,          // minimum pause or external-off pause or back-off
   SensorFault = 5,
-  LowVoltage = 6,
+  LowBoardBattery = 6,  // board battery too low for a start
   Failed = 7,         // latched after repeated failed starts
 };
 
@@ -66,7 +68,8 @@ struct HeaterSnapshot {
   uint8_t powerRaw = 0;        // 0..255
   int16_t coolant_dC = kUnknownDC;  // 0.75 * x - 48, in 0.1 degC. kUnknownDC if the sensor reports 0xFF
   uint32_t statusAtMs = 0;     // time of the last 0x3E5
-  Sig<uint16_t> voltage_mV;    // 0x571
+  Sig<uint16_t> starter_mV;    // 0x571: starter battery (CAN build only)
+  Sig<uint16_t> board_mV;      // W-BUS build only: the heater's own supply, which is the board battery
   Sig<uint32_t> odometer_km;   // 0x65D
   Sig<bool> ignitionOn;        // 0x575 d0 bit 1
   Sig<bool> engineRunning;     // 0x575 d0 bit 1 set, bit 7 clear (BLE and MQTT only)
@@ -98,8 +101,6 @@ struct SystemSnapshot {
   bool interiorValid = false;
   int16_t interior_dC = kUnknownDC;  // DS18B20, 0.1 degC
   Sig<wvic::Solar> solar;            // Victron SmartSolar MPPT (BLE advertisement, receiver only); atMs = reception
-  bool battValid = false;            // own board LiPo (ADC), not the vehicle battery
-  uint16_t batt_mV = 0;
   ClimateStatus climateStatus = ClimateStatus::Off;
   bool climateActive = false;
   uint8_t climateTargetC = 20;       // 10..24
@@ -111,5 +112,21 @@ struct SystemSnapshot {
   bool senderActive = false;         // LoRa: a sender asked within LORA_SENDER_ACTIVE_MS
   uint32_t nowMs = 0;
 };
+
+// Board battery voltage: the Victron record while it is fresh, otherwise the heater's own supply (W-BUS build).
+inline bool boardVoltage_mV(const Sig<wvic::Solar>& solar, const HeaterSnapshot& h, uint32_t now, uint16_t& mV) {
+  if (solar.fresh(now, kSolarMaxAgeMs)) {
+    mV = solar.v.board_mV;
+    return true;
+  }
+  if (h.board_mV.fresh(now, kBoardMaxAgeMs) && h.board_mV.v != 0) {
+    mV = h.board_mV.v;
+    return true;
+  }
+  return false;
+}
+inline bool boardVoltage_mV(const SystemSnapshot& s, uint16_t& mV) {
+  return boardVoltage_mV(s.solar, s.heater, s.nowMs, mV);
+}
 
 }  // namespace wh
