@@ -604,3 +604,75 @@ views:
                 name: Motor läuft
               - entity: binary_sensor.webasto_thermotop_c_auxiliary_heater_engine_running
                 name: Zuheizer
+  - title: Solar
+    path: solar
+    icon: mdi:solar-power
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Solar
+            icon: mdi:solar-power
+          - type: markdown
+            grid_options:
+              columns: full
+            content: |-
+              {%- set s = states('sensor.webasto_thermotop_c_solar_charger_state') -%}
+              {%- set names = {'off': 'Aus', 'low_power': 'Sparmodus', 'fault': 'Störung', 'bulk': 'Laden (Bulk)', 'absorption': 'Laden (Absorption)', 'float': 'Erhaltungsladung (Float)', 'storage': 'Lagerung', 'equalize': 'Ausgleichsladung', 'starting': 'Startet', 'external_control': 'Externe Steuerung'} -%}
+              {%- if s in ['unknown', 'unavailable'] -%}
+              ## Kein Solar-Wert
+              Der Laderegler hat seit mehr als 5 Minuten nichts gemeldet, oder in der App ist kein Schlüssel hinterlegt.
+              {%- else -%}
+              ## Laderegler: {{ names.get(s, 'Unbekannt') }}
+              {%- endif -%}
+          - type: tile
+            entity: sensor.webasto_thermotop_c_solar_house_battery
+            name: Boardbatterie
+            icon: mdi:car-battery
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.webasto_thermotop_c_solar_power
+            name: Solarleistung
+            icon: mdi:solar-power
+            color: amber
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.webasto_thermotop_c_solar_yield_today
+            name: Ertrag heute
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.webasto_thermotop_c_solar_charge_current
+            name: Batteriestrom
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.webasto_thermotop_c_solar_charger_error
+            name: Ladereglerfehler
+            grid_options:
+              columns: 6
+          - type: heading
+            heading: Letzte 24 Stunden
+            icon: mdi:clock-outline
+          - type: history-graph
+            title: Solarleistung
+            hours_to_show: 24
+            grid_options:
+              columns: full
+            entities:
+              - entity: sensor.webasto_thermotop_c_solar_power
+                name: Solarleistung
+          - type: history-graph
+            title: Boardbatterie und Ladestrom
+            hours_to_show: 24
+            grid_options:
+              columns: full
+            entities:
+              - entity: sensor.webasto_thermotop_c_solar_house_battery
+                name: Boardbatterie
+              - entity: sensor.webasto_thermotop_c_solar_charge_current
+                name: Batteriestrom
