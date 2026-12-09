@@ -16,6 +16,7 @@ void ClimateController::enable(uint32_t now) {
   failures_ = 0;
   backoff_.on = false;
   external_.on = false;
+  haveBusWake_ = false;  // a new session may wake the bus at once, the 15 min pause only spaces retries inside one
   clearAttempt();
 }
 

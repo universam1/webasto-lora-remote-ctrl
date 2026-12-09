@@ -103,6 +103,16 @@ void test_bus_wake_is_a_one_shot_with_retry_pause() {
   TEST_ASSERT_TRUE(c->step(untrusted(15 * MIN, 150)).requestBusWake);
 }
 
+// Regression (in the car): the second session within 15 minutes got no wake and so no start.
+void test_new_session_wakes_the_bus_again_inside_the_retry_pause() {
+  c->enable(0);
+  TEST_ASSERT_TRUE(c->step(untrusted(0, 150)).requestBusWake);
+  c->disable();
+  c->enable(5 * MIN);  // 10 min before the retry pause of the first session ends
+  TEST_ASSERT_TRUE(c->step(untrusted(5 * MIN, 150)).requestBusWake);
+  TEST_ASSERT_FALSE(c->step(untrusted(5 * MIN + 100, 150)).requestBusWake);  // retry pause of the new session
+}
+
 void test_start_follows_the_wake_once_the_phase_is_trusted() {
   c->enable(0);
   TEST_ASSERT_TRUE(c->step(untrusted(0, 150)).requestBusWake);
@@ -540,6 +550,7 @@ int main(int, char**) {
   RUN_TEST(test_target_clamps);
   RUN_TEST(test_bus_wake_requested_when_cold_and_phase_not_trusted);
   RUN_TEST(test_bus_wake_is_a_one_shot_with_retry_pause);
+  RUN_TEST(test_new_session_wakes_the_bus_again_inside_the_retry_pause);
   RUN_TEST(test_start_follows_the_wake_once_the_phase_is_trusted);
   RUN_TEST(test_no_bus_wake_when_warm_disabled_or_blocked);
   RUN_TEST(test_no_bus_wake_during_pause_or_while_running);
