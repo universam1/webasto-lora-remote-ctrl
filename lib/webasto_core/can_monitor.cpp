@@ -99,6 +99,10 @@ HeaterPhase CanMonitor::evalPhase(uint32_t now, bool& assumed) const {
   assumed = false;
   if (!statusSeen_) return HeaterPhase::Unknown;
   if ((uint32_t)(now - snap_.statusAtMs) <= kStatusValidMs) return confirmed_;
+  if (confirmed_ == HeaterPhase::RunOn && (uint32_t)(now - snap_.statusAtMs) > kRunOnAssumedMs) {
+    assumed = true;  // the run-on has ended, the bus slept and nobody saw the last frame
+    return HeaterPhase::Off;
+  }
   if (confirmed_ == HeaterPhase::Heating || confirmed_ == HeaterPhase::RunOn) {
     if (!haveStart_ || (uint32_t)(now - lastStart_) > kAssumedMaxMs) return HeaterPhase::Unknown;
   }

@@ -196,7 +196,7 @@ Menu: the receiver has the same button menu as the sender with the items Aus, He
 
 Idle display: the home screen and extra pages described above, filled from the receiver's own snapshot. The Link page shows OK in place of an RSSI value, with the SNR and the BLE name below. The WLAN page shows the WiFi RSSI and a quality word (good from -67 dBm, fair from -75 dBm, otherwise weak). The Akku page shows the board battery on `VBAT_ADC_PIN`. The SOLAR page appears when a Victron record is fresh: PV power in W, the house battery voltage below ([ble-pwa.md](ble-pwa.md), Victron SmartSolar). The status line shows Zuheizer instead of Heizt when the heater run was started by the vehicle itself (`aux_heater`).
 
-Heater pages: while the heater phase is Heating, RunOn or Ventilating, full-screen pages in a large font own the display and advance by themselves every second (`OledPages::kPageMs`). A short press has no visible effect then. The menu and overlays take priority. Pages in order, each skipped when it has no data:
+Heater pages: while the heater phase is Heating, RunOn or Ventilating, full-screen pages in a large font own the display and advance by themselves every 3 s (`OledPages::kPageMs`). A short press has no visible effect then. The menu and overlays take priority. Pages in order, each skipped when it has no data:
 
 | Page | Content |
 |---|---|

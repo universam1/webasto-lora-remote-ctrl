@@ -93,8 +93,9 @@ bool HeaterCan::install(bool normal) {
 #endif
   twai_general_config_t g = TWAI_GENERAL_CONFIG_DEFAULT(
       (gpio_num_t)CAN_TX_PIN, (gpio_num_t)CAN_RX_PIN, normal ? TWAI_MODE_NORMAL : TWAI_MODE_LISTEN_ONLY);
-  g.rx_queue_len = 64;
+  g.rx_queue_len = 256;  // 330 frames/s: 64 entries last only 190 ms, canTask stands still during a flash erase
   g.tx_queue_len = normal ? 8 : 0;
+  g.intr_flags = ESP_INTR_FLAG_LEVEL1 | ESP_INTR_FLAG_IRAM;  // needs CONFIG_TWAI_ISR_IN_IRAM (sdkconfig.defaults)
   g.alerts_enabled = TWAI_ALERT_BUS_ERROR | TWAI_ALERT_RX_QUEUE_FULL | TWAI_ALERT_BUS_OFF |
                      TWAI_ALERT_BUS_RECOVERED | TWAI_ALERT_TX_FAILED | TWAI_ALERT_ERR_PASS |
                      TWAI_ALERT_TX_SUCCESS | TWAI_ALERT_ARB_LOST;

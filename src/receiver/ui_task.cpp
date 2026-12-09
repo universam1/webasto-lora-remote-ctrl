@@ -391,7 +391,7 @@ void uiTaskFn(void*) {
       } else if (menuOpen) {
         drawMenu();
       } else if (haveSnap && g_pages.update(now, snap)) {
-        // full screen heater pages own the display (one page per second, large font)
+        // full screen heater pages own the display (one page every 3 s, large font)
       } else {
         drawNormal(now, homeIn);
       }

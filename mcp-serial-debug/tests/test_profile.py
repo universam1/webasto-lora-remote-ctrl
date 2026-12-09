@@ -130,6 +130,15 @@ def test_status_vehicle_block():
     assert set(unk["vehicle"].values()) == {None}
 
 
+def test_status_fuel_used_is_not_overwritten_by_the_tank_level():
+    # Regression: the vehicle block's tank level (byte 39, 0xFF unknown) once replaced the fuel used in ml.
+    veh = P.encode_vehicle()
+    raw = P.encode_status(phase=3, tx_dbm=10, fuel_ml=17, vehicle=veh)
+    s = P.decode_status(raw)
+    assert s["fuel_used_ml"] == 17
+    assert s["vehicle"]["fuel_l"] is None
+
+
 def test_status_vehicle_block_matches_pwa_vectors():
     import json
     import pathlib

@@ -108,12 +108,12 @@ def decode_status(data: bytes) -> dict[str, Any]:
     }
     if len(b) >= STATUS_LEN_V3:
         rpm, speed = struct.unpack_from("<HH", b, 35)
-        fuel, vf = b[39], b[40]
+        fuel_level, vf = b[39], b[40]  # not `fuel`: that is the fuel used in ml from bytes 6-7
         pedals = bool(vf & 0x20)
         vehicle = {
             "rpm": None if rpm == RPM_UNKNOWN else rpm,
             "speed_kmh": None if speed == SPEED_UNKNOWN else speed / 10,
-            "fuel_l": None if fuel == FUEL_UNKNOWN else fuel,  # scale unconfirmed (one reference point)
+            "fuel_l": None if fuel_level == FUEL_UNKNOWN else fuel_level,  # scale unconfirmed (one reference point)
             "engine_running": bool(vf & 0x01) if vf & 0x10 else None,
             "clutch_pressed": bool(vf & 0x02) if pedals else None,
             "brake_pressed": bool(vf & 0x04) if pedals else None,

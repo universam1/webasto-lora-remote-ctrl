@@ -212,6 +212,29 @@ void test_off_phase_is_kept_without_cutoff() {
   TEST_ASSERT_TRUE(m.snapshot().phaseAssumed);
 }
 
+// In the car: stop, 0x3E5 reports run-on, then the bus sleeps. Nobody polls an idle heater, so the last RunOn
+// frame must not be reported as "Nachlauf" for 35 minutes.
+void test_run_on_ends_when_the_bus_sleeps() {
+  static const uint8_t kRunOn[8] = {0x00, 0x08, 0x0A, 0x40, 0x00, 0x7C, 0x02, 0x00};
+  CanMonitor m;
+  m.onFrame(simple(kIdMode, 0x00), 0);
+  m.onFrame(status(kRunOn), 1000);
+  m.tick(1000);
+  TEST_ASSERT_EQUAL(HeaterPhase::RunOn, m.snapshot().phase);
+  TEST_ASSERT_FALSE(m.snapshot().phaseAssumed);
+  m.tick(1000 + kStatusValidMs);  // bus just went quiet: still run-on, assumed
+  TEST_ASSERT_EQUAL(HeaterPhase::RunOn, m.snapshot().phase);
+  m.tick(1000 + kRunOnAssumedMs);
+  TEST_ASSERT_EQUAL(HeaterPhase::RunOn, m.snapshot().phase);
+  m.tick(1000 + kRunOnAssumedMs + 1);
+  TEST_ASSERT_EQUAL(HeaterPhase::Off, m.snapshot().phase);
+  TEST_ASSERT_TRUE(m.snapshot().phaseAssumed);
+  // a new status heals it
+  m.onFrame(status(kRunOn), 1000 + 10 * kMin);
+  m.tick(1000 + 10 * kMin);
+  TEST_ASSERT_EQUAL(HeaterPhase::RunOn, m.snapshot().phase);
+}
+
 void test_heat_command_sets_start_time() {
   CanMonitor m;
   m.noteCommandResult(CmdKind::Heat, CmdResult::OkUnconfirmed, 500);
@@ -318,6 +341,7 @@ int main() {
   RUN_TEST(test_bus_awake_and_asleep);
   RUN_TEST(test_phase_assumed_and_35min_cutoff);
   RUN_TEST(test_off_phase_is_kept_without_cutoff);
+  RUN_TEST(test_run_on_ends_when_the_bus_sleeps);
   RUN_TEST(test_heat_command_sets_start_time);
   RUN_TEST(test_wake_all_conditions_true);
   RUN_TEST(test_wake_needs_running_phase);
