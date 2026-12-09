@@ -43,7 +43,7 @@ test('sentinels give null in the unknown sample', () => {
 
 test('vehicle block: values in the driving sample, unknown in 34/35-byte status of older firmware', () => {
   const b = P.hexToBytes(V.bleStatusV1[1].hex);
-  assert.strictEqual(b.length, P.STATUS_LEN_BODY);
+  assert.strictEqual(b.length, P.STATUS_LEN_SOLAR);
   const s = P.parseStatus(b);
   assert.strictEqual(s.rpm, 1547);
   assert.strictEqual(s.speedKmh, 31.5);
@@ -93,7 +93,7 @@ test('resultText', () => {
 test('accepts Uint8Array and longer buffers', () => {
   const b = P.hexToBytes(V.bleStatusV1[1].hex);
   assert.strictEqual(P.parseStatus(b).powerW, 4989);
-  const longer = new Uint8Array(48); longer.set(b);
+  const longer = new Uint8Array(60); longer.set(b);
   assert.strictEqual(P.parseStatus(longer).targetC, 20);
 });
 
@@ -295,4 +295,54 @@ test('firmware update op 0x33: encoding and result texts', () => {
   assert.strictEqual(P.updateText(r(4, 1)), 'Fehlgeschlagen: OK', 'a code that is only special for DONE');
   assert.strictEqual(P.updateText(r(4, 200)), 'Fehlgeschlagen: Ergebnis 200');
   assert.strictEqual(P.updateText(r(3, 3)), 'Fertig: Nicht übernommen', 'DONE with another code is generic');
+});
+
+// ---- solar block (Victron SmartSolar), 53 bytes ----
+function solarStatus(o) {
+  o = Object.assign({ batt: 13250, pv: 87, yieldWh: 412, cur: 65, state: 4, err: 0 }, o || {});
+  const b = new Uint8Array(P.STATUS_LEN_SOLAR);
+  b.set(P.hexToBytes(V.bleStatusV1[1].hex));
+  const dv = new DataView(b.buffer);
+  dv.setUint16(43, o.batt, true); dv.setUint16(45, o.pv, true); dv.setUint16(47, o.yieldWh, true);
+  dv.setInt16(49, o.cur, true); dv.setUint8(51, o.state); dv.setUint8(52, o.err);
+  return b;
+}
+
+test('solar block: values of a 53-byte status', () => {
+  assert.strictEqual(P.STATUS_LEN_SOLAR, 53);
+  const s = P.parseStatus(solarStatus());
+  assert.deepStrictEqual(Object.assign({}, s.solar), { battV: 13.25, pvW: 87, yieldWh: 412, currentA: 6.5, state: 4, stateText: 'Laden (Absorption)', error: 0 });
+  assert.deepStrictEqual([s.raw.solarBatt_mV, s.raw.solarPv_W, s.raw.solarYield_Wh, s.raw.solarCurrent_dA, s.raw.solarState, s.raw.solarError], [13250, 87, 412, 65, 4, 0]);
+  assert.strictEqual(s.powerW, 4989, 'the older fields stay');
+  assert.strictEqual(P.parseStatus(solarStatus({ cur: -23 })).solar.currentA, -2.3);
+});
+
+test('solar block: shorter statuses give solar null', () => {
+  const b = solarStatus();
+  for (const n of [34, 35, 41, 43, 48, 52]) assert.strictEqual(P.parseStatus(b.slice(0, n)).solar, null, String(n));
+  const fw = P.hexToBytes(V.bleStatusV1[1].hex);  // generated from the C++ codec: Victron record present
+  assert.deepStrictEqual(Object.assign({}, P.parseStatus(fw).solar),
+    { battV: 13.52, pvW: 87, yieldWh: 412, currentA: -3.5, state: 5, stateText: 'Erhaltungsladung (Float)', error: 0 });
+  assert.strictEqual(P.parseStatus(fw.slice(0, 43)).solar, null);
+  for (const i of [0, 2, 3]) assert.strictEqual(P.parseStatus(P.hexToBytes(V.bleStatusV1[i].hex)).solar, null, 'vector ' + i + ' has no Victron record');
+});
+
+test('solar block: sentinels give null, battery 0 gives no solar', () => {
+  const s = P.parseStatus(solarStatus({ pv: 0xFFFF, yieldWh: 0xFFFF, cur: -32768, state: 0xFF, err: 0xFF })).solar;
+  assert.deepStrictEqual(Object.assign({}, s), { battV: 13.25, pvW: null, yieldWh: null, currentA: null, state: null, stateText: null, error: null });
+  assert.strictEqual(P.parseStatus(solarStatus({ batt: 0 })).solar, null);
+  assert.strictEqual(P.parseStatus(solarStatus({ pv: 0 })).solar.pvW, 0, '0 W is a value, not unknown');
+});
+
+test('solar block: state texts, unlisted code and error', () => {
+  const st = (n) => P.parseStatus(solarStatus({ state: n })).solar.stateText;
+  assert.strictEqual(st(0), 'Aus'); assert.strictEqual(st(3), 'Laden (Bulk)'); assert.strictEqual(st(5), 'Erhaltungsladung (Float)');
+  assert.strictEqual(st(252), 'Externe Steuerung');
+  assert.strictEqual(st(77), 'Laderegler-Zustand 77');
+  assert.strictEqual(P.parseStatus(solarStatus({ err: 2 })).solar.error, 2);
+});
+
+test('a 48-byte buffer is a valid status without solar', () => {
+  const longer = new Uint8Array(48); longer.set(P.hexToBytes(V.bleStatusV1[1].hex).slice(0, 48));
+  assert.strictEqual(P.parseStatus(longer).solar, null);
 });

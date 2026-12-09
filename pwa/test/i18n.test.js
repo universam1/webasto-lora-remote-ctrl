@@ -33,6 +33,7 @@ test('table texts have English entries', () => {
   grab('parser.js', /var RESULT_TEXT = \[([^\]]*)\]/);
   grab('parser.js', /var STAGE_TEXT = \[([^\]]*)\]/);
   grab('parser.js', /var ERROR_TEXT = \{([^}]*)\}/);
+  grab('parser.js', /var SOLAR_STATE = \{([^}]*)\}/);
   grab('util.js', /var ROLE_LABEL = \[([^\]]*)\]/);
   grab('util.js', /var TRANSPORT_LABEL = \[([^\]]*)\]/);
   grab('util.js', /var CLIMATE_IDLE = \{([^}]*)\}/);

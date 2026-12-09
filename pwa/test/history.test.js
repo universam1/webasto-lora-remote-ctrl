@@ -200,3 +200,69 @@ test('util: clock, hm, share text', () => {
   assert.match(txt, /Heizt/); assert.match(txt, /Innen 18,5 °C/); assert.match(txt, /4,2 kW/); assert.match(txt, /Rest 1:30/);
   assert.ok(!/Außen/.test(txt));
 });
+
+// ---- solar values (Victron SmartSolar) ----
+const SOLAR = { battV: 13.4, pvW: 80, yieldWh: 300, currentA: 5, state: 4, stateText: 'x', error: 0 };
+
+test('fromStatus: solar block fills the three solar fields, null without', () => {
+  const s = H.fromStatus(status({ solar: SOLAR, voltage: 12.5 }), T0);
+  assert.deepStrictEqual([s.voltage, s.solarBattV, s.solarPvW, s.solarYieldWh], [12.5, 13.4, 80, 300]);
+  const n = H.fromStatus(status({ solar: null }), T0);
+  assert.deepStrictEqual([n.solarBattV, n.solarPvW, n.solarYieldWh], [null, null, null]);
+  const u = H.fromStatus(status(), T0);  // status without the property (old callers)
+  assert.deepStrictEqual([u.solarBattV, u.solarPvW, u.solarYieldWh], [null, null, null]);
+  const p = H.fromStatus(status({ solar: Object.assign({}, SOLAR, { pvW: null, yieldWh: null }) }), T0);
+  assert.deepStrictEqual([p.solarBattV, p.solarPvW, p.solarYieldWh], [13.4, null, null]);
+});
+
+test('merge: solar battery and PV power are weighted means, yield is the maximum', () => {
+  const m = H.merge([
+    H.norm(mk(T0, { solarBattV: 13, solarPvW: 100, solarYieldWh: 200, n: 3 })),
+    H.norm(mk(T0 + 1000, { solarBattV: 14, solarPvW: 0, solarYieldWh: 150 })),
+    H.norm(mk(T0 + 2000, { solarBattV: null, solarPvW: null, solarYieldWh: null }))
+  ]);
+  assert.strictEqual(m.solarBattV, 13.25);
+  assert.strictEqual(m.solarPvW, 75);
+  assert.strictEqual(m.solarYieldWh, 200);
+  const none = H.merge([H.norm(mk(T0)), H.norm(mk(T0 + 1000))]);
+  assert.deepStrictEqual([none.solarBattV, none.solarPvW, none.solarYieldWh], [null, null, null]);
+});
+
+test('pack/unpack: solar values survive, new values come after the old row elements', () => {
+  const s = H.norm(mk(T0, { g: 1, n: 4, p: 120000, solarBattV: 13.1, solarPvW: 55, solarYieldWh: 90 }));
+  const row = JSON.parse(JSON.stringify(H.pack(s)));
+  assert.deepStrictEqual(row.slice(-3), [13.1, 55, 90]);
+  assert.strictEqual(row.length, 1 + H.FIELDS.length + 4 + 3);
+  assert.deepStrictEqual(H.unpack(row), s);
+});
+
+test('unpack: a row stored before the solar values loads, the new fields are null', () => {
+  const old = H.pack(H.norm(mk(T0, { g: 1, n: 2, p: 10000 }))).slice(0, 1 + H.FIELDS.length + 4);  // old format: no solar elements
+  const u = H.unpack(old);
+  assert.deepStrictEqual([u.solarBattV, u.solarPvW, u.solarYieldWh], [null, null, null]);
+  assert.deepStrictEqual([u.t, u.voltage, u.g, u.n, u.p], [T0, 12.6, 1, 2, 10000]);
+  const older = old.slice(0, old.length - 1);  // before p existed
+  assert.strictEqual(H.unpack(older).solarYieldWh, null);
+  // positions of the old elements are fixed: a row of the previous build, written out
+  const fixed = [T0, 2, 4500, 12, 60, 18, 5, 12.6, 3, 21, 1, 4, 1, 10000];
+  const f = H.unpack(fixed);
+  assert.deepStrictEqual([f.phase, f.powerW, f.fuelUsedMl, f.coolant, f.interior, f.outside, f.voltage, f.climateStatus, f.targetC, f.g, f.n, f.r, f.p],
+    [2, 4500, 12, 60, 18, 5, 12.6, 3, 21, 1, 4, 1, 10000]);
+  const h = H.create();
+  h.addMany([mk(T0 + 20000, { solarBattV: 13.2 })]);
+  assert.strictEqual(h.load([old, H.pack(H.norm(mk(T0 + 10000, { solarBattV: 13.5, solarPvW: 7 }))), 'junk']), 3);
+  assert.deepStrictEqual(h.samples().map((s) => s.solarBattV), [null, 13.5, 13.2]);
+  assert.deepStrictEqual(h.rows()[0].slice(-3), [null, null, null]);
+});
+
+test('CSV: three solar columns at the end', () => {
+  const csv = H.toCsv([H.norm(mk(T0, { solarBattV: 13.456, solarPvW: 87.4, solarYieldWh: 412 })), H.norm(mk(T0 + 1000))]);
+  const lines = csv.trim().split('\r\n');
+  const head = lines[0].split(';');
+  assert.deepStrictEqual(head.slice(-4), ['Luecke', 'Solar_Batt_V', 'Solar_PV_W', 'Solar_Ertrag_Wh']);
+  const a = lines[1].split(';'), b = lines[2].split(';');
+  assert.strictEqual(a.length, head.length);
+  assert.deepStrictEqual(a.slice(-3), ['13,46', '87', '412']);
+  assert.deepStrictEqual(b.slice(-3), ['', '', '']);
+  assert.ok(H.toCsv([], { header: ['a', 'b'] }).startsWith('a;b'));
+});

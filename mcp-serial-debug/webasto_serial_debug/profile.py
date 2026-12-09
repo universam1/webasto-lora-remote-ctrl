@@ -22,6 +22,9 @@ STATUS_LEN = 34      # minimum accepted length (firmware before the TX power byt
 STATUS_LEN_V2 = 35   # with the TX power byte (dBm) at index 34
 STATUS_LEN_V3 = 41   # with the vehicle block at 35..40 (rpm, speed, fuel level, vehicle flags)
 STATUS_LEN_V4 = 43   # with the body block at 41..42 (door, low beam, reverse, blower, Zuheizer; gear)
+STATUS_LEN_V5 = 53   # with the solar block at 43..52 (Victron SmartSolar, receiver only)
+SOLAR_PV_UNKNOWN = SOLAR_YIELD_UNKNOWN = 0xFFFF
+SOLAR_STATE_UNKNOWN = SOLAR_ERROR_UNKNOWN = 0xFF
 GEAR_UNKNOWN = 0xFF
 GEAR_NAMES = {0: "none", 1: "1", 2: "2", 3: "3", 4: "higher"}  # derived from rpm / speed, 4 = 4th or 5th
 RPM_UNKNOWN = SPEED_UNKNOWN = 0xFFFF
@@ -85,7 +88,7 @@ def _temp(dc: int) -> str | float:
 
 
 def decode_status(data: bytes) -> dict[str, Any]:
-    """Decode the status characteristic, 34, 35, 41 or 43 bytes (layout ble::StatusOff)."""
+    """Decode the status characteristic, 34, 35, 41, 43 or 53 bytes (layout ble::StatusOff)."""
     b = bytes(data)
     if len(b) < STATUS_LEN:
         raise ValueError(f"status too short: {len(b)} bytes (need {STATUS_LEN}): {b.hex(' ')}")
@@ -130,6 +133,21 @@ def decode_status(data: bytes) -> dict[str, Any]:
             "gear": None if gear == GEAR_UNKNOWN else GEAR_NAMES.get(gear, f"unknown({gear})"),
         }
         aux_heater = bool(bf & 0x10)
+    # Solar block (receiver, 53 bytes): board battery at the Victron charger; None when the block is absent or the
+    # record is older than the firmware allows (battery voltage 0).
+    solar: dict[str, Any] | None = None
+    if len(b) >= STATUS_LEN_V5:
+        batt, pv, yld, cur = struct.unpack_from("<HHHh", b, 43)
+        state, err = b[51], b[52]
+        if batt != 0:
+            solar = {
+                "battery_v": round(batt / 1000, 3),
+                "pv_w": None if pv == SOLAR_PV_UNKNOWN else pv,
+                "yield_wh": None if yld == SOLAR_YIELD_UNKNOWN else yld,
+                "current_a": None if cur == INT16_MIN else cur / 10,
+                "state": None if state == SOLAR_STATE_UNKNOWN else state,
+                "error": None if err == SOLAR_ERROR_UNKNOWN else err,
+            }
     return {
         "version": b[0],
         "phase": phase_name(f & 0x07),
@@ -172,7 +190,8 @@ def decode_status(data: bytes) -> dict[str, Any]:
         "tx_dbm": tx_dbm,
         "vehicle": vehicle,
         "body": body,
-        "raw": b[:max(STATUS_LEN, min(len(b), STATUS_LEN_V4))].hex(" "),
+        "solar": solar,
+        "raw": b[:max(STATUS_LEN, min(len(b), STATUS_LEN_V5))].hex(" "),
     }
 
 
@@ -182,7 +201,7 @@ def encode_status(
     fuel_rate=0, interior_dc=INT16_MIN, outside_dc=INT16_MIN, coolant_dc=INT16_MIN,
     engine_dc=INT16_MIN, voltage_mv=0, odometer_km=ODO_UNKNOWN, target_c=0, duration_min=0,
     remaining_min=0, rssi=0, snr=0, link_age_s=0, last_cmd_id=0, last_cmd_result=0, tx_dbm=None,
-    vehicle: bytes | None = None, body: bytes | None = None,
+    vehicle: bytes | None = None, body: bytes | None = None, solar: bytes | None = None,
 ) -> bytes:
     """Build a status payload (inverse of decode_status). Used by tests and fakes."""
     flags = (phase & 7) | (bus_awake << 3) | (climate_active << 4) | (interior_valid << 5) \
@@ -202,6 +221,9 @@ def encode_status(
     if body is not None:  # 43 byte status: 2 raw bytes of the body block, needs vehicle
         assert vehicle is not None and len(body) == STATUS_LEN_V4 - STATUS_LEN_V3
         out += body
+    if solar is not None:  # 53 byte status: 10 raw bytes of the solar block, needs body
+        assert body is not None and len(solar) == STATUS_LEN_V5 - STATUS_LEN_V4
+        out += solar
     return out
 
 
@@ -226,6 +248,12 @@ def encode_body(*, driver_door_open=None, low_beam=None, reverse=None, cabin_blo
     if cabin_blower is not None:
         bf |= 0x40 | (0x08 if cabin_blower else 0)
     return bytes([bf, gear & 0xFF])
+
+
+def encode_solar(*, batt_mv=0, pv_w=SOLAR_PV_UNKNOWN, yield_wh=SOLAR_YIELD_UNKNOWN, current_da=INT16_MIN,
+                 state=SOLAR_STATE_UNKNOWN, error=SOLAR_ERROR_UNKNOWN) -> bytes:
+    """Solar block (status bytes 43..52) for encode_status(solar=...). Defaults = unknown."""
+    return struct.pack("<HHHhBB", batt_mv, pv_w, yield_wh, current_da, state, error)
 
 
 def decode_info(data: bytes) -> dict[str, Any]:

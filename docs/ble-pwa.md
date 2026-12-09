@@ -25,7 +25,7 @@ Service `7e5a0001-4b1d-4c5e-9a3f-2f6d0c1b8a10`. The characteristic UUIDs differ 
 | UUID | Name | Properties | Content |
 | --- | --- | --- | --- |
 | `7e5a0002-...` | Info | read | one plain byte `02` (profile version). The full Info frame arrives sealed inside OK. |
-| `7e5a0003-...` | Status | notify, sealed | 43 bytes, see below |
+| `7e5a0003-...` | Status | notify, sealed | 53 bytes, see below |
 | `7e5a0004-...` | Command | write with response, sealed | `[op u8][cmdId u8][args]` |
 | `7e5a0005-...` | Result | notify, sealed | `[cmdId][stage][result][detail]` |
 | `7e5a0006-...` | History | notify, sealed | receiver only, see below |
@@ -37,7 +37,7 @@ Info (sealed, inside OK): `[ver u8 = 1][role u8: 0 receiver, 1 sender][transport
 
 ### Status layout (little endian)
 
-Fields are only appended and the version byte stays 1. Readers accept 34, 35, 41 and 43 bytes (34 without S_TX_DBM, 35 without the vehicle block 35..40, 41 without the body block 41..42) and treat missing fields as unknown. Sentinels: temperatures INT16_MIN, voltage 0, odometer 0xFFFFFFFF, rpm and speed 0xFFFF, fuel level 0xFF, gear 0xFF.
+Fields are only appended and the version byte stays 1. Readers accept 34, 35, 41, 43 and 53 bytes (34 without S_TX_DBM, 35 without the vehicle block 35..40, 41 without the body block 41..42, 43 without the solar block 43..52) and treat missing fields as unknown. Sentinels: temperatures INT16_MIN, voltage 0, odometer 0xFFFFFFFF, rpm and speed 0xFFFF, fuel level 0xFF, gear 0xFF, solar PV power and yield 0xFFFF, solar current INT16_MIN, solar state and error 0xFF.
 
 | Byte | Field | Format |
 | --- | --- | --- |
@@ -69,10 +69,16 @@ Fields are only appended and the version byte stays 1. Readers accept 34, 35, 41
 | 40 | vehicle | b0 engine running, b1 clutch pressed, b2 brake pressed, b4 engine-running known, b5 pedals known |
 | 41 | body | b0 driver door open, b1 low beam on, b2 reverse gear, b3 cabin blower on, b4 auxiliary heater (Zuheizer) run, b5 door, low beam and reverse known (0x470), b6 blower known (0x5E1, ignition on), b7 TX power Auto is on |
 | 42 | gear | u8: 0 none (standing, clutch pressed, no match), 1..3, 4 higher (4th or 5th), 0xFF unknown |
+| 43 | solar battery voltage | u16, mV, board battery at the Victron charger, 0 unknown |
+| 45 | solar PV power | u16, W, 0xFFFF unknown |
+| 47 | solar yield today | u16, Wh, 0xFFFF unknown |
+| 49 | solar battery current | i16, 0.1 A, negative = discharge, INT16_MIN unknown |
+| 51 | solar charger state | u8, Victron device state (3 bulk, 4 absorption, 5 float, ...), 0xFF unknown |
+| 52 | solar charger error | u8, 0 none, 0xFF unknown |
 
 Phase values: 0 Unknown, 1 Off, 2 Heating, 3 RunOn, 4 Ventilating, 5 Error. Climate state values: 0 Off, 1 Idle, 2 Starting, 3 HeaterRunning, 4 Pause, 5 SensorFault, 6 LowVoltage, 7 Failed.
 
-The vehicle and body blocks exist only on the CAN receiver, not over LoRa. Gear is derived from rpm and speed (1st to 3rd measured, higher gears shown as "higher"). A heater run the vehicle started itself with the engine running (combustion bit without the control LED, roof unit off) stays phase Heating and sets body b4; the PWA and both OLEDs show it as "Zuheizer läuft". The same flag is in MQTT and in LoRa errClimate bit 6. LoRa packet layout: [protocol](protocol.md). MQTT topics and Home Assistant entities: [mqtt-ha](mqtt-ha.md).
+The vehicle, body and solar blocks exist only on the receiver, not over LoRa. The solar block holds the Victron record only while it is younger than `kSolarMaxAgeMs` (5 min); otherwise it is all unknown and the PWA hides the solar values. Gear is derived from rpm and speed (1st to 3rd measured, higher gears shown as "higher"). A heater run the vehicle started itself with the engine running (combustion bit without the control LED, roof unit off) stays phase Heating and sets body b4; the PWA and both OLEDs show it as "Zuheizer läuft". The same flag is in MQTT and in LoRa errClimate bit 6. LoRa packet layout: [protocol](protocol.md). MQTT topics and Home Assistant entities: [mqtt-ha](mqtt-ha.md).
 
 Status notification timing: a change of flags, error, climate state, target, last command id or result, engine start or stop, or any body byte goes out at once. Other changes go out at most every 1000 ms. A heartbeat goes out every 5000 ms while a client is subscribed.
 
@@ -98,8 +104,8 @@ The PWA subscribes to History, then writes HistoryGet. Result shows QUEUED when 
 
 Each History notification is `[kind u8][seq u8][payload]`. `seq` starts at 0 with the header and counts up per notification, oldest sample first.
 
-- kind 0 header: `[ver u8][cmdId u8][total u16][n1min u16][ageT1 u32][ageT2 u32][periodT1 u8 s][periodT2 u8 s][recBytes u8]`. `ver` is 2. `total` records follow, the first `n1min` come from the flash log (buckets of 120 s and markers), the rest are 10 s samples from RAM. `ageT1` is the ms since the newest tier-1 sample, `ageT2` the ms since the start of the newest flash bucket of the current run, `0xFFFFFFFF` if there is none. The PWA also accepts `ver` 1.
-- kind 1 data: records of 8 bytes (`history_ring.h` `packRecord`), at most (MTU - 3 - 2) / 8 per notification.
+- kind 0 header: `[ver u8][cmdId u8][total u16][n1min u16][ageT1 u32][ageT2 u32][periodT1 u8 s][periodT2 u8 s][recBytes u8]`. `ver` is 3 and `recBytes` 16. `total` records follow, the first `n1min` come from the flash log (buckets of 120 s and markers), the rest are 10 s samples from RAM. `ageT1` is the ms since the newest tier-1 sample, `ageT2` the ms since the start of the newest flash bucket of the current run, `0xFFFFFFFF` if there is none. The PWA also accepts `ver` 1 and 2 with `recBytes` 8.
+- kind 1 data: records of 16 bytes (`history_ring.h` `packRecord`), at most (MTU - 3 - 2) / 16 per notification. Bytes 0..7 as before (flags, power raw, fuel ml u16, interior i16, outside raw, weight), then starter battery mV u16 (0 unknown), board battery mV u16 (0 unknown), PV power W u16 (mean of a bucket, 0xFFFF unknown), yield Wh u16 (maximum of a bucket, 0xFFFF unknown).
 - kind 2 end: `[chunks u16][records u16][status u8: 0 ok, 1 cut short]`.
 
 Record age: tier 1 record j (0 = oldest) is `ageT1 + (n1 - 1 - j) * periodT1`. In the flash part the PWA walks backwards: the non-marker records after the last RunStart are the buckets of the current run, the newest has age `ageT2`, each earlier one `periodT2` more. The PWA subtracts the age from its receive time. Earlier runs are dated by their Anchor markers; a run without one is left out and the chart line breaks there.
@@ -172,7 +178,7 @@ The receiver reads a Victron SmartSolar MPPT from its Instant readout advertisem
 - Key: the 16 byte "Instant readout" key of the charger (VictronConnect, product info). Op `0x36` on a normal connection, `[key 16 bytes]` stores it in NVS (namespace `sec`, key `vic`), no args clears it. Applied at once, no restart. FAILED with Unsupported for a wrong length, an all-zero key or on the sender, NotAdopted when the NVS write fails. `ProvClear` removes it too. PWA: card "Victron" on a receiver connection; the key is not stored in the browser.
 - No name or MAC is stored. The scan keeps only Victron solar records whose key check byte equals the first key byte, and a record counts only after decryption gives a plausible battery voltage. A second charger with another key is ignored; with a key whose first byte matches by chance (1 in 256) its records fail the voltage check most of the time.
 - Layout (`lib/webasto_core/victron_adv.h`, offsets in the manufacturer data including the company id): 0..1 company id, 2 prefix `0x10`, 4..5 model, 6 record type (`0x01` solar charger), 7..8 IV, 9 first key byte, 10.. ciphertext. AES-128-CTR with the counter block of the IV as two bytes little endian and 14 zero bytes. The record is one block, so the keystream is one AES-ECB encryption. Fields (LSB first): state u8, error u8, battery voltage i16 0.01 V, battery current i16 0.1 A, yield today u16 10 Wh, PV power u16 W, load current 9 bit. Not available: `0x7FFF` (voltage, current) and `0xFFFF` (yield, power).
-- Scan: passive, 100 ms interval, 50 ms window, duplicates reported. It runs while the BLE stack runs, a key is stored and no phone is connected, so the handshake timing is not shared with the scan. The stack runs in Active and in the listen phase of a passive window ([power.md](power.md), BLE in Sleep), whose listen phase (`listenMs`, 6 s) is the time for the first record. A record that arrived by then is in the published state, a later one is not. Log line every 60 s: `[victron] records ok= bad= other_key= dropped=`.
+- Scan: passive, 100 ms interval, 50 ms window, duplicates reported. It runs while the BLE stack runs and a key is stored, also while a phone is connected, so the PWA sees live values. Scan and GATT connection share the radio; the effect on connection timing is not measured. The stack runs in Active and in the listen phase of a passive window ([power.md](power.md), BLE in Sleep), whose listen phase (`listenMs`, 6 s) is the time for the first record. A record that arrived by then is in the published state, a later one is not. Log line every 60 s: `[victron] records ok= bad= other_key= dropped=`.
 - Data older than 5 minutes (`wh::kSolarMaxAgeMs`) is dropped from MQTT and the OLED. Older than the passive interval, so values from an earlier window never appear in a later one.
 - Verified: the decoder against the published vector of keshavdv/victron-ble (`test/test_victron/`). Not verified: a real charger (the layout above follows the Python and Go decoders; Victron's own PDF omits the prefix and model bytes), the idle advertising interval of the charger, scan next to WiFi and the GATT server (heap, reconnect times), the load current field.
 
@@ -219,7 +225,7 @@ Auto-connect behavior:
 
 Files in `pwa/`: `index.html`, `app.js` (UI), `ble.js` (connection and handshake), `blecrypto.js` (WebCrypto), `setup.js` (device setup: payload encoders, validation, the setup flow), `parser.js` (status, info, result, history), `history.js`, `charts.js`, `demo.js`, `i18n.js`, `util.js`, `styles.css`, `sw.js`, `manifest.webmanifest`. Tests: `node --test pwa/test/`.
 
-The PWA shows status, history charts (temperatures, power, voltage, fuel), a climate dial and the control buttons. Tabs: Übersicht, Klima (target dial, presets, duration of the next session), Verlauf (charts with units) and Einstellungen (device details, theme, clock, demo mode, passphrase). The overview has a connection card, the interior temperature with the last 30 minutes as a curve, the heater state in one sentence with the Heizen and Aus buttons, outside temperature, board voltage, heating power and fuel of the current or last run, and the result of the last command. Notes such as "Daten veraltet" stay visible.
+The PWA shows status, history charts (temperatures, power, starter battery, board battery, solar yield, fuel), a climate dial and the control buttons. Tabs: Übersicht, Klima (target dial, presets, duration of the next session), Verlauf (charts with units) and Einstellungen (device details, theme, clock, demo mode, passphrase). The overview has a connection card, the interior temperature with the last 30 minutes as a curve, the heater state in one sentence with the Heizen and Aus buttons, outside temperature, board voltage, the solar values (board battery, PV power, yield today, battery current, charger state; only with a fresh Victron record), heating power and fuel of the current or last run, and the result of the last command. Notes such as "Daten veraltet" stay visible.
 
 Themes: Hell, Dunkel and Nachtlicht (dim amber without white, to keep eyes dark-adapted at night). Language follows the browser (German for `de*`, English otherwise); `?lang=en` or `?lang=de` in the URL or `localStorage.lang` override it. The German text is the lookup key in `pwa/i18n.js`, and `pwa/test/i18n.test.js` fails when a text has no English entry.
 

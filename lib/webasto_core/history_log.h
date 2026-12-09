@@ -3,8 +3,10 @@
 //
 // Layout: the partition is an array of 4 KB sectors used as a ring. Sector s holds the sector with sequence number
 // seq where seq % sectorCount == s. A sector starts with a 16 byte header (magic, seq, CRC16) followed by
-// kEntriesPerSector entries of 10 bytes (8 byte record, CRC16). An erased entry (all 0xFF) is free. A record's
-// index is seq * kEntriesPerSector + position; indices grow without bound, oldest()..head() are readable.
+// entries of recBytes + 2 bytes (record, CRC16). The record size is fixed per log by begin(): the trip log keeps
+// 8 byte records (408 entries per sector, kEntriesPerSector), the history 16 byte records (226 entries).
+// An erased entry (all 0xFF) is free. A record's index is seq * entriesPerSector() + position; indices grow
+// without bound, oldest()..head() are readable.
 //
 // Crash safety: an entry cut by a power loss fails its CRC and is skipped, never rewritten. A sector erased but
 // without header is ignored at boot and opened again by the next append. A sector is erased only when it is
@@ -27,9 +29,11 @@ class NorIo {
 
 constexpr uint32_t kSectorBytes = 4096;
 constexpr uint32_t kLogHeaderBytes = 16;
-constexpr uint32_t kLogEntryBytes = 10;
-constexpr uint32_t kEntriesPerSector = (kSectorBytes - kLogHeaderBytes) / kLogEntryBytes;  // 408
-constexpr uint32_t kLogMagic = 0x31474C48;   // "HLG1": history log
+constexpr uint32_t kLogEntryBytes = 10;  // entry of the default 8 byte record
+constexpr uint32_t kEntriesPerSector = (kSectorBytes - kLogHeaderBytes) / kLogEntryBytes;  // 408, 8 byte records
+constexpr uint8_t kLogMaxRecBytes = 16;
+constexpr uint32_t kLogMagic = 0x31474C48;   // "HLG1": default magic, 8 byte records (tests)
+constexpr uint32_t kHistMagic = 0x33474C48;  // "HLG3": history log with 16 byte records; older logs are ignored
 constexpr uint32_t kTripMagic = 0x31474C54;  // "TLG1": trip log (own sectors at the end of the partition)
 
 inline uint16_t crc16(const uint8_t* d, size_t n) {
@@ -58,11 +62,14 @@ class WindowIo : public NorIo {
 class FlashLog {
  public:
   // Scans the sector headers and the newest sector. False: no usable flash (less than 2 sectors or read error).
-  bool begin(NorIo* io, uint32_t magic = kLogMagic) {
+  bool begin(NorIo* io, uint32_t magic = kLogMagic, uint8_t recBytes = 8) {
     io_ = io;
     magic_ = magic;
+    recBytes_ = recBytes > kLogMaxRecBytes ? kLogMaxRecBytes : (recBytes ? recBytes : 8);
+    entryBytes_ = recBytes_ + 2u;
+    perSector_ = (kSectorBytes - kLogHeaderBytes) / entryBytes_;
     curValid_ = false;
-    pos_ = kEntriesPerSector;
+    pos_ = perSector_;
     head_ = oldest_ = 0;
     nextSeq_ = 0;
     opened_ = false;
@@ -83,13 +90,13 @@ class FlashLog {
     if (!any) return true;
     uint32_t last = 0;
     bool used = false;
-    uint8_t blk[40 * kLogEntryBytes];
-    for (uint32_t i = 0; i < kEntriesPerSector;) {
-      const uint32_t k = kEntriesPerSector - i < 40 ? kEntriesPerSector - i : 40;
-      if (!io_->read((maxSeq % n_) * kSectorBytes + kLogHeaderBytes + i * kLogEntryBytes, blk, k * kLogEntryBytes))
+    uint8_t blk[40 * (kLogMaxRecBytes + 2)];
+    for (uint32_t i = 0; i < perSector_;) {
+      const uint32_t k = perSector_ - i < 40 ? perSector_ - i : 40;
+      if (!io_->read((maxSeq % n_) * kSectorBytes + kLogHeaderBytes + i * entryBytes_, blk, k * entryBytes_))
         return false;
       for (uint32_t j = 0; j < k; j++)
-        if (!isBlank(blk + j * kLogEntryBytes)) {
+        if (!isBlank(blk + j * entryBytes_)) {
           last = i + j;
           used = true;
         }
@@ -99,8 +106,8 @@ class FlashLog {
     curSeq_ = maxSeq;
     nextSeq_ = maxSeq + 1;
     pos_ = used ? last + 1 : 0;
-    head_ = maxSeq * kEntriesPerSector + pos_;
-    oldest_ = minSeq * kEntriesPerSector;
+    head_ = maxSeq * perSector_ + pos_;
+    oldest_ = minSeq * perSector_;
     return true;
   }
 
@@ -108,7 +115,9 @@ class FlashLog {
   uint32_t oldest() const { return oldest_; }
   uint32_t head() const { return head_; }  // index of the next record
   uint32_t sectors() const { return n_; }
-  uint32_t capacity() const { return n_ * kEntriesPerSector; }
+  uint32_t capacity() const { return n_ * perSector_; }
+  uint32_t entriesPerSector() const { return perSector_; }
+  uint8_t recBytes() const { return recBytes_; }
   // True once if an append opened (erased) a new sector since the last call.
   bool takeOpened() {
     const bool o = opened_;
@@ -117,40 +126,39 @@ class FlashLog {
   }
 
   // False if the flash refused; the record is then lost, the position still advances past a dirty entry.
-  bool append(const uint8_t rec[8]) {
+  bool append(const uint8_t* rec) {
     if (!ready()) return false;
-    if (!curValid_ || pos_ >= kEntriesPerSector) {
+    if (!curValid_ || pos_ >= perSector_) {
       if (!openNext()) return false;
       opened_ = true;
     }
-    uint8_t e[kLogEntryBytes];
-    memcpy(e, rec, 8);
-    const uint16_t c = crc16(rec, 8);
-    e[8] = (uint8_t)c;
-    e[9] = (uint8_t)(c >> 8);
-    const uint32_t off = (curSeq_ % n_) * kSectorBytes + kLogHeaderBytes + pos_ * kLogEntryBytes;
+    uint8_t e[kLogMaxRecBytes + 2];
+    memcpy(e, rec, recBytes_);
+    const uint16_t c = crc16(rec, recBytes_);
+    e[recBytes_] = (uint8_t)c;
+    e[recBytes_ + 1] = (uint8_t)(c >> 8);
+    const uint32_t off = (curSeq_ % n_) * kSectorBytes + kLogHeaderBytes + pos_ * entryBytes_;
     pos_++;
     head_++;
-    return io_->write(off, e, kLogEntryBytes);
+    return io_->write(off, e, entryBytes_);
   }
 
   // False: out of range, never written (torn), or failed its CRC.
-  bool read(uint32_t idx, uint8_t out[8]) const {
+  bool read(uint32_t idx, uint8_t* out) const {
     if (!ready() || idx < oldest_ || idx >= head_) return false;
-    const uint32_t seq = idx / kEntriesPerSector;
-    uint8_t e[kLogEntryBytes];
-    if (!io_->read((seq % n_) * kSectorBytes + kLogHeaderBytes + (idx % kEntriesPerSector) * kLogEntryBytes, e,
-                   kLogEntryBytes))
+    const uint32_t seq = idx / perSector_;
+    uint8_t e[kLogMaxRecBytes + 2];
+    if (!io_->read((seq % n_) * kSectorBytes + kLogHeaderBytes + (idx % perSector_) * entryBytes_, e, entryBytes_))
       return false;
     if (isBlank(e)) return false;
-    if (crc16(e, 8) != (uint16_t)(e[8] | (e[9] << 8))) return false;
-    memcpy(out, e, 8);
+    if (crc16(e, recBytes_) != (uint16_t)(e[recBytes_] | (e[recBytes_ + 1] << 8))) return false;
+    memcpy(out, e, recBytes_);
     return true;
   }
 
  private:
-  static bool isBlank(const uint8_t* e) {
-    for (uint32_t i = 0; i < kLogEntryBytes; i++)
+  bool isBlank(const uint8_t* e) const {
+    for (uint32_t i = 0; i < entryBytes_; i++)
       if (e[i] != 0xFF) return false;
     return true;
   }
@@ -179,13 +187,16 @@ class FlashLog {
     curSeq_ = nextSeq_++;
     curValid_ = true;
     pos_ = 0;
-    head_ = curSeq_ * kEntriesPerSector;
-    if (curSeq_ >= n_) oldest_ = (curSeq_ - n_ + 1) * kEntriesPerSector;
+    head_ = curSeq_ * perSector_;
+    if (curSeq_ >= n_) oldest_ = (curSeq_ - n_ + 1) * perSector_;
     return true;
   }
 
   NorIo* io_ = nullptr;
   uint32_t magic_ = kLogMagic;
+  uint8_t recBytes_ = 8;
+  uint32_t entryBytes_ = kLogEntryBytes;
+  uint32_t perSector_ = kEntriesPerSector;
   uint32_t n_ = 0;
   bool curValid_ = false;
   uint32_t curSeq_ = 0, nextSeq_ = 0, pos_ = kEntriesPerSector;
