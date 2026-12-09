@@ -107,6 +107,9 @@ enum Op : uint8_t {
   // NET_COMMIT (no args) writes them and restarts after 1.5 s. Busy while the heater runs or a job is open.
   OP_NET_SET = 0x34,
   OP_NET_COMMIT = 0x35,
+  // Receiver only, normal connection: [key 16 bytes] stores the Victron Instant readout key of the SmartSolar
+  // MPPT (NVS "sec"/"vic"), no args clears it. Applied at once, no restart. Sender: Unsupported.
+  OP_VICTRON_SET = 0x36,
 };
 
 // Result (notify): [cmdId u8][stage u8][result u8][detail u8]

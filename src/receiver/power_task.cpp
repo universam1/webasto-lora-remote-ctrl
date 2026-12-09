@@ -141,6 +141,7 @@ void powerTaskFn(void*) {
   bool lastDisplayOn = true;
   uint32_t nextTimerSeen = now + params.passiveIntervalMs;  // only for the log reason
   wh::SystemSnapshot snap;
+  uint32_t solarAtEntry = 0;  // snapshot stamp of the Victron record when the last passive window began
 
   for (;;) {
     now = millis();
@@ -169,6 +170,10 @@ void powerTaskFn(void*) {
     in.bleConnected = c.bleConnected.load();
     in.wifiConnected = netTaskLinkState() == 2;  // MQTT up, not only WiFi
     in.published = netTaskPublishCount() != pubAtRequest;
+    // A record counts only once the snapshot holds it, so the publish that follows carries it.
+    if (lastState != wh::PowerState::Passive) solarAtEntry = snap.solar.atMs;
+    in.solarWanted = c.victronKeySet.load();
+    in.solarReceived = snap.solar.seen && snap.solar.atMs != solarAtEntry;
 #if RX_SLEEP_CAN_WAKE
     // CAN RX idles recessive (high). Only looked at in Sleep, outside the hold-off of the policy;
     // the level wake source is armed only then, else it would wake the CPU at every dominant bit.
@@ -191,7 +196,7 @@ void powerTaskFn(void*) {
     }
 
     const bool sleep = out.state == wh::PowerState::Sleep;
-    c.bleWanted.store(out.bleOn);
+    c.bleWanted.store(out.bleOn || out.scanOn);  // scanOn: Victron scan in the listen phase of a passive window
     c.loraCad.store(RX_LORA_CAD && sleep);
     // The OLED is on in Active only, and only for kOledIdleMs after the last activity. lastState still
     // holds the previous state here, so the first pass in Active counts as activity.

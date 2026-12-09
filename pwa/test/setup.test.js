@@ -600,6 +600,89 @@ test('runNetChange: nothing filled sends nothing and is invalid', async () => {
   ble.disconnect();
 });
 
+// ---------- Victron key over the normal connection (op 0x36) ----------
+const VKEY = '00112233445566778899aabbccddeeff';
+const VBYTES = Array.from(Buffer.from(VKEY, 'hex'));
+
+test('parseVictronKey: hex in any case, blanks and 0x ignored, empty clears, the rest is rejected', () => {
+  assert.strictEqual(S.OP.VICTRON_SET, 0x36);
+  const ok = S.parseVictronKey(' 0x' + VKEY.toUpperCase().replace(/(.{8})/g, '$1 ') + '\n');
+  assert.deepStrictEqual([ok.ok, ok.clear, Array.from(ok.key)], [true, false, VBYTES]);
+  assert.deepStrictEqual(Array.from(S.parseVictronKey(VKEY).key), VBYTES);
+  const c = S.parseVictronKey('  ');
+  assert.deepStrictEqual([c.ok, c.clear, c.key.length], [true, true, 0]);
+  assert.strictEqual(S.parseVictronKey(null).clear, true);
+  for (const bad of [VKEY.slice(1), VKEY + '0', VKEY.slice(0, 31) + 'g', VKEY.slice(0, 31) + 'é', '0'.repeat(32), '0x' + '0'.repeat(32)]) {
+    const r = S.parseVictronKey(bad);
+    assert.strictEqual(r.ok, false, bad);
+    assert.ok(r.text, bad);
+  }
+});
+
+test('runVictronKey: a valid key goes out as op 0x36 with exactly 16 bytes', async () => {
+  const { h, ble } = await normalConnection({});
+  const progress = [];
+  const res = await h.ctx.Setup.runVictronKey(ble, VKEY, (t) => progress.push(t));
+  assert.ok(res.ok, res.text);
+  assert.strictEqual(res.clear, false);
+  assert.strictEqual(res.text, 'Victron-Key gesendet. Das Gerät nutzt ihn sofort.');
+  assert.strictEqual(h.server.commands.length, 1);
+  const c = h.server.commands[0];
+  assert.deepStrictEqual([c[0], c.length], [0x36, 2 + 16]);
+  assert.deepStrictEqual(c.slice(2), VBYTES);
+  assert.ok(progress.length >= 1);
+  assert.ok(ble.isConnected(), 'no restart, the link stays');
+  ble.disconnect();
+});
+
+test('runVictronKey: empty text clears with empty args', async () => {
+  const { h, ble } = await normalConnection({});
+  const res = await h.ctx.Setup.runVictronKey(ble, '');
+  assert.ok(res.ok, res.text);
+  assert.strictEqual(res.clear, true);
+  assert.strictEqual(res.text, 'Victron-Key gelöscht.');
+  assert.deepStrictEqual(h.server.commands.map((c) => c.length), [2]);
+  assert.strictEqual(h.server.commands[0][0], 0x36);
+  ble.disconnect();
+});
+
+test('runVictronKey: invalid input is rejected before anything is sent', async () => {
+  const { h, ble } = await normalConnection({});
+  for (const bad of ['abc', VKEY + '00', 'zz' + VKEY.slice(2), '0'.repeat(32)]) {
+    const res = await h.ctx.Setup.runVictronKey(ble, bad);
+    assert.deepStrictEqual([res.ok, res.invalid], [false, true], bad);
+  }
+  assert.deepStrictEqual(h.server.commands, []);
+  ble.disconnect();
+});
+
+test('runVictronKey: Busy, Unsupported and NotAdopted have their own texts', async () => {
+  const run = async (code) => {
+    const { h, ble } = await normalConnection({ answer: (c) => (c[0] === 0x36 ? code : undefined) });
+    const res = await h.ctx.Setup.runVictronKey(ble, VKEY);
+    assert.strictEqual(h.server.commands.length, 1);
+    ble.disconnect();
+    return res;
+  };
+  const busy = await run(5);
+  assert.deepStrictEqual([busy.ok, busy.busy], [false, true]);
+  assert.strictEqual(busy.text, 'Gerät beschäftigt (Heizung läuft oder Einrichtung offen). Später erneut versuchen.');
+  const uns = await run(4);
+  assert.strictEqual(uns.ok, false);
+  assert.match(uns.text, /^Victron-Key abgelehnt: nur der Receiver/);
+  const na = await run(3);
+  assert.strictEqual(na.ok, false);
+  assert.strictEqual(na.text, 'Das Gerät konnte den Victron-Key nicht speichern.');
+});
+
+test('runVictronKey: a link drop without a result is a failure with the generic text', async () => {
+  const { h, ble } = await normalConnection({ answer: (c) => (c[0] === 0x36 ? 'drop' : undefined) });
+  const res = await h.ctx.Setup.runVictronKey(ble, VKEY);
+  assert.strictEqual(res.ok, false);
+  assert.match(res.text, /^Victron-Key: /);
+  ble.disconnect();
+});
+
 test('setPassphrase stores the trimmed passphrase, forgetKey removes it', async () => {
   const h = loadBle({ key: new Uint8Array(32) });
   assert.strictEqual(h.ctx.Ble.getPassphrase(), null);

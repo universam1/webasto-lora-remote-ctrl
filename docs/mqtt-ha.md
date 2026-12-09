@@ -68,6 +68,12 @@ The receiver build publishes its state to an MQTT broker and accepts commands fr
 | `outside`, `interior` | number, degC | interior is the DS18B20 |
 | `voltage` | number, V | supply voltage of the heater |
 | `battery` | number, V | the receiver's own LiPo, see `docs/hw/README.md` |
+| `solar_batt` | number, V | house battery voltage from the Victron charger, see [ble-pwa.md](ble-pwa.md) (Victron SmartSolar). All `solar_*` fields are omitted when no record arrived in the last 5 min |
+| `solar_current` | number, A | battery charge current, negative = discharge |
+| `solar_power_w` | integer, W | PV power |
+| `solar_yield` | number, kWh | yield today |
+| `solar_state` | `off`, `low_power`, `fault`, `bulk`, `absorption`, `float`, `storage`, `equalize`, `starting`, `external_control` | omitted for other values |
+| `solar_error` | integer | Victron charger error code, 0 = none |
 | `odometer` | integer, km | |
 | `error` | `none`, `code_1` to `code_6` | heater error, codes in `docs/can/webasto.md` |
 | `bus_awake` | boolean | |
@@ -86,7 +92,7 @@ The receiver build publishes its state to an MQTT broker and accepts commands fr
 | `remaining` | integer, min | remaining session time |
 | `assumed` | boolean | phase extrapolated while the bus sleeps |
 
-Vehicle values and `gear` exist only in the CAN build. The JSON is built into a 512 byte buffer.
+Vehicle values and `gear` exist only in the CAN build. The JSON is built into a 768 byte buffer.
 
 ### Trip logger
 
@@ -131,6 +137,12 @@ Sensors, all reading the `state` JSON unless a topic is given:
 | `heater_state` | Heater state | `phase` | enum |
 | `heating_power` | Heating power | `power_w` | W |
 | `fuel_rate` | Fuel rate | `fuel_lph` | L/h |
+| `solar_battery` | Solar house battery | `solar_batt` | V |
+| `solar_current` | Solar charge current | `solar_current` | A |
+| `solar_power` | Solar power | `solar_power_w` | W |
+| `solar_yield` | Solar yield today | `solar_yield` | kWh, total increasing (resets daily) |
+| `solar_state` | Solar charger state | `solar_state` | diagnostic |
+| `solar_error` | Solar charger error | `solar_error` | diagnostic |
 | `fuel_used` | Fuel used | `fuel_ml` | mL, total increasing |
 | `coolant` | Coolant temperature | `coolant` | degC |
 | `interior` | Interior temperature | `interior` | degC |

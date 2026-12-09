@@ -11,13 +11,15 @@ CONFIG_ESP32_DEFAULT_CPU_FREQ_240=y
 CONFIG_PM_ENABLE=y
 CONFIG_FREERTOS_USE_TICKLESS_IDLE=y
 CONFIG_FREERTOS_IDLE_TIME_BEFORE_SLEEP=3
-# BLE through the IDF NimBLE host (esp-nimble-cpp), peripheral only.
+# BLE through the IDF NimBLE host (esp-nimble-cpp): peripheral, plus the observer role for the Victron scan.
+# IDF 4.4.7 defines ble_gap_master_set_timer only under ROLE_CENTRAL, but ble_gap_disc() calls it, so the
+# observer needs the central role compiled in too (no connection is ever made as central).
 CONFIG_BT_ENABLED=y
 CONFIG_BT_NIMBLE_ENABLED=y
 CONFIG_BT_BLUEDROID_ENABLED=n
 CONFIG_BT_NIMBLE_MAX_CONNECTIONS=2
-CONFIG_BT_NIMBLE_ROLE_CENTRAL=n
-CONFIG_BT_NIMBLE_ROLE_OBSERVER=n
+CONFIG_BT_NIMBLE_ROLE_CENTRAL=y
+CONFIG_BT_NIMBLE_ROLE_OBSERVER=y
 # BLE modem sleep off: with it on, ~1 in 4 quick laptop reconnects failed (ATT 0x0E "Unlikely
 # Error" during the handshake). IDF 4.4 symbol; the former BT_CTRL_MODEM_SLEEP is an IDF 5 name.
 CONFIG_BTDM_CTRL_MODEM_SLEEP=n

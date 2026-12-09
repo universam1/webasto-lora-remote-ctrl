@@ -21,7 +21,7 @@ namespace {
 constexpr uint32_t kPeriodMs = 50;
 constexpr uint32_t kMinStateIntervalMs = 10000;  // on change, at most this often
 constexpr uint32_t kMaxStateIntervalMs = 60000;  // at least this often
-constexpr size_t kStateBuf = 512;
+constexpr size_t kStateBuf = 768;
 
 #ifndef MQTT_DIAGNOSTIC_INTERVAL_MS
 #define MQTT_DIAGNOSTIC_INTERVAL_MS 60000

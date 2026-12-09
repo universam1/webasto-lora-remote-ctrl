@@ -308,6 +308,15 @@ void BleServer::handleAuth(ConnSlot& s, const uint8_t* d, size_t n) {
 
 void BleServer::handleCommand(ConnSlot& s, const uint8_t* d, size_t n) {
   uint8_t pt[kInMax];
+  // The plaintext can hold a key (provisioning, Victron): wipe it on every return.
+  struct Wipe {
+    uint8_t* p;
+    size_t n;
+    ~Wipe() {
+      volatile uint8_t* v = p;
+      for (size_t i = 0; i < n; ++i) v[i] = 0;
+    }
+  } wipe{pt, sizeof pt};
   const int len = s.state == AuthReady ? s.sess.open(mbedCrypto(), ChrCommand, d, n, pt) : -1;
   if (len < 0) return;  // unauthenticated, forged or replayed: no answer
   touch();
@@ -333,6 +342,18 @@ void BleServer::handleCommand(ConnSlot& s, const uint8_t* d, size_t n) {
       ev.result = (uint8_t)wh::CmdResult::Unsupported;  // the setup window uses the PROV ops
     } else {
       const uint8_t r = netHandler_(pt[0], pt + 2, (size_t)len - 2);
+      ev.result = r;
+      ev.stage = r == (uint8_t)wh::CmdResult::Ok ? ble::STAGE_DONE : ble::STAGE_FAILED;
+    }
+    notifyResult(ev);
+    return;
+  }
+  if (len >= 2 && pt[1] != 0 && pt[0] == ble::OP_VICTRON_SET) {
+    ev.tag = pt[1];
+    if (s.prov || !victronHandler_) {
+      ev.result = (uint8_t)wh::CmdResult::Unsupported;
+    } else {
+      const uint8_t r = victronHandler_(pt[0], pt + 2, (size_t)len - 2);
       ev.result = r;
       ev.stage = r == (uint8_t)wh::CmdResult::Ok ? ble::STAGE_DONE : ble::STAGE_FAILED;
     }

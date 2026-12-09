@@ -7,7 +7,9 @@
 //  Passive: a timer or CAN-RX wake. WiFi must be up within wifiWaitMs, else back to Sleep
 //           without waking the bus and retry after wifiRetryDelayMs(). With WiFi: request one
 //           bus wake (not for CAN RX, the bus is already awake), listen listenMs, then request a
-//           publish, wait for it (at most publishWaitMs) and go back to Sleep.
+//           publish, wait for it (at most publishWaitMs) and go back to Sleep. With a Victron key
+//           (solarWanted) BLE runs for the scan (scanOn) during the listen phase, and the listen
+//           phase lasts until a record arrived (solarReceived) or solarWaitMs passed.
 //  Peek:    a CAN RX wake inside the hold-off. Passive state without WiFi and publish: the bus is
 //           listened to for peekMs. If the vehicle is on (vehicleOn) the receiver goes Active, else it
 //           sleeps again and the next peek waits 10 s, doubling up to 60 s.
@@ -26,6 +28,9 @@ struct PowerParams {
   uint32_t wifiRetryMinMs = 10UL * 60000UL;
   uint32_t listenMs = 6000;
   uint32_t publishWaitMs = 10000;
+  // With a Victron key: the listen phase ends at the first record, at the latest after this time (BLE start,
+  // scan, the charger advertises about once a second). No record is no failure: the window publishes without it.
+  uint32_t solarWaitMs = 20000;
   uint32_t activeIdleMs = 10UL * 60000UL;
   // A CAN RX wake is ignored this long after a passive window ended, so a bus kept awake by
   // another unit does not start one window after the other.
@@ -52,6 +57,8 @@ struct PowerInputs {
   bool bleConnected = false;
   bool wifiConnected = false;
   bool published = false;   // a snapshot was published since the last requestPublish
+  bool solarWanted = false;   // level: a Victron key is stored
+  bool solarReceived = false; // level: a record arrived since this passive window started
 };
 
 struct PowerOutputs {
@@ -61,6 +68,7 @@ struct PowerOutputs {
   bool requestPublish = false;   // one shot: listen ended, publish the snapshot now
   bool passiveDone = false;      // one shot: a passive window ended (ok or not)
   bool peek = false;             // level: the Passive state is only a short look at the bus (no WiFi, no publish)
+  bool scanOn = false;           // level: BLE on for the Victron scan (listen phase of a passive window)
   uint32_t nextTimerMs = 0;      // absolute time of the next passive wake
 };
 
@@ -121,6 +129,7 @@ class PowerPolicy {
       else stepPassive(in, out);
     }
     out.peek = state_ == PowerState::Passive && peeking_;
+    out.scanOn = state_ == PowerState::Passive && !peeking_ && phase_ == Phase::Listen && in.solarWanted;
     out.state = state_;
     out.bleOn = state_ == PowerState::Active;
     out.nextTimerMs = nextPassive_;
@@ -191,7 +200,8 @@ class PowerPolicy {
         }
         break;
       case Phase::Listen:
-        if (since(in.now, phaseStart_) >= p_.listenMs) {
+        if (since(in.now, phaseStart_) >= p_.listenMs &&
+            (!in.solarWanted || in.solarReceived || since(in.now, phaseStart_) >= p_.solarWaitMs)) {
           phase_ = Phase::Publish;
           phaseStart_ = in.now;
           out.requestPublish = true;

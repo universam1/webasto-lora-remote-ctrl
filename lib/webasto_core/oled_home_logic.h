@@ -28,6 +28,10 @@ struct HomeInput {
   bool bleShown = false;     // BLE is available on this device
   bool bleConnected = false;
   char bleName[20] = {0};
+  bool solarValid = false;   // receiver: fresh Victron record
+  uint16_t solarBatt_mV = 0;
+  uint16_t solarPv_W = 0;
+  bool solarPvValid = false;
   bool battValid = false;    // sender: own battery
   uint16_t batt_mV = 0;
   bool rssiValid = false;    // RSSI of the last packet from the other device (sender: status, receiver: command)
@@ -209,16 +213,19 @@ inline HomeText formatHome(const HomeInput& in) {
 
 // ---- Extra pages (short button press) ------------------------------------------------------------
 
-enum class HomePage : uint8_t { Home, Outside, Voltage, Battery, Fuel, Link, Wifi, Count };
+enum class HomePage : uint8_t { Home, Outside, Voltage, Battery, Solar, Fuel, Link, Wifi, Count };
 
 inline bool homePageAvailable(HomePage pg, const HomeInput& in) {
-  if (!in.haveData && pg != HomePage::Home && pg != HomePage::Link && pg != HomePage::Battery && pg != HomePage::Wifi) return false;
+  if (!in.haveData && pg != HomePage::Home && pg != HomePage::Link && pg != HomePage::Battery && pg != HomePage::Wifi &&
+      pg != HomePage::Solar)
+    return false;
   switch (pg) {
     case HomePage::Home:
     case HomePage::Link: return true;
     case HomePage::Outside: return in.p.outsideValid;
     case HomePage::Voltage: return in.p.voltageValid;
     case HomePage::Battery: return in.battValid;
+    case HomePage::Solar: return in.solarValid;
     case HomePage::Fuel: return true;
     case HomePage::Wifi: return in.net != HomeNet::None;
     default: return false;
@@ -271,6 +278,15 @@ inline PageText formatHomePage(HomePage pg, const HomeInput& in) {
       const unsigned hundredths = ((unsigned)in.batt_mV + 5u) / 10u;
       snprintf(t.value, sizeof(t.value), "%u" UI_DEC_FMT "%02u", hundredths / 100u, hundredths % 100u);
       setStr(t.unit, sizeof(t.unit), "V");
+      break;
+    }
+    case HomePage::Solar: {  // house battery (Victron voltage) and the solar yield right now
+      setStr(t.title, sizeof(t.title), UI_TXT("SOLAR", "SOLAR"));
+      if (in.solarPvValid) snprintf(t.value, sizeof(t.value), "%u", (unsigned)in.solarPv_W);
+      else setStr(t.value, sizeof(t.value), "--");
+      setStr(t.unit, sizeof(t.unit), "W");
+      const unsigned hundredths = ((unsigned)in.solarBatt_mV + 5u) / 10u;
+      snprintf(t.sub, sizeof(t.sub), UI_TXT("Bordbatt. %u,%02u V", "House %u.%02u V"), hundredths / 100u, hundredths % 100u);
       break;
     }
     case HomePage::Fuel: t = formatPage(OledPage::Fuel, in.p); break;

@@ -312,3 +312,39 @@ test('WLAN und MQTT übernehmen when connected: confirm, NET_SET and NET_COMMIT,
   assert.strictEqual(els.netApply.disabled, false);
   assert.strictEqual(disconnects, 0, 'no user disconnect: the app reconnects after the restart');
 });
+
+// ---------- Victron key card ----------
+test('Victron card: receiver only, key sent and cleared from the field, never stored, empty field does not clear', async () => {
+  const sent = [];
+  const { els, cb, win } = withFakeBle({
+    isConnected: () => true, isBusy: () => false,
+    provSend: (op, args) => { sent.push([op, args.length]); return Promise.resolve({ ok: true, text: 'ok', result: { result: 1 } }); }
+  });
+  assert.strictEqual(els.victronCard.hidden, true, 'hidden until connected');
+  cb.onInfo(Object.assign({}, INFO, { role: 1 }), 'Webasto-TX'); cb.onState('Verbunden', 'ok');
+  assert.strictEqual(els.victronCard.hidden, true, 'hidden for the sender');
+  cb.onInfo(INFO, 'Webasto-RX-TEST'); cb.onState('Verbunden', 'ok');
+  assert.strictEqual(els.victronCard.hidden, false);
+
+  await els.victronSend._listeners.click[0]();
+  assert.strictEqual(els.victronStatus.dataset.kind, 'err');
+  assert.deepStrictEqual(sent, [], 'an empty field sends nothing');
+  els.victronKey.value = 'xyz';
+  await els.victronSend._listeners.click[0]();
+  assert.strictEqual(els.victronStatus.dataset.kind, 'err');
+  assert.deepStrictEqual(sent, []);
+
+  els.victronKey.value = '00112233445566778899aabbccddeeff';
+  els.victronSend._listeners.click[0]();
+  await until(() => els.victronStatus.dataset.kind === 'ok', 'send result');
+  assert.deepStrictEqual(sent, [[0x36, 16]]);
+  assert.strictEqual(els.victronKey.value, '', 'field cleared after a successful send');
+  assert.strictEqual(win.localStorage.getItem('victronKey'), null);
+
+  els.victronKey.value = 'keep';
+  els.victronClear._listeners.click[0]();
+  await until(() => sent.length === 2 && els.victronStatus.textContent === 'Victron-Key gelöscht.', 'clear result');
+  assert.deepStrictEqual(sent[1], [0x36, 0]);
+  assert.strictEqual(els.victronStatus.textContent, 'Victron-Key gelöscht.');
+  assert.strictEqual(els.victronSend.disabled, false);
+});

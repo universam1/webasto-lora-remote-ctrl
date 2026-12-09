@@ -285,6 +285,16 @@
       <div class="btns"><button type="button" id="setupClear" class="danger-o">Alles auf dem Gerät löschen</button></div>
       <div class="cmdline" id="setupStatus" aria-live="polite"></div>
     </div>
+    <div class="card" id="victronCard" hidden>
+      <h2>Victron SmartSolar</h2>
+      <label class="field" for="victronKey">Victron-Key (32 Hex-Zeichen)
+        <input type="text" id="victronKey" class="txt mono" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="0123456789abcdef0123456789abcdef">
+      </label>
+      <div class="btns"><button type="button" id="victronSend" class="primary">Victron-Key senden</button></div>
+      <div class="btns"><button type="button" id="victronClear" class="danger-o">Victron-Key löschen</button></div>
+      <p class="hint">Den Key zeigt VictronConnect unter Produktinfo, Instant Readout. Er wird nur an das Gerät gesendet und nicht auf diesem Telefon gespeichert.</p>
+      <div class="cmdline" id="victronStatus" aria-live="polite"></div>
+    </div>
     <div class="card" id="fwCard" hidden>
       <h2>Firmware</h2>
       <div class="sub" id="fwInfo"></div>

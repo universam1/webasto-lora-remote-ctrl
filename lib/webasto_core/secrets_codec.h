@@ -14,6 +14,7 @@ constexpr uint32_t kMagic = 0x43455357u;  // "WSEC"
 constexpr uint8_t kVersion = 1;
 constexpr size_t kLoraKeyLen = 16;
 constexpr size_t kBleKeyLen = 32;
+constexpr size_t kVictronKeyLen = 16;  // Victron Instant readout key, stored as a KeyRecord
 constexpr size_t kWifiSlots = 3;  // slot 0 is the WPA2-Enterprise (PEAP) network, 1 and 2 are WPA2-PSK
 
 // One key: the LoRa pre-shared key (16 bytes) or the BLE key K (32 bytes, derived from the passphrase).

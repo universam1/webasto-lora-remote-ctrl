@@ -105,6 +105,77 @@ void test_passive_ok_wakes_bus_once_and_publishes() {
   TEST_ASSERT_EQUAL_UINT8(0, pp.wifiFails());
 }
 
+static PowerInputs inListen(PowerPolicy& pp, bool solarWanted) {
+  pp.step(at(12 * H));
+  PowerInputs w = at(12 * H + 5 * S);
+  w.wifiConnected = true;
+  w.solarWanted = solarWanted;
+  pp.step(w);  // WiFi up: listen phase starts here
+  return w;
+}
+
+void test_passive_scan_waits_for_a_record_before_publishing() {
+  PowerPolicy pp = asleep();
+  PowerInputs w = inListen(pp, true);
+  const uint32_t t0 = w.now;
+  w.now = t0 + 1 * S;
+  PowerOutputs o = pp.step(w);
+  TEST_ASSERT_TRUE(o.scanOn);
+  TEST_ASSERT_FALSE(o.bleOn);  // scan only, the GATT side is not an "Active" reason
+  w.now = t0 + 7 * S;  // listenMs is over, no record yet: keep listening
+  o = pp.step(w);
+  TEST_ASSERT_FALSE(o.requestPublish);
+  TEST_ASSERT_TRUE(o.scanOn);
+  w.now = t0 + 9 * S;
+  w.solarReceived = true;
+  o = pp.step(w);
+  TEST_ASSERT_TRUE(o.requestPublish);
+  TEST_ASSERT_FALSE(o.scanOn);
+  w.now += S;
+  w.published = true;
+  o = pp.step(w);
+  TEST_ASSERT_EQUAL(PowerState::Sleep, o.state);
+  TEST_ASSERT_FALSE(o.scanOn);
+  TEST_ASSERT_EQUAL_UINT8(0, pp.wifiFails());
+}
+
+void test_passive_scan_publishes_without_record_after_the_wait() {
+  PowerPolicy pp = asleep();
+  PowerInputs w = inListen(pp, true);
+  const uint32_t t0 = w.now;
+  w.now = t0 + 20 * S - 1;
+  TEST_ASSERT_FALSE(pp.step(w).requestPublish);
+  w.now = t0 + 20 * S;
+  PowerOutputs o = pp.step(w);
+  TEST_ASSERT_TRUE(o.requestPublish);
+  w.now += S;
+  w.published = true;
+  o = pp.step(w);
+  TEST_ASSERT_EQUAL(PowerState::Sleep, o.state);  // a missing record is no WiFi failure
+  TEST_ASSERT_EQUAL_UINT8(0, pp.wifiFails());
+}
+
+void test_passive_without_key_does_not_scan_or_wait() {
+  PowerPolicy pp = asleep();
+  PowerInputs w = inListen(pp, false);
+  const uint32_t t0 = w.now;
+  w.now = t0 + 1 * S;
+  TEST_ASSERT_FALSE(pp.step(w).scanOn);
+  w.now = t0 + 6 * S;
+  TEST_ASSERT_TRUE(pp.step(w).requestPublish);
+}
+
+void test_scan_is_off_while_waiting_for_wifi_and_in_peek() {
+  PowerPolicy pp = asleep();
+  PowerInputs w = at(12 * H);
+  w.solarWanted = true;
+  PowerOutputs o = pp.step(w);  // passive, no WiFi yet
+  TEST_ASSERT_EQUAL(PowerState::Passive, o.state);
+  TEST_ASSERT_FALSE(o.scanOn);
+  w.now += 3 * S;
+  TEST_ASSERT_FALSE(pp.step(w).scanOn);
+}
+
 void test_passive_without_wifi_never_wakes_bus() {
   PowerPolicy pp = asleep();
   pp.step(at(12 * H));
@@ -247,6 +318,10 @@ int main(int, char**) {
   RUN_TEST(test_force_sleep_refused_while_heater_busy_or_user_wakes);
   RUN_TEST(test_user_wakes_from_sleep);
   RUN_TEST(test_passive_ok_wakes_bus_once_and_publishes);
+  RUN_TEST(test_passive_scan_waits_for_a_record_before_publishing);
+  RUN_TEST(test_passive_scan_publishes_without_record_after_the_wait);
+  RUN_TEST(test_passive_without_key_does_not_scan_or_wait);
+  RUN_TEST(test_scan_is_off_while_waiting_for_wifi_and_in_peek);
   RUN_TEST(test_passive_without_wifi_never_wakes_bus);
   RUN_TEST(test_retry_delay_bounds);
   RUN_TEST(test_can_rx_wake_skips_bus_wake);

@@ -141,6 +141,23 @@ class JsonOut {
   bool ok_ = true;
 };
 
+// Victron device state (Instant readout), nullptr = unknown (omitted).
+inline const char* solarStateName(uint8_t s) {
+  switch (s) {
+    case 0: return "off";
+    case 1: return "low_power";
+    case 2: return "fault";
+    case 3: return "bulk";
+    case 4: return "absorption";
+    case 5: return "float";
+    case 6: return "storage";
+    case 7: return "equalize";
+    case 245: return "starting";
+    case 252: return "external_control";
+    default: return nullptr;
+  }
+}
+
 // Builds the JSON of <base>/state. Unknown values are omitted.
 inline size_t buildStateJson(const wh::SystemSnapshot& s, char* buf, size_t n) {
   JsonOut j(buf, n);
@@ -173,6 +190,22 @@ inline size_t buildStateJson(const wh::SystemSnapshot& s, char* buf, size_t n) {
   if (s.battValid) {
     fmtMilli2(t, sizeof t, s.batt_mV);
     j.raw("battery", t);
+  }
+  if (s.solar.fresh(s.nowMs, wh::kSolarMaxAgeMs)) {  // Victron SmartSolar MPPT, BLE advertisement
+    const wvic::Solar& v = s.solar.v;
+    fmtMilli2(t, sizeof t, v.batt_mV);
+    j.raw("solar_batt", t);
+    if (v.currentValid) {
+      fmtDC(t, sizeof t, v.current_dA);
+      j.raw("solar_current", t);
+    }
+    if (v.pvValid) j.num("solar_power_w", v.pv_W);
+    if (v.yieldValid) {
+      fmtMilli2(t, sizeof t, v.yield_Wh);  // Wh are thousandths of kWh
+      j.raw("solar_yield", t);
+    }
+    if (const char* n = solarStateName(v.state)) j.str("solar_state", n);
+    j.num("solar_error", v.error);
   }
   if (h.odometer_km.seen) j.num("odometer", h.odometer_km.v);
   j.str("error", errorName(h.errorCode));

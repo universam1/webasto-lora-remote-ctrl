@@ -30,7 +30,7 @@ What the firmware decides on its own: which builds exist, how the receiver and s
 | `wbusTask` | 1 | 4 | 6144 (`kStackWbus`) | 10 ms | `Serial2` (W-BUS build) |
 | `loraTask` | 1 | 4 | 5120 (`kStackLora`) | 10 ms | SX1276 and SPI |
 | `ctrlTask` | 1 | 3 | 6144 (`kStackCtrl`) | 100 ms | DS18B20 (OneWire), NVS, battery ADC, climate controller, command router |
-| `bleTask` | 0 | 2 | 4096 (`kStackBle`) | 100 ms | NimBLE server API |
+| `bleTask` | 0 | 2 | 4096 (`kStackBle`) | 100 ms | NimBLE server API, Victron scan results (`src/receiver/victron_scan.cpp`) |
 | `netTask` | 0 | 2 | 7168 (`kStackNet`) | 50 ms | WiFi and MQTT client |
 | `powerTask` | 0 | 2 | 3072 (`kStack` in `power_task.cpp`) | 200 ms | Power state, light sleep, wake sources |
 | `uiTask` | 1 | 1 | 4096 (`kStackUi`) | 20 ms | OLED (I2C), button, LED, serial console |
@@ -192,7 +192,7 @@ After `SENDER_DEEP_SLEEP_MS` without activity (default 180000, 3 min) the sender
 
 Menu: the receiver has the same button menu as the sender with the items Aus, Heizen, Klima starten, Abfrage, TX-Leistung, FW aktualisieren and, with BLE, Einrichten. Ping-Pong is hidden (the visible mask excludes `RangeTest`). Activation pushes a command with source Menu into `cmdQueue`, so it takes the same path as LoRa, BLE and MQTT. Klima starten sends `ClimateSet` without values, so the receiver's stored target and duration apply. The overlay reads Gesendet when the command was queued and Beschaeftigt when the queue was full. The result of a menu command is not reported back. TX-Leistung cycles as on the sender.
 
-Idle display: the home screen and extra pages described above, filled from the receiver's own snapshot. The Link page shows OK in place of an RSSI value, with the SNR and the BLE name below. The WLAN page shows the WiFi RSSI and a quality word (good from -67 dBm, fair from -75 dBm, otherwise weak). The Akku page shows the board battery on `VBAT_ADC_PIN`. The status line shows Zuheizer instead of Heizt when the heater run was started by the vehicle itself (`aux_heater`).
+Idle display: the home screen and extra pages described above, filled from the receiver's own snapshot. The Link page shows OK in place of an RSSI value, with the SNR and the BLE name below. The WLAN page shows the WiFi RSSI and a quality word (good from -67 dBm, fair from -75 dBm, otherwise weak). The Akku page shows the board battery on `VBAT_ADC_PIN`. The SOLAR page appears when a Victron record is fresh: PV power in W, the house battery voltage below ([ble-pwa.md](ble-pwa.md), Victron SmartSolar). The status line shows Zuheizer instead of Heizt when the heater run was started by the vehicle itself (`aux_heater`).
 
 Heater pages: while the heater phase is Heating, RunOn or Ventilating, full-screen pages in a large font own the display and advance by themselves every second (`OledPages::kPageMs`). A short press has no visible effect then. The menu and overlays take priority. Pages in order, each skipped when it has no data:
 

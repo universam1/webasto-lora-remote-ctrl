@@ -7,7 +7,7 @@
   'use strict';
   var _t = I.t;
 
-  var OP = { SET: 0x30, CLEAR: 0x31, COMMIT: 0x32, NET_SET: 0x34, NET_COMMIT: 0x35 };  // NET_*: normal connection, WiFi and MQTT only
+  var OP = { SET: 0x30, CLEAR: 0x31, COMMIT: 0x32, NET_SET: 0x34, NET_COMMIT: 0x35, VICTRON_SET: 0x36 };  // NET_*, VICTRON_SET: normal connection; NET_* WiFi and MQTT only
   var TYPE = { LORA: 1, BLE: 2, WIFI: 3, MQTT: 4 };
   var ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   var CODE_LEN = 10;
@@ -262,6 +262,35 @@
     return { ok: true, role: role, sent: plan.steps.map(function (s) { return s.label; }), skipped: plan.skipped, text: text };
   }
 
+  var UNSUPPORTED = 4, NOT_ADOPTED = 3;  // CmdResult Unsupported, NotAdopted
+  var VICTRON_KEY_RE = /^[0-9a-f]{32}$/i;
+
+  // The 'Instant readout' key of VictronConnect: 32 hex characters, blanks and a leading 0x are ignored.
+  // Empty text clears the key on the device. Returns { ok, clear, key } (key: 16 bytes, empty when clearing) or { ok: false, text }.
+  function parseVictronKey(text) {
+    var s = String(text === undefined || text === null ? '' : text).replace(/\s+/g, '').replace(/^0x/i, '');
+    if (!s) return { ok: true, clear: true, key: new Uint8Array(0) };
+    if (!VICTRON_KEY_RE.test(s)) return { ok: false, text: _t('Victron-Key: genau 32 Hex-Zeichen (0–9, A–F)') };
+    var key = new Uint8Array(16);
+    for (var i = 0; i < 16; i++) key[i] = parseInt(s.substr(i * 2, 2), 16);
+    if (key.every(function (b) { return b === 0; })) return { ok: false, text: _t('Victron-Key: nur Nullen sind ungültig') };
+    return { ok: true, clear: false, key: key };
+  }
+
+  // Sends the Victron key (op 0x36) over the normal connection; empty text clears it. The device applies it at once.
+  async function runVictronKey(dev, text, progress) {
+    var k = parseVictronKey(text);
+    if (!k.ok) return { ok: false, invalid: true, text: k.text };
+    say(progress, k.clear ? _t('Lösche den Victron-Key …') : _t('Sende den Victron-Key …'));
+    var r = await dev.provSend(OP.VICTRON_SET, k.key);
+    if (r.ok) return { ok: true, clear: k.clear, text: k.clear ? _t('Victron-Key gelöscht.') : _t('Victron-Key gesendet. Das Gerät nutzt ihn sofort.') };
+    var code = r.result ? r.result.result : undefined;
+    if (code === BUSY) return { ok: false, busy: true, text: _t('Gerät beschäftigt (Heizung läuft oder Einrichtung offen). Später erneut versuchen.') };
+    if (code === UNSUPPORTED) return { ok: false, text: _t('Victron-Key abgelehnt: nur der Receiver nimmt ihn an, und er darf nicht nur aus Nullen bestehen.') };
+    if (code === NOT_ADOPTED) return { ok: false, text: _t('Das Gerät konnte den Victron-Key nicht speichern.') };
+    return { ok: false, text: failText(_t('Victron-Key'), r) };
+  }
+
   async function runClear(dev, f, progress) {
     var errs = codeErrors(f.code);
     if (errs.length) return { ok: false, invalid: true, field: errs[0].field, text: errs[0].text };
@@ -281,6 +310,6 @@
     parsePort: parsePort, encodeString: encodeString, encodeWifiSlot: encodeWifiSlot, encodeMqtt: encodeMqtt,
     encodeCommand: encodeCommand, setArgs: setArgs, buildSet: buildSet, buildClear: buildClear, buildCommit: buildCommit,
     validate: validate, validateNet: validateNet, codeErrors: codeErrors, buildSteps: buildSteps, runSetup: runSetup, runClear: runClear,
-    runNetChange: runNetChange
+    runNetChange: runNetChange, parseVictronKey: parseVictronKey, runVictronKey: runVictronKey
   };
 }));

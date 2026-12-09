@@ -284,7 +284,7 @@
     else if (busy) reason = _t('Befehl läuft …');
     ['btnClimOn', 'btnClimOff', 'btnHeat', 'btnStop', 'btnQuery'].forEach(function (id) { $(id).disabled = !!reason; });
     $('reason').textContent = reason;
-    updateTx(); updateFw(); updateNet();
+    updateTx(); updateFw(); updateNet(); updateVictron();
   }
 
   // ---------- TX power of the connected device (2..20 dBm, nothing goes over the air) ----------
@@ -379,7 +379,7 @@
     onInfo: function (info, name) {
       roleOfDevice = info.role; devLabel = name || ''; lastInfo = info;
       $('devName').textContent = name || info.roleText;
-      renderInfoLine(); updateTx(); applyRole(); updateFw();
+      renderInfoLine(); updateTx(); applyRole(); updateFw(); updateVictron();
     },
     onStatus: renderStatus,
     onHistory: receiveHistory,
@@ -744,6 +744,34 @@
     $('setupRun').addEventListener('click', function () { go(false); });
     $('setupClear').addEventListener('click', function () { go(true); });
     $('netApply').addEventListener('click', netApply);
+    $('victronSend').addEventListener('click', function () { victronApply(false); });
+    $('victronClear').addEventListener('click', function () { victronApply(true); });
+  }
+
+  // Victron SmartSolar key (op 0x36): receiver only, normal connection. The key is never stored in the browser.
+  var victronRunning = false;
+  function victronStatus(t, kind) { var e = $('victronStatus'); e.textContent = t; e.dataset.kind = kind || ''; }
+  function updateVictron() {
+    if (!$('victronCard')) return;
+    var show = !demo && connected && !!lastInfo && lastInfo.role === 0;
+    $('victronCard').hidden = !show;
+    if (!show) return;
+    var off = victronRunning || busy || setupRunning || netRunning;
+    $('victronSend').disabled = off; $('victronClear').disabled = off;
+  }
+  async function victronApply(clear) {
+    if (victronRunning || setupRunning || netRunning || busy || (ble && ble.isBusy && ble.isBusy())) return;
+    if (!ble || !ble.isConnected()) { victronStatus(_t('Erst verbinden, dann senden.'), 'err'); return; }
+    var text = clear ? '' : $('victronKey').value;
+    if (!clear && !String(text).trim()) { victronStatus(_t('Victron-Key fehlt. Zum Löschen „Victron-Key löschen“ wählen.'), 'err'); return; }  // empty must not clear by accident
+    victronRunning = true; updateVictron();
+    var res;
+    try { res = await S.runVictronKey(ble, text, function (t) { victronStatus(t, ''); }); }
+    catch (e) { res = { ok: false, text: _t('Senden fehlgeschlagen: {0}', e && e.message ? e.message : e) }; }
+    victronRunning = false; updateVictron();
+    if (res.ok) { $('victronKey').value = ''; victronStatus(res.text, 'ok'); toast(res.text, 'ok'); haptic(25); return; }
+    victronStatus(res.text, 'err');
+    if (!res.invalid) { toast(res.text, 'err'); haptic([40, 60, 40]); }
   }
 
   // WLAN and MQTT over the normal connection (ops 0x34, 0x35): no code, keys unchanged. The device restarts

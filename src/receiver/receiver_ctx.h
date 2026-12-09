@@ -12,8 +12,17 @@
 #include "snapshot_buffer.h"
 #include "project_config.h"
 #include "tx_power.h"
+#include "victron_adv.h"
 
 namespace rx {
+
+// Latest decoded Victron record, written by bleTask only (src/receiver/victron_scan.cpp). valid = false after the
+// key was cleared.
+struct VictronFix {
+  wvic::Solar solar;
+  uint32_t atMs = 0;
+  bool valid = false;
+};
 
 struct Ctx {
   rt::CommandQueue<rt::Command, 8> cmdQueue;       // all sources -> ctrlTask
@@ -21,6 +30,7 @@ struct Ctx {
   rt::CommandQueue<rt::CmdEvent, 8> bleEvents;     // ctrlTask -> bleTask
   rt::CommandQueue<rt::CmdEvent, 8> netEvents;     // ctrlTask -> netTask
   rt::SnapshotBuffer<wh::SystemSnapshot> snapshot;  // ctrlTask -> everybody
+  rt::SnapshotBuffer<VictronFix> victron;           // bleTask -> ctrlTask (copied into the snapshot)
   // LoRa TX power (never touches the heater): ctrlTask (BLE op) and uiTask (menu) -> loraTask, the only owner
   // of the SX1276. The dBm value is in Command.targetC. loraTask answers BLE requests through txPowerDone, so the
   // result takes the normal path (ctrlTask emit -> bleEvents).
@@ -54,7 +64,8 @@ struct Ctx {
   std::atomic<bool> bleOk{false};  // BLE stack started (set by startBleTask); the OLED shows bleName only then
   // powerTask -> bleTask/uiTask: BLE and the OLED are on only in the Active power state.
   // bleTask stops/starts the stack to match; uiTask switches the display.
-  std::atomic<bool> bleWanted{true};
+  std::atomic<bool> bleWanted{true};  // BLE stack on: Active, or the scan of a passive window
+  std::atomic<bool> victronKeySet{false};  // bleTask -> powerTask: a Victron key is stored
   std::atomic<bool> displayOn{true};
   // Activity for powerTask: commands popped by ctrlTask (any source), menu open (uiTask).
   std::atomic<uint32_t> cmdCount{0};

@@ -16,6 +16,11 @@ void bleKey(uint8_t out[wsec::kBleKeyLen]);
 bool storeLoraKey(const uint8_t key[wsec::kLoraKeyLen]);
 bool storeBleKey(const uint8_t key[wsec::kBleKeyLen]);
 bool storeNet(const wsec::NetRecord& r);
+// Receiver: key of the Victron SmartSolar MPPT (Instant readout, 16 bytes, NVS key "vic"). victronKey() is false
+// when none is stored and zeroes `out`. eraseAll() removes it too.
+bool victronKey(uint8_t out[wsec::kVictronKeyLen]);
+bool storeVictronKey(const uint8_t key[wsec::kVictronKeyLen]);
+bool clearVictronKey();
 bool eraseAll();  // all records of the namespace: the device is not set up after the restart
 // true when a valid record of that key is stored in NVS.
 bool loraKeyStored();
