@@ -42,7 +42,7 @@ Timeouts and intervals:
 | `listenMs` | 6 s | | `PowerParams` | Passive: listen after the wake frame |
 | `publishWaitMs` | 10 s | | `PowerParams` | Passive: wait for the publish |
 | `wifiRetryDelayMs()` | 10, 20, 40, 80 min and so on, at most 12 h | | `power_policy.h` | delay after consecutive failed windows |
-| `canWakeHoldoffMs` | 30 min | | `PowerParams` | CAN RX wake ignored after a window |
+| `canWakeHoldoffMs` | 10 min | | `PowerParams` | CAN RX wake ignored after a window |
 | `kSleepFloorMs` | 500 ms | `RX_SLEEP_FLOOR_MS` | `project_config.h` | minimum task period in Sleep, also the CAD scan period |
 | `RX_OLED_IDLE_MS` | 30 min | | `power_task.cpp` | OLED timeout inside Active |
 | `LORA_SENDER_ACTIVE_MS` | 30 min | | `project_config.h` | LoRa status replies only this long after the last sender packet |

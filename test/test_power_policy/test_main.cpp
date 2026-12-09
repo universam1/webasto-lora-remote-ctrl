@@ -197,12 +197,12 @@ void test_can_rx_holdoff_after_passive() {
   PowerPolicy pp = asleep();
   pp.step(at(12 * H));
   pp.step(at(12 * H + 30 * S));  // no WiFi: window ends
-  PowerInputs c = at(12 * H + 10 * MIN);
+  PowerInputs c = at(12 * H + 5 * MIN);
   c.wakeCanRx = true;
-  TEST_ASSERT_TRUE(pp.step(c).peek);  // inside the hold-off: only a look at the bus, no window
+  TEST_ASSERT_TRUE(pp.step(c).peek);  // inside the hold-off (10 min): only a look at the bus, no window
   c.now += 2 * S;
   TEST_ASSERT_EQUAL(PowerState::Sleep, pp.step(c).state);
-  c.now = 12 * H + 30 * S + 30 * MIN;
+  c.now = 12 * H + 30 * S + 10 * MIN;
   TEST_ASSERT_EQUAL(PowerState::Passive, pp.step(c).state);
 }
 
@@ -224,7 +224,7 @@ void test_peek_inside_holdoff_finds_vehicle_on() {
   PowerPolicy pp = asleep();
   pp.step(at(12 * H));
   pp.step(at(12 * H + 30 * S));  // window ended without WiFi
-  PowerInputs c = at(12 * H + 10 * MIN);
+  PowerInputs c = at(12 * H + 5 * MIN);
   c.wakeCanRx = true;
   PowerOutputs o = pp.step(c);  // inside the hold-off: a peek, not a window
   TEST_ASSERT_EQUAL(PowerState::Passive, o.state);

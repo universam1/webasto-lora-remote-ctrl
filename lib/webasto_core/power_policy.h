@@ -31,7 +31,7 @@ struct PowerParams {
   uint32_t activeIdleMs = 10UL * 60000UL;
   // A CAN RX wake is ignored this long after a passive window ended, so a bus kept awake by
   // another unit does not start one window after the other.
-  uint32_t canWakeHoldoffMs = 30UL * 60000UL;
+  uint32_t canWakeHoldoffMs = 10UL * 60000UL;
   // Inside the hold-off a CAN RX wake only listens for peekMs to see whether the vehicle is on (trip logger).
   uint32_t peekMs = 1500;
   uint32_t peekBackoffMinMs = 10000;
