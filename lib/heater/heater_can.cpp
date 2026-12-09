@@ -16,7 +16,10 @@ constexpr uint32_t kTickMs = 2;
 constexpr uint32_t kPublishMs = 100;
 constexpr uint32_t kReinstallMs = 1000;
 constexpr uint32_t kRetryGapMs = 2000;
-constexpr uint32_t kHealthWindowMs = 600000;
+constexpr uint32_t kHealthWindowMs = 600000;  // bus-off: four within this window make the transport unhealthy
+// A short RX burst loss (a flash erase at boot stalls canTask for a few hundred ms, 330 frames/s fill the
+// 64 entry queue) must not block the climate controller for 10 minutes. The counter stays in the "can" console.
+constexpr uint32_t kOverflowWindowMs = 10000;
 constexpr int kMaxFramesPerTick = 64;
 constexpr uint32_t kSuspendedTickMs = 100;  // canTask period while suspended (lets light sleep run)
 constexpr uint32_t kDiagMs = 250;           // refresh of the CanDiag snapshot for the serial console
@@ -271,7 +274,7 @@ void HeaterCan::handleAlerts(uint32_t now) {
 
 void HeaterCan::updateHealth(uint32_t now) {
   bool busOffBad = busOffN_ >= 4 && (uint32_t)(now - busOffAt_[0]) <= kHealthWindowMs;
-  bool overflowBad = overflowSeen_ && (uint32_t)(now - overflowAt_) <= kHealthWindowMs;
+  bool overflowBad = overflowSeen_ && (uint32_t)(now - overflowAt_) <= kOverflowWindowMs;
   if (busOffBad) {
     healthy_ = false;
     healthDetail_ = 1;
