@@ -30,7 +30,7 @@ struct DecodedStatus {
   int16_t coolant_dC = kUnknownDC;
   int16_t interior_dC = kUnknownDC;
   int16_t outside_dC = kUnknownDC;
-  uint16_t voltage_mV = 0;
+  uint16_t starter_mV = 0;  // starter battery
   uint32_t odometer_km = 0xFFFFFFFFu;
   uint8_t climateTargetC = 0;
   bool auxHeater = false;  // Zuheizer run (LoRa errClimate b6, BLE S_BODY b4)
@@ -85,7 +85,7 @@ inline void packLoraStatus(const SystemSnapshot& s, uint16_t lastCmdSeq, uint8_t
   o.coolantRaw = encCoolant(h.coolant_dC);
   o.interior_dC = s.interiorValid ? s.interior_dC : kUnknownDC;
   o.outsideRaw = h.outside_dC.seen ? encOutside(h.outside_dC.v) : 0xFF;
-  o.voltageRaw = h.voltage_mV.seen ? encVoltage(h.voltage_mV.v) : 0;
+  o.starterRaw = h.starter_mV.seen ? encVoltage(h.starter_mV.v) : 0;
   uint32_t km = h.odometer_km.seen ? (h.odometer_km.v & 0xFFFFFFu) : 0xFFFFFFu;
   o.odometer_km[0] = (uint8_t)km;
   o.odometer_km[1] = (uint8_t)(km >> 8);
@@ -115,7 +115,7 @@ inline DecodedStatus unpackLoraStatus(const proto::StatusPayload& p) {
   d.coolant_dC = decCoolant(p.coolantRaw);
   d.interior_dC = p.interior_dC;
   d.outside_dC = decOutside(p.outsideRaw);
-  d.voltage_mV = decVoltage(p.voltageRaw);
+  d.starter_mV = decVoltage(p.starterRaw);
   uint32_t km = (uint32_t)p.odometer_km[0] | ((uint32_t)p.odometer_km[1] << 8) | ((uint32_t)p.odometer_km[2] << 16);
   d.odometer_km = km == 0xFFFFFFu ? 0xFFFFFFFFu : km;
   d.climateTargetC = p.climateTargetC;
@@ -141,7 +141,7 @@ struct BleExtra {            // values that are not part of DecodedStatus
   bool blowerKnown = false, cabinBlowerOn = false;
   uint8_t gear = ble::kGearUnknownByte;
   // Solar block (receiver only, Victron SmartSolar): unknown by default, the sender never fills it.
-  uint16_t solarBatt_mV = 0;
+  uint16_t board_mV = 0;  // board battery (Victron, or the heater supply over W-BUS)
   uint16_t solarPv_W = ble::kSolarPvUnknown;
   uint16_t solarYield_Wh = ble::kSolarYieldUnknown;
   int16_t solarCurrent_dA = ble::kSolarCurrentUnknown;
@@ -164,7 +164,7 @@ inline void packBleStatus(const DecodedStatus& d, const BleExtra& x, uint8_t out
   putU16(out + ble::S_OUTSIDE_DC, (uint16_t)d.outside_dC);
   putU16(out + ble::S_COOLANT_DC, (uint16_t)d.coolant_dC);
   putU16(out + ble::S_ENGINE_DC, (uint16_t)x.engineCoolant_dC);
-  putU16(out + ble::S_VOLTAGE_MV, d.voltage_mV);
+  putU16(out + ble::S_STARTER_MV, d.starter_mV);
   putU32(out + ble::S_ODOMETER_KM, d.odometer_km);
   out[ble::S_TARGET_C] = d.climateTargetC;
   putU16(out + ble::S_DURATION_MIN, x.durationMin);
@@ -185,7 +185,7 @@ inline void packBleStatus(const DecodedStatus& d, const BleExtra& x, uint8_t out
                                   : 0) |
                      (x.blowerKnown ? (uint8_t)(0x40 | (x.cabinBlowerOn ? 0x08 : 0)) : 0) | (d.auxHeater ? 0x10 : 0) | (x.txAuto ? 0x80 : 0);
   out[ble::S_GEAR] = x.gear;
-  putU16(out + ble::S_SOLAR_BATT_MV, x.solarBatt_mV);
+  putU16(out + ble::S_BOARD_MV, x.board_mV);
   putU16(out + ble::S_SOLAR_PV_W, x.solarPv_W);
   putU16(out + ble::S_SOLAR_YIELD_WH, x.solarYield_Wh);
   putU16(out + ble::S_SOLAR_CURRENT_DA, (uint16_t)x.solarCurrent_dA);
@@ -217,7 +217,7 @@ inline bool unpackBleStatus(const uint8_t* in, size_t len, DecodedStatus& d, Ble
   d.outside_dC = (int16_t)getU16(in + ble::S_OUTSIDE_DC);
   d.coolant_dC = (int16_t)getU16(in + ble::S_COOLANT_DC);
   x.engineCoolant_dC = (int16_t)getU16(in + ble::S_ENGINE_DC);
-  d.voltage_mV = getU16(in + ble::S_VOLTAGE_MV);
+  d.starter_mV = getU16(in + ble::S_STARTER_MV);
   d.odometer_km = getU32(in + ble::S_ODOMETER_KM);
   d.climateTargetC = in[ble::S_TARGET_C];
   x.durationMin = getU16(in + ble::S_DURATION_MIN);
@@ -252,7 +252,7 @@ inline bool unpackBleStatus(const uint8_t* in, size_t len, DecodedStatus& d, Ble
     x.gear = in[ble::S_GEAR];
   }
   if (len >= ble::kStatusLen) {
-    x.solarBatt_mV = getU16(in + ble::S_SOLAR_BATT_MV);
+    x.board_mV = getU16(in + ble::S_BOARD_MV);
     x.solarPv_W = getU16(in + ble::S_SOLAR_PV_W);
     x.solarYield_Wh = getU16(in + ble::S_SOLAR_YIELD_WH);
     x.solarCurrent_dA = (int16_t)getU16(in + ble::S_SOLAR_CURRENT_DA);

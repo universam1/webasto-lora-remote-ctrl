@@ -34,7 +34,7 @@ void test_decodes_published_vector() {
   TEST_ASSERT_EQUAL(1, g_aesCalls);
   TEST_ASSERT_EQUAL(4, s.state);
   TEST_ASSERT_EQUAL(0, s.error);
-  TEST_ASSERT_EQUAL(13880, s.batt_mV);
+  TEST_ASSERT_EQUAL(13880, s.board_mV);
   TEST_ASSERT_TRUE(s.currentValid);
   TEST_ASSERT_EQUAL(14, s.current_dA);
   TEST_ASSERT_TRUE(s.yieldValid);
@@ -101,7 +101,7 @@ void test_not_available_values_and_implausible_voltage() {
   TEST_ASSERT_FALSE(s.currentValid);
   TEST_ASSERT_FALSE(s.yieldValid);
   TEST_ASSERT_FALSE(s.pvValid);
-  TEST_ASSERT_EQUAL(13880, s.batt_mV);
+  TEST_ASSERT_EQUAL(13880, s.board_mV);
 
   const uint8_t vna[12] = {5, 0, 0xff, 0x7f, 0, 0, 0, 0, 0, 0, 0, 0};  // voltage not available
   memcpy(g_plain, vna, 12);
@@ -118,7 +118,7 @@ void test_negative_current_and_large_values() {
   TEST_ASSERT_EQUAL((int)Result::Ok, (int)decodeSolar(kKey, kAdv, sizeof kAdv, plainAes, s));
   TEST_ASSERT_EQUAL(3, s.state);
   TEST_ASSERT_EQUAL(2, s.error);
-  TEST_ASSERT_EQUAL(12000, s.batt_mV);
+  TEST_ASSERT_EQUAL(12000, s.board_mV);
   TEST_ASSERT_EQUAL(-14, s.current_dA);
   TEST_ASSERT_EQUAL(10000, s.yield_Wh);  // raw 1000 * 10 Wh
   TEST_ASSERT_EQUAL(300, s.pv_W);

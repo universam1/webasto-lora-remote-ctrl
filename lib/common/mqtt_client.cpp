@@ -95,6 +95,12 @@ void MQTTClient::update() {
   if (!discoveryPublished_ && (int32_t)(now - discoveryRetryMs_) >= 0) {
     if (publishDiscovery()) {
       discoveryPublished_ = true;
+      mqtt_.publish(MQTT_TOPIC_BASE "/voltage/state", "", true);  // removed topic: clear the retained value
+      {  // removed entity "Receiver battery": an empty retained config removes it from Home Assistant
+        char t[128];
+        snprintf(t, sizeof t, "%s/sensor/%s_battery/config", MQTT_DISCOVERY_PREFIX, MQTT_CLIENT_ID);
+        mqtt_.publish(t, "", true);
+      }
       publishAvailability(true);
     } else {
       discoveryRetryMs_ = now + kDiscoveryRetryMs;
@@ -153,13 +159,6 @@ bool MQTTClient::publishTemperatureDC(int16_t dC) {
   return mqtt_.publish(MQTT_T_TEMP_STATE, p, true);
 }
 
-bool MQTTClient::publishVoltage(uint16_t voltageMv) {
-  if (!mqtt_.connected()) return false;
-  char p[16];
-  mqttc::fmtMilli2(p, sizeof p, voltageMv);
-  return mqtt_.publish(MQTT_T_VOLTAGE_STATE, p, true);
-}
-
 bool MQTTClient::publishPower(uint16_t power) {
   if (!mqtt_.connected()) return false;
   char p[16];
@@ -180,7 +179,6 @@ bool MQTTClient::publishSnapshot(const wh::SystemSnapshot& snap, const char* sta
   publishState(snap.heater.phase == wh::HeaterPhase::Heating ? "heat" : "off");
   const int16_t t = mqttc::currentTempDC(snap);
   if (t != wh::kUnknownDC) publishTemperatureDC(t);
-  if (snap.heater.voltage_mV.seen && snap.heater.voltage_mV.v > 0) publishVoltage(snap.heater.voltage_mV.v);
   if (snap.heater.statusAtMs != 0) publishPower(wh::heatingPowerW(snap.heater.powerRaw));
   return ok;
 }

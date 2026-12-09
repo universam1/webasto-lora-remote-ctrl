@@ -4,7 +4,6 @@
 #include <Arduino.h>
 #include <Preferences.h>
 
-#include "battery_monitor.h"
 #include "command_router.h"
 #include "climate_controller.h"
 #include "ds18b20_sensor.h"
@@ -20,7 +19,6 @@ namespace rx {
 namespace {
 
 constexpr uint32_t kPeriodMs = 100;
-constexpr uint32_t kVoltageMaxAgeMs = 600000;      // 10 min
 constexpr uint32_t kRemainingSaveMs = 15UL * 60 * 1000;
 
 // Result of the last finished command, for the ACK status (LoRa) and the BLE status.
@@ -68,7 +66,6 @@ class Sink : public EventSink {
 Sink g_sink;
 wh::ClimateController g_climate;
 Ds18b20 g_ds;
-BatteryMonitor g_batt;
 Preferences g_prefs;
 
 void loadClimate(uint32_t now) {
@@ -102,7 +99,7 @@ const char* climateName(wh::ClimateStatus s) {
     case wh::ClimateStatus::HeaterRunning: return "running";
     case wh::ClimateStatus::Pause: return "pause";
     case wh::ClimateStatus::SensorFault: return "sensor-fault";
-    case wh::ClimateStatus::LowVoltage: return "low-voltage";
+    case wh::ClimateStatus::LowBoardBattery: return "low-board-battery";
     case wh::ClimateStatus::Failed: return "failed";
   }
   return "?";
@@ -179,7 +176,6 @@ void controlTaskFn(void*) {
   rt::LoopTimer timer(kPeriodMs);
 
   g_ds.begin();
-  g_batt.begin();
   tripBegin();
   uint32_t now = millis();
   loadClimate(now);
@@ -193,7 +189,6 @@ void controlTaskFn(void*) {
     now = millis();
     const wh::HeaterSnapshot hs = h.snapshot();
     g_ds.step(now);
-    g_batt.update(now);
 
     // 1. Commands from all sources, then the retry of a parked request.
     rt::Command cmd;
@@ -222,6 +217,18 @@ void controlTaskFn(void*) {
     heater::LogEvent hl;
     for (int i = 0; i < 16 && h.popLog(hl); i++) printHeaterLog(hl);  // at most 16 lines per pass
 
+    // The Victron record is read once per pass: the climate protection and the snapshot use the same value.
+    wh::Sig<wvic::Solar> solar;
+    {
+      VictronFix vf;
+      if (c.victron.read(vf) && vf.valid) {
+        // bleTask stamps with its own millis(), which can be a few ms ahead of this loop's `now`. Only that small
+        // lead is clamped: an old record must keep its stamp, or it would look fresh after 24.8 days of silence.
+        const uint32_t ahead = vf.atMs - now;
+        solar.set(vf.solar, (ahead - 1u) < 1000u ? now : vf.atMs);
+      }
+    }
+
     // 3. Climate controller.
     wh::ClimateInputs in;
     in.now = now;
@@ -230,8 +237,7 @@ void controlTaskFn(void*) {
     in.phase = hs.phase;
     in.phaseTrusted = hs.phase != wh::HeaterPhase::Unknown && !hs.phaseAssumed;
     in.errorCode = hs.errorCode;
-    in.voltageValid = hs.voltage_mV.fresh(now, kVoltageMaxAgeMs);
-    in.voltage_mV = hs.voltage_mV.v;
+    in.boardValid = wh::boardVoltage_mV(solar, hs, now, in.board_mV);  // unknown does not block
     in.heaterBusy = h.busy();
     in.transportHealthy = hs.healthy;
     const wh::ClimateOutput out = g_climate.step(in);
@@ -284,15 +290,7 @@ void controlTaskFn(void*) {
     s.heater = hs;
     s.interiorValid = g_ds.valid();
     s.interior_dC = g_ds.valid() ? g_ds.temp_dC() : wh::kUnknownDC;
-    VictronFix vf;
-    if (c.victron.read(vf) && vf.valid) {
-      // bleTask stamps with its own millis(), which can be a few ms ahead of this loop's `now`. Only that small
-      // lead is clamped: an old record must keep its stamp, or it would look fresh after 24.8 days of silence.
-      const uint32_t ahead = vf.atMs - now;
-      s.solar.set(vf.solar, (ahead - 1u) < 1000u ? now : vf.atMs);
-    }
-    s.battValid = g_batt.valid();
-    s.batt_mV = g_batt.mV();
+    s.solar = solar;
     s.climateStatus = out.status;
     s.climateActive = enabled;
     s.climateTargetC = g_climate.settings().targetC;

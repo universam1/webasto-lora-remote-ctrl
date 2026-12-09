@@ -1,5 +1,5 @@
 #pragma once
-// Own LiPo voltage via the divider on VBAT_ADC_PIN. Uses the calibrated Arduino reading
+// Cell voltage of the remote control (sender) via the divider on VBAT_ADC_PIN. Not a car battery. Uses the calibrated Arduino reading
 // (analogReadMilliVolts applies the eFuse calibration of the chip), smoothed by a low pass.
 #include <Arduino.h>
 

@@ -76,7 +76,7 @@ The layout is called Status v5 in the code and in the PWA golden vectors. It did
 | 10 | 1 | coolantRaw | 0.75 x raw - 48 degC, 0xFF unknown, range -48 to 142.5 degC |
 | 11 | 2 | interior_dC | 0.1 degC, INT16_MIN unknown |
 | 13 | 1 | outsideRaw | raw / 2 - 50 degC, 0xFF unknown, range -50 to 77 degC |
-| 14 | 1 | voltageRaw | raw x 0.05 + 5 V, 0 unknown, range 5.05 to 17.75 V |
+| 14 | 1 | starterRaw (starter battery) | raw x 0.05 + 5 V, 0 unknown, range 5.05 to 17.75 V |
 | 15 | 3 | odometer | u24 in km, 0xFFFFFF unknown |
 | 18 | 1 | climateTargetC | 10..24, 0 when climate is off or unknown |
 

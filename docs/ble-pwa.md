@@ -52,7 +52,7 @@ Fields are only appended and the version byte stays 1. Readers accept 34, 35, 41
 | 12 | outside | i16, 0.1 degC |
 | 14 | heater coolant | i16, 0.1 degC |
 | 16 | engine coolant | i16, 0.1 degC (0x35B) |
-| 18 | supply voltage | u16, mV |
+| 18 | starter battery voltage | u16, mV, CAN 0x571, 0 unknown |
 | 20 | odometer | u32, km |
 | 24 | target | u8, degC |
 | 25 | duration (configured) | u16, min |
@@ -69,14 +69,14 @@ Fields are only appended and the version byte stays 1. Readers accept 34, 35, 41
 | 40 | vehicle | b0 engine running, b1 clutch pressed, b2 brake pressed, b4 engine-running known, b5 pedals known |
 | 41 | body | b0 driver door open, b1 low beam on, b2 reverse gear, b3 cabin blower on, b4 auxiliary heater (Zuheizer) run, b5 door, low beam and reverse known (0x470), b6 blower known (0x5E1, ignition on), b7 TX power Auto is on |
 | 42 | gear | u8: 0 none (standing, clutch pressed, no match), 1..3, 4 higher (4th or 5th), 0xFF unknown |
-| 43 | solar battery voltage | u16, mV, board battery at the Victron charger, 0 unknown |
+| 43 | board battery voltage | u16, mV, from the Victron charger (W-BUS build: the heater supply), 0 unknown |
 | 45 | solar PV power | u16, W, 0xFFFF unknown |
 | 47 | solar yield today | u16, Wh, 0xFFFF unknown |
-| 49 | solar battery current | i16, 0.1 A, negative = discharge, INT16_MIN unknown |
+| 49 | board battery current | i16, 0.1 A, negative = discharge, INT16_MIN unknown |
 | 51 | solar charger state | u8, Victron device state (3 bulk, 4 absorption, 5 float, ...), 0xFF unknown |
 | 52 | solar charger error | u8, 0 none, 0xFF unknown |
 
-Phase values: 0 Unknown, 1 Off, 2 Heating, 3 RunOn, 4 Ventilating, 5 Error. Climate state values: 0 Off, 1 Idle, 2 Starting, 3 HeaterRunning, 4 Pause, 5 SensorFault, 6 LowVoltage, 7 Failed.
+Phase values: 0 Unknown, 1 Off, 2 Heating, 3 RunOn, 4 Ventilating, 5 Error. Climate state values: 0 Off, 1 Idle, 2 Starting, 3 HeaterRunning, 4 Pause, 5 SensorFault, 6 LowBoardBattery, 7 Failed.
 
 The vehicle, body and solar blocks exist only on the receiver, not over LoRa. The solar block holds the Victron record only while it is younger than `kSolarMaxAgeMs` (5 min); otherwise it is all unknown and the PWA hides the solar values. Gear is derived from rpm and speed (1st to 3rd measured, higher gears shown as "higher"). A heater run the vehicle started itself with the engine running (combustion bit without the control LED, roof unit off) stays phase Heating and sets body b4; the PWA and both OLEDs show it as "Zuheizer läuft". The same flag is in MQTT and in LoRa errClimate bit 6. LoRa packet layout: [protocol](protocol.md). MQTT topics and Home Assistant entities: [mqtt-ha](mqtt-ha.md).
 
@@ -225,7 +225,7 @@ Auto-connect behavior:
 
 Files in `pwa/`: `index.html`, `app.js` (UI), `ble.js` (connection and handshake), `blecrypto.js` (WebCrypto), `setup.js` (device setup: payload encoders, validation, the setup flow), `parser.js` (status, info, result, history), `history.js`, `charts.js`, `demo.js`, `i18n.js`, `util.js`, `styles.css`, `sw.js`, `manifest.webmanifest`. Tests: `node --test pwa/test/`.
 
-The PWA shows status, history charts (temperatures, power, the two batteries in one chart, solar yield, fuel), a climate dial and the control buttons. Tabs: Übersicht, Klima (target dial, presets, duration of the next session), Verlauf (charts with units) and Einstellungen (device details, theme, clock, demo mode, passphrase). The overview has a connection card, the interior temperature with the last 30 minutes as a curve, the heater state in one sentence with the Heizen and Aus buttons, outside temperature, board voltage, the solar values (board battery, PV power, yield today, battery current, charger state; only with a fresh Victron record), heating power and fuel of the current or last run, and the result of the last command. Notes such as "Daten veraltet" stay visible.
+The PWA shows status, history charts (temperatures, power, starter battery and board battery in one chart, solar yield, fuel), a climate dial and the control buttons. Tabs: Übersicht, Klima (target dial, presets, duration of the next session), Verlauf (charts with units) and Einstellungen (device details, theme, clock, demo mode, passphrase). The overview has a connection card, the interior temperature with the last 30 minutes as a curve, the heater state in one sentence with the Heizen and Aus buttons, outside temperature, board voltage, the solar values (board battery, PV power, yield today, battery current, charger state; only with a fresh Victron record), heating power and fuel of the current or last run, and the result of the last command. Notes such as "Daten veraltet" stay visible.
 
 Themes: Hell, Dunkel and Nachtlicht (dim amber without white, to keep eyes dark-adapted at night). Language follows the browser (German for `de*`, English otherwise); `?lang=en` or `?lang=de` in the URL or `localStorage.lang` override it. The German text is the lookup key in `pwa/i18n.js`, and `pwa/test/i18n.test.js` fails when a text has no English entry.
 

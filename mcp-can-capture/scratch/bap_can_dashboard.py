@@ -67,7 +67,7 @@ def panels(ring):
         out.append(two_rows("Zuendung", "an" if on else "aus") if not run else two_rows("Motor", "laeuft"))
     v = d(0x571, 1)
     if v is not None:
-        out.append(two_rows("Bordnetz", f"{v[0] * 0.05 + 5:.1f}V"))
+        out.append(two_rows("Starter", f"{v[0] * 0.05 + 5:.1f}V"))
     v = d(0x35B, 4)
     if v is not None:
         out.append(two_rows("Kuehlmit", f"{0.75 * v[3] - 48:.0f}C"))

@@ -79,7 +79,7 @@ struct StatusPayload {
   uint8_t coolantRaw;    // 0.75 * x - 48 degC, 0xFF unknown
   int16_t interior_dC;   // 0.1 degC, INT16_MIN unknown
   uint8_t outsideRaw;    // x / 2 - 50 degC, 0xFF unknown
-  uint8_t voltageRaw;    // x * 0.05 + 5 V, 0 unknown
+  uint8_t starterRaw;    // starter battery, x * 0.05 + 5 V, 0 unknown
   uint8_t odometer_km[3];  // u24 little endian, 0xFFFFFF unknown
   uint8_t climateTargetC;  // 10..24, 0 unknown
 };

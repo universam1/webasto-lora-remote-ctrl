@@ -162,7 +162,7 @@ void HeaterWBus::pollOnce(uint32_t now) {
   }
   if (got) {
     if (m.temperatureC != INT16_MIN) cur_.coolant_dC = static_cast<int16_t>(m.temperatureC * 10);
-    if (m.voltage_mV != 0) cur_.voltage_mV.set(m.voltage_mV, now);
+    if (m.voltage_mV != 0) cur_.board_mV.set(m.voltage_mV, now);  // the heater's supply: the board battery
     // TLV power has no documented scale: not mapped, powerRaw stays 0.
     cur_.powerRaw = 0;
     any = true;

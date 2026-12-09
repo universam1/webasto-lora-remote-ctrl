@@ -21,7 +21,7 @@
 
   var PHASE_TEXT = ['Unbekannt', 'Aus', 'Heizt', 'Nachlauf', 'Lüftet', 'Fehler'];
   var ERROR_TEXT = {
-    0: 'Kein Fehler', 1: 'Batterie schwach', 2: 'Kraftstoff niedrig', 3: 'Heizung defekt',
+    0: 'Kein Fehler', 1: 'Boardbatterie schwach', 2: 'Kraftstoff niedrig', 3: 'Heizung defekt',
     4: 'Crash-Abschaltung', 5: 'Sonstiger Fehler', 6: 'Überhitzung',
     8: 'Befehl nicht übernommen', 9: 'Nicht unterstützt', 10: 'Kein Bus'
   };
@@ -29,9 +29,9 @@
   var SOLAR_STATE = {
     0: 'Aus', 1: 'Sparmodus', 2: 'Fehler', 3: 'Laden (Bulk)', 4: 'Laden (Absorption)', 5: 'Erhaltungsladung (Float)',
     6: 'Lagerung', 7: 'Ausgleichsladung', 9: 'Wechselrichter', 11: 'Netzteil', 245: 'Startet', 247: 'Laden (wiederholte Absorption)',
-    248: 'Regeneration', 249: 'Batterie geschützt', 252: 'Externe Steuerung'
+    248: 'Regeneration', 249: 'Boardbatterie geschützt', 252: 'Externe Steuerung'
   };
-  var CLIMATE_TEXT = ['Aus', 'Bereit', 'Startet', 'Heizung läuft', 'Pause', 'Fühlerfehler', 'Spannung zu niedrig', 'Fehlgeschlagen'];
+  var CLIMATE_TEXT = ['Aus', 'Bereit', 'Startet', 'Heizung läuft', 'Pause', 'Fühlerfehler', 'Boardbatterie zu niedrig', 'Fehlgeschlagen'];
   var RESULT_TEXT = ['Ausstehend', 'OK', 'OK, unbestätigt', 'Nicht übernommen', 'Nicht unterstützt', 'Belegt', 'Kein Bus', 'Bus-Off', 'Zeitüberschreitung', 'Zu wenig Speicher'];
   var STAGE_TEXT = ['Eingereiht', 'Gesendet', 'Bestätigt', 'Fertig', 'Fehlgeschlagen'];
   // Texts of the firmware update (op 0x33), by result code; the stage decides whether DONE or FAILED applies.
@@ -69,7 +69,7 @@
       powerW: dv.getUint16(4, true), fuelUsedMl: dv.getUint16(6, true), fuelRate_mlph: dv.getUint16(8, true),
       interior_dC: dv.getInt16(10, true), outside_dC: dv.getInt16(12, true),
       coolant_dC: dv.getInt16(14, true), engineCoolant_dC: dv.getInt16(16, true),
-      voltage_mV: dv.getUint16(18, true), odometer_km: dv.getUint32(20, true),
+      starter_mV: dv.getUint16(18, true), odometer_km: dv.getUint32(20, true),
       targetC: dv.getUint8(24), durationMin: dv.getUint16(25, true), remainingMin: dv.getUint16(27, true),
       rssi: dv.getInt8(29), snr: dv.getInt8(30), linkAgeS: dv.getUint8(31),
       lastCmdId: dv.getUint8(32), lastCmdResult: dv.getUint8(33)
@@ -87,18 +87,17 @@
     var hasBody = dv.byteLength >= STATUS_LEN_BODY;
     var bf = hasBody ? dv.getUint8(41) : 0;
     raw.gear = hasBody ? dv.getUint8(42) : GEAR_UNKNOWN;
-    // Bytes 43..52 (solar block: Victron SmartSolar) only in newer receiver firmware; shorter or battery 0 = no solar.
+    // Bytes 43..52 (board battery and solar block: Victron SmartSolar) only in newer receiver firmware; shorter or board battery 0 = none.
     var hasSolar = dv.byteLength >= STATUS_LEN_SOLAR;
-    raw.solarBatt_mV = hasSolar ? dv.getUint16(43, true) : 0;
+    raw.board_mV = hasSolar ? dv.getUint16(43, true) : 0;
     raw.solarPv_W = hasSolar ? dv.getUint16(45, true) : SOLAR_PV_UNKNOWN;
     raw.solarYield_Wh = hasSolar ? dv.getUint16(47, true) : SOLAR_YIELD_UNKNOWN;
     raw.solarCurrent_dA = hasSolar ? dv.getInt16(49, true) : INT16_MIN;
     raw.solarState = hasSolar ? dv.getUint8(51) : SOLAR_STATE_UNKNOWN;
     raw.solarError = hasSolar ? dv.getUint8(52) : SOLAR_ERROR_UNKNOWN;
     var solar = null;
-    if (raw.solarBatt_mV !== 0) {
+    if (raw.board_mV !== 0) {
       solar = {
-        battV: raw.solarBatt_mV / 1000,
         pvW: raw.solarPv_W === SOLAR_PV_UNKNOWN ? null : raw.solarPv_W,
         yieldWh: raw.solarYield_Wh === SOLAR_YIELD_UNKNOWN ? null : raw.solarYield_Wh,
         currentA: raw.solarCurrent_dA === INT16_MIN ? null : raw.solarCurrent_dA / 10,
@@ -124,7 +123,8 @@
       // display values (null = unknown)
       interior: temp(raw.interior_dC), outside: temp(raw.outside_dC),
       coolant: temp(raw.coolant_dC), engineCoolant: temp(raw.engineCoolant_dC),
-      voltage: raw.voltage_mV === 0 ? null : raw.voltage_mV / 1000,
+      starterV: raw.starter_mV === 0 ? null : raw.starter_mV / 1000,  // starter battery (CAN 0x571)
+      boardV: raw.board_mV === 0 ? null : raw.board_mV / 1000,        // board battery (Victron)
       odometer: raw.odometer_km === ODO_UNKNOWN ? null : raw.odometer_km,
       fuelRateLph: raw.fuelRate_mlph / 1000,
       linkAgeSaturated: raw.linkAgeS === 255,
@@ -228,7 +228,7 @@
 
   // ---- history download (lib/webasto_core/history_ble.h) ----
   // Notification: [kind u8][seq u8][payload]. kind 0 header, 1 data (8 or 16 byte records), 2 end.
-  // Format version 1 and 2 carry 8 byte records, version 3 16 byte records (adds starter and solar battery voltage, PV power, yield).
+  // Format version 1 and 2 carry 8 byte records, version 3 16 byte records (adds starter and board battery voltage, PV power, yield).
   var HIST_REC = 8, HIST_REC_SOLAR = 16, HIST_FORMATS = { 1: HIST_REC, 2: HIST_REC, 3: HIST_REC_SOLAR };
   var HIST_UNKNOWN_W = 0xFFFF;
 

@@ -24,7 +24,7 @@ static ClimateInputs in(uint32_t now, int16_t t_dC = 100, HeaterPhase ph = Heate
   i.phase = ph;
   i.phaseTrusted = true;
   i.errorCode = 0;
-  i.voltageValid = false;
+  i.boardValid = false;
   i.heaterBusy = false;
   i.transportHealthy = true;
   return i;
@@ -412,34 +412,34 @@ void test_sensor_fault_does_not_stop_running_heater() {
   }
 }
 
-void test_voltage_hysteresis() {
+void test_board_battery_hysteresis() {
   c->enable(0);
   ClimateInputs i = in(0);
-  i.voltageValid = true;
-  i.voltage_mV = 12000;
+  i.boardValid = true;
+  i.board_mV = 12000;
   TEST_ASSERT_TRUE(c->step(i).requestStart);
   c->notifyStartResult(0, CmdResult::Unsupported);
   i.now = 100;
-  i.voltage_mV = 11499;
+  i.board_mV = 11499;
   ClimateOutput o = c->step(i);
   TEST_ASSERT_FALSE(o.requestStart);
-  TEST_ASSERT_EQUAL((int)ClimateStatus::LowVoltage, (int)o.status);
+  TEST_ASSERT_EQUAL((int)ClimateStatus::LowBoardBattery, (int)o.status);
   i.now = 200;
-  i.voltage_mV = 11500;
-  TEST_ASSERT_EQUAL((int)ClimateStatus::LowVoltage, (int)c->step(i).status);
+  i.board_mV = 11500;
+  TEST_ASSERT_EQUAL((int)ClimateStatus::LowBoardBattery, (int)c->step(i).status);
   i.now = 300;
-  i.voltage_mV = 11800;
-  TEST_ASSERT_EQUAL((int)ClimateStatus::LowVoltage, (int)c->step(i).status);
+  i.board_mV = 11800;
+  TEST_ASSERT_EQUAL((int)ClimateStatus::LowBoardBattery, (int)c->step(i).status);
   i.now = 400;
-  i.voltage_mV = 11801;
+  i.board_mV = 11801;
   TEST_ASSERT_TRUE(c->step(i).requestStart);
 }
 
-void test_unknown_voltage_does_not_block() {
+void test_unknown_board_battery_does_not_block() {
   c->enable(0);
   ClimateInputs i = in(0);
-  i.voltageValid = false;
-  i.voltage_mV = 0;
+  i.boardValid = false;
+  i.board_mV = 0;
   TEST_ASSERT_TRUE(c->step(i).requestStart);
 }
 
@@ -564,8 +564,8 @@ int main(int, char**) {
   RUN_TEST(test_blockers);
   RUN_TEST(test_sensor_invalid_grace_then_fault);
   RUN_TEST(test_sensor_fault_does_not_stop_running_heater);
-  RUN_TEST(test_voltage_hysteresis);
-  RUN_TEST(test_unknown_voltage_does_not_block);
+  RUN_TEST(test_board_battery_hysteresis);
+  RUN_TEST(test_unknown_board_battery_does_not_block);
   RUN_TEST(test_session_end_disables_no_stop);
   RUN_TEST(test_user_stop_disables);
   RUN_TEST(test_remaining_minutes);

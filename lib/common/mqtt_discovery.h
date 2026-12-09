@@ -19,7 +19,6 @@
 #define MQTT_T_UPDATE MQTT_TOPIC_BASE "/update"        // payload PRESS: install the newest GitHub release (deliberate, never automatic)
 #define MQTT_T_UPDATE_STATE MQTT_TOPIC_BASE "/update/state"  // text of the last update run
 #define MQTT_T_TEMP_STATE MQTT_TOPIC_BASE "/temperature/state"
-#define MQTT_T_VOLTAGE_STATE MQTT_TOPIC_BASE "/voltage/state"
 #define MQTT_T_POWER_STATE MQTT_TOPIC_BASE "/power/state"
 #define MQTT_T_TARGET_SET MQTT_TOPIC_BASE "/climate/target/set"
 #define MQTT_T_DURATION_SET MQTT_TOPIC_BASE "/climate/duration/set"
@@ -68,11 +67,11 @@ static const SensorDef kSensors[] = {
   {"coolant",       "Coolant temperature", MQTT_T_STATE, "temperature", "\xC2\xB0""C", "measurement", MQTT_VT("coolant"),  nullptr, nullptr, nullptr, false, false},
   {"interior",      "Interior temperature", MQTT_T_STATE, "temperature", "\xC2\xB0""C", "measurement", MQTT_VT("interior"), nullptr, nullptr, nullptr, false, false},
   {"outside",       "Outside temperature",  MQTT_T_STATE, "temperature", "\xC2\xB0""C", "measurement", MQTT_VT("outside"),  nullptr, nullptr, nullptr, false, false},
-  {"voltage",       "Board voltage",  MQTT_T_STATE, "voltage",     "V",     "measurement",    MQTT_VT("voltage"),   nullptr,      nullptr, nullptr, false, false},
-  {"battery",       "Receiver battery", MQTT_T_STATE, "voltage",   "V",     "measurement",    MQTT_VT("battery"),   "diagnostic", "mdi:battery", nullptr, false, false},
+  // Two batteries in the car. The unique ids keep the old keys so that Home Assistant keeps its history.
+  {"voltage",       "Starter battery voltage", MQTT_T_STATE, "voltage", "V", "measurement", MQTT_VT("starter_battery"), nullptr, "mdi:car-battery", nullptr, false, false},
   // Victron SmartSolar MPPT (BLE advertisement, only with a key set in the PWA; the entities stay unknown without)
-  {"solar_battery", "Solar house battery", MQTT_T_STATE, "voltage", "V", "measurement", MQTT_VT("solar_batt"), nullptr, "mdi:car-battery", nullptr, false, false},
-  {"solar_current", "Solar charge current", MQTT_T_STATE, "current", "A", "measurement", MQTT_VT("solar_current"), nullptr, nullptr, nullptr, false, false},
+  {"solar_battery", "Board battery voltage", MQTT_T_STATE, "voltage", "V", "measurement", MQTT_VT("board_battery"), nullptr, "mdi:car-battery", nullptr, false, false},
+  {"solar_current", "Board battery charge current", MQTT_T_STATE, "current", "A", "measurement", MQTT_VT("solar_current"), nullptr, nullptr, nullptr, false, false},
   {"solar_power",   "Solar power",    MQTT_T_STATE, "power",       "W",     "measurement",    MQTT_VT("solar_power_w"), nullptr,  "mdi:solar-power", nullptr, false, false},
   {"solar_yield",   "Solar yield today", MQTT_T_STATE, "energy",   "kWh",   "total_increasing",       MQTT_VT("solar_yield"), nullptr,    nullptr, nullptr, false, false},
   {"solar_state",   "Solar charger state", MQTT_T_STATE, nullptr,  nullptr, nullptr,          MQTT_VT("solar_state"), "diagnostic", "mdi:solar-panel", nullptr, false, false},
