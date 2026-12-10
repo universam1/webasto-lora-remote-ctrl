@@ -9,11 +9,15 @@
 #include "ds18b20_sensor.h"
 #include "heater_iface.h"
 #include "history_store.h"
+#include "power_policy.h"
 #include "trip_store.h"
 #include "project_config.h"
 #include "receiver_ctx.h"
 #include "task_stacks.h"
 #include "task_utils.h"
+#ifdef ENABLE_MQTT_CONTROL
+#include "net_task.h"
+#endif
 
 namespace rx {
 namespace {
@@ -65,6 +69,7 @@ class Sink : public EventSink {
 
 Sink g_sink;
 wh::ClimateController g_climate;
+wh::VehicleEdge g_vehicleEdge;
 Ds18b20 g_ds;
 Preferences g_prefs;
 
@@ -304,6 +309,16 @@ void controlTaskFn(void*) {
     c.snapshot.write(s);
     historyService(now, s);  // RAM history + heap guard
     tripService(now, s);     // trip logger (departure and arrival), sets Ctx::vehicleOn
+
+    // Ignition on: publish the values like a person's query would. The bus is awake (vehicleOn needs a fresh
+    // 0x575), so no wake frame is needed; the status goes out over LoRa (inside the sender window) and MQTT.
+    if (g_vehicleEdge.step(now, c.vehicleOn.load())) {
+      Serial.println("[vehicle] ignition on: status");
+      c.forceStatus.store(true);
+#ifdef ENABLE_MQTT_CONTROL
+      netTaskRequestPublish();
+#endif
+    }
 
     timer.waitNext();
   }

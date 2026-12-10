@@ -115,13 +115,19 @@ void test_bus_silence_ends_trip() {
   TEST_ASSERT_EQUAL(296324, c.ev[1].km);
 }
 
-void test_vehicle_on_cap_without_engine() {
+void test_vehicle_on_with_ignition_only_has_no_cap() {
   Car c;
   c.ign = true; c.run(1000);
   TEST_ASSERT_TRUE(c.d.vehicleOn());
-  c.run(kIgnOnlyCapMs);
-  TEST_ASSERT_FALSE(c.d.vehicleOn());
+  c.run(3 * 3600000UL);  // ignition without engine for hours
+  TEST_ASSERT_TRUE(c.d.vehicleOn());
   c.eng = true; c.run(200);
+  TEST_ASSERT_TRUE(c.d.vehicleOn());
+  c.eng = false; c.run(200);
+  TEST_ASSERT_TRUE(c.d.vehicleOn());
+  c.ign = false; c.run(200);
+  TEST_ASSERT_FALSE(c.d.vehicleOn());
+  c.ign = true; c.run(200);
   TEST_ASSERT_TRUE(c.d.vehicleOn());
   c.bus = false; c.run(300);
   TEST_ASSERT_FALSE(c.d.vehicleOn());  // stale frames never hold the receiver awake
@@ -427,7 +433,7 @@ int main() {
   RUN_TEST(test_stall_and_restart_is_one_trip);
   RUN_TEST(test_odometer_change_starts_trip_without_speed);
   RUN_TEST(test_bus_silence_ends_trip);
-  RUN_TEST(test_vehicle_on_cap_without_engine);
+  RUN_TEST(test_vehicle_on_with_ignition_only_has_no_cap);
   RUN_TEST(test_odometer_glitch_is_ignored);
   RUN_TEST(test_log_trips_and_time);
   RUN_TEST(test_log_survives_restart_and_dates_by_run);

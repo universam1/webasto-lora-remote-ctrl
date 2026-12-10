@@ -64,6 +64,16 @@ static constexpr uint32_t kSenderUserActiveMs = SENDER_USER_ACTIVE_MS;
 static constexpr uint32_t kSenderDeepSleepMs = SENDER_DEEP_SLEEP_MS;
 static bool gLoraOk = false;  // LoRa.begin() result: false shows "Funkmodul defekt" on the home screen
 static bool gForceSleep = false;  // serial "sleep" (bench): deep sleep now, not after kSenderDeepSleepMs
+
+// Menu "Aus": after the Stop job finished Ok, sleep (see serviceSleepAfterStop()).
+enum class StopSleep : uint8_t { Off, WaitJob, WaitRelease, Armed };
+static StopSleep gStopSleep = StopSleep::Off;
+static uint32_t gStopSleepAtMs = 0;       // earliest sleep (result overlay stays visible until then)
+static uint32_t gStopSleepGiveUpMs = 0;   // the button was never released: do not sleep
+static uint32_t gStopSleepReleasedMs = 0; // button high since (debounce), 0 = not released yet
+static constexpr uint32_t kStopSleepShowMs = 1500;
+static constexpr uint32_t kStopSleepReleaseWaitMs = 4000;
+static constexpr uint32_t kStopSleepDebounceMs = 80;
 static constexpr uint32_t kSenderInactiveHintMs = SENDER_INACTIVE_HINT_MS;
 
 // Job result reporting (values match the BLE result characteristic: ble::Stage and wh::CmdResult).
@@ -186,10 +196,24 @@ static void jobFinish(bool ok, uint8_t result, const char *text)
 {
   Serial.printf("[JOB] %s seq=%u after %u tx: %s\n", ok ? "done" : "FAILED", gJob.seq, gJob.txCount, text);
   jobReport(ok ? kStageDone : kStageFailed, result);
+  if (gStopSleep == StopSleep::WaitJob)
+  {
+    if (ok && gJob.cmd.kind == proto::CommandKind::Stop)
+    {
+      const uint32_t t = millis();
+      gStopSleep = StopSleep::WaitRelease;
+      gStopSleepAtMs = t + kStopSleepShowMs;
+      gStopSleepGiveUpMs = gStopSleepAtMs + kStopSleepReleaseWaitMs;
+    }
+    else
+      gStopSleep = StopSleep::Off;  // failure, timeout or another job: no sleep
+  }
   // Query jobs are silent on the display unless they fail.
   if (!(ok && (gJob.cmd.kind == proto::CommandKind::QueryStatus || gJob.cmd.kind == proto::CommandKind::QueryWake)))
   {
     gResultText = ok ? String(kindToStr(gJob.cmd.kind)) : String(kindToStr(gJob.cmd.kind)) + " " + text;
+    if (gResultText.length() > wh::kOledCols) gResultText = text;  // the overlay line holds 21 characters
+    gResultText.remove(wh::kOledCols);
     gResultOk = ok;
     gResultUntilMs = millis() + 2000;
   }
@@ -797,7 +821,9 @@ static bool submit(proto::CommandKind kind, uint8_t targetC, uint16_t minutes)
 }
 
 // Menu: Aus (Stop) is first and covers heater, climate session and range test; there is no separate
-// "Klima aus" item.
+// "Klima aus" item. After the Stop job finished Ok and the result overlay was shown for 1.5 s, the sender
+// (only the sender, no LoRa command) goes into deep sleep once the button is released. A failed Stop, a
+// button press, the menu or a serial line before that cancels the sleep.
 static uint32_t gMenuFlashStartMs = 0;
 static bool gMenuFlashActive = false;
 
@@ -805,6 +831,7 @@ static void handleMenuSelection(MenuItem item)
 {
   Serial.printf("[MENU] Activated: %s (%s)\n", menuItemToStr(item), menuLabel(item));
   senderNoteUserActivity();
+  gStopSleep = StopSleep::Off;  // any new selection cancels a pending sleep
 
   gMenuFlashStartMs = millis();
   gMenuFlashActive = true;
@@ -818,7 +845,11 @@ static void handleMenuSelection(MenuItem item)
     // "Aus" stops everything: a running range test, and the Stop command ends the heater and the
     // climate session on the receiver (an accepted Stop ends the session there).
     if (gRange.active()) rangeStop("stopped by menu (Aus)");
-    submit(proto::CommandKind::Stop, 0, 0);
+    if (submit(proto::CommandKind::Stop, 0, 0))
+    {
+      gStopSleep = StopSleep::WaitJob;
+      gStopSleepReleasedMs = 0;
+    }
     break;
   case MenuItem::ClimateOn: submit(proto::CommandKind::ClimateSet, gClimateTargetC, gClimateMinutes); break;
   case MenuItem::QueryStatus: submit(proto::CommandKind::QueryWake, 0, 0); break;  // a person asked: wake the bus
@@ -1063,9 +1094,61 @@ static void pumpLoRaRx(uint32_t now)
   }
 }
 
+// "Aus" follow-up: sleep once the Stop result was shown and the button is released (ext0 wakes on a low
+// level, a held button would wake the sender at once). The sleep itself goes through gForceSleep.
+static void serviceSleepAfterStop(uint32_t now)
+{
+  if (gStopSleep == StopSleep::Off)
+    return;
+  const bool pressed = digitalRead(MENU_BUTTON_PIN) == LOW || menu.getState() == MenuState::Visible;
+  if (gStopSleep == StopSleep::WaitJob)
+  {
+    // The activating press may still be held. A press after its release, or an open menu, is new user activity.
+    if (!pressed)
+    {
+      if (gStopSleepReleasedMs == 0)
+        gStopSleepReleasedMs = now ? now : 1;
+    }
+    else if (gStopSleepReleasedMs != 0 || menu.getState() == MenuState::Visible)
+      gStopSleep = StopSleep::Off;
+    return;
+  }
+  if (gStopSleep == StopSleep::Armed)
+  {
+    if (pressed)
+    {
+      gStopSleep = StopSleep::Off;  // new user activity
+      return;
+    }
+    gStopSleep = StopSleep::Off;
+    gForceSleep = true;  // serviceDeepSleep() acts on it in the same pass
+    return;
+  }
+  // WaitRelease: the activating press may still be held
+  if (pressed)
+  {
+    if (gStopSleepReleasedMs != 0 || menu.getState() == MenuState::Visible)
+    {
+      gStopSleep = StopSleep::Off;  // pressed again after the release: new user activity
+      return;
+    }
+    if ((int32_t)(now - gStopSleepGiveUpMs) > 0)
+    {
+      Serial.println("[sleep] Aus: button not released, no sleep");
+      gStopSleep = StopSleep::Off;
+    }
+    return;
+  }
+  if (gStopSleepReleasedMs == 0)
+    gStopSleepReleasedMs = now ? now : 1;
+  if ((int32_t)(now - gStopSleepAtMs) >= 0 && (now - gStopSleepReleasedMs) >= kStopSleepDebounceMs)
+    gStopSleep = StopSleep::Armed;
+}
+
 // Deep sleep (battery): after kSenderDeepSleepMs without activity (button, menu, serial, BLE, a job or a
 // result on the display) the sender powers the OLED and the radio down and sleeps until the button
-// (GPIO0, low) is pressed. A wake is a normal boot (about 2 s). Activity: senderNoteUserActivity().
+// (GPIO0, low) is pressed. The menu item "Aus" forces it after a successful Stop (serviceSleepAfterStop).
+// A wake is a normal boot (about 2 s). Activity: senderNoteUserActivity().
 static void enterDeepSleep()
 {
   fwu::markValid();  // a planned reset must not roll back a fresh image
@@ -1142,6 +1225,7 @@ static void senderLoopOnce()
   if (line.length() > 0)
   {
     senderNoteUserActivity();
+    gStopSleep = StopSleep::Off;
     handleSerialLine(line);
   }
 
@@ -1180,6 +1264,7 @@ static void senderLoopOnce()
   publishBleSnapshot(now);
 #endif
   if (now > 20000) fwu::markValid();
+  serviceSleepAfterStop(now);
   serviceDeepSleep(now);
   gBatt.update(now);
 

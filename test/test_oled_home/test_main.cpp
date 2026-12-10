@@ -19,7 +19,7 @@ static HomeInput base() {
 static void test_no_data() {
   HomeInput in;
   HomeText t = formatHome(in);
-  TEST_ASSERT_EQUAL_STRING(UI_TXT("Warte auf Daten", "Waiting for data"), t.status);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("Keine Daten", "No data"), t.status);
   TEST_ASSERT_EQUAL_STRING("--", t.value);
   TEST_ASSERT_FALSE(t.alert);
 }
@@ -30,6 +30,7 @@ static void test_off_shows_interior() {
   TEST_ASSERT_EQUAL_STRING(UI_TXT("18,5", "18.5"), t.value);
   TEST_ASSERT_EQUAL_STRING("C", t.unit);
   TEST_ASSERT_EQUAL_STRING(UI_TXT("Innen", "Inside"), t.side1);
+  TEST_ASSERT_FALSE(t.tiles);
   TEST_ASSERT_TRUE(t.icons & kIconRadio);
   TEST_ASSERT_FALSE(t.icons & kIconWarn);
 }
@@ -46,6 +47,30 @@ static void test_outside_fallback() {
   TEST_ASSERT_EQUAL_STRING("--", formatHome(in).value);
 }
 
+static void test_tiles_when_both_temps_known() {
+  HomeInput in = base();
+  in.p.outsideValid = true;
+  in.p.outside_dC = -123;
+  HomeText t = formatHome(in);
+  TEST_ASSERT_TRUE(t.tiles);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("Innen", "In"), t.tileLabel[0]);
+  TEST_ASSERT_EQUAL_STRING("18", t.tileValue[0]);  // whole degrees large, decimal small
+  TEST_ASSERT_EQUAL_STRING(UI_TXT(",5", ".5"), t.tileDec[0]);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("Aussen", "Out"), t.tileLabel[1]);
+  TEST_ASSERT_EQUAL_STRING("-12", t.tileValue[1]);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT(",3", ".3"), t.tileDec[1]);
+  in.p.outside_dC = -5;  // below zero but less than one degree keeps the sign
+  t = formatHome(in);
+  TEST_ASSERT_EQUAL_STRING("-0", t.tileValue[1]);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT(",5", ".5"), t.tileDec[1]);
+  in.p.outside_dC = -123;
+  TEST_ASSERT_EQUAL_STRING("C", t.unit);
+  in.p.interiorValid = false;  // one value: the single big value
+  t = formatHome(in);
+  TEST_ASSERT_FALSE(t.tiles);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("-12,3", "-12.3"), t.value);
+}
+
 static void test_climate_target_and_left() {
   HomeInput in = base();
   in.p.climateActive = true;
@@ -53,11 +78,13 @@ static void test_climate_target_and_left() {
   in.p.climateTargetC = 22;
   in.p.climateRemainingMin = 95;
   HomeText t = formatHome(in);
-  TEST_ASSERT_EQUAL_STRING(UI_TXT("Klima: am Ziel", "Climate: on target"), t.status);
-  TEST_ASSERT_EQUAL_STRING("22C", t.side2);
-  TEST_ASSERT_EQUAL_STRING(UI_TXT("noch 1h35", "1h35 left"), t.sub);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("Klima am Ziel", "Climate ok"), t.status);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("Innen", "Inside"), t.side1);  // the target moved into the sentence
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("Ziel 22C, noch 1h35", "Goal 22C, 1h35 left"), t.sub);
   in.p.climateRemainingMin = 40;
-  TEST_ASSERT_EQUAL_STRING(UI_TXT("noch 40 min", "40 min left"), formatHome(in).sub);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("Ziel 22C, noch 40 min", "Goal 22C, 40 min left"), formatHome(in).sub);
+  in.p.climateRemainingMin = 0;
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("Ziel 22C", "Goal 22C"), formatHome(in).sub);
 }
 
 static void test_heating_and_runon() {
@@ -66,12 +93,12 @@ static void test_heating_and_runon() {
   in.p.powerW = 1800;
   HomeText t = formatHome(in);
   TEST_ASSERT_EQUAL_STRING(UI_TXT("Heizt", "Heating"), t.status);
-  TEST_ASSERT_EQUAL_STRING(UI_TXT("Heizt mit 1,8 kW", "Heating at 1.8 kW"), t.sub);
-  // A climate session adds the remaining time to the same sentence.
+  TEST_ASSERT_EQUAL_STRING("", t.sub);  // the power is on the Heater page
   in.p.climateActive = true;
   in.p.climateStatus = ClimateStatus::HeaterRunning;
   in.p.climateRemainingMin = 95;
-  TEST_ASSERT_EQUAL_STRING(UI_TXT("Heizt 1,8 kW, noch 1h35", "Heating 1.8 kW, 1h35 left"), formatHome(in).sub);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("Ziel 20C, noch 1h35", "Goal 20C, 1h35 left"), formatHome(in).sub);
+  TEST_ASSERT_NULL(strstr(formatHome(in).sub, "kW"));
   in.p.climateActive = false;
   in.p.climateRemainingMin = 0;
   in.auxHeater = true;
@@ -81,7 +108,7 @@ static void test_heating_and_runon() {
   in.p.coolant_dC = 712;
   t = formatHome(in);
   TEST_ASSERT_EQUAL_STRING(UI_TXT("Nachlauf", "Run-on"), t.status);
-  TEST_ASSERT_EQUAL_STRING(UI_TXT("Kuehlt ab, Wasser 71C", "Cooling down, water 71C"), t.sub);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("Kuehlt ab", "Cooling down"), t.sub);  // the coolant is on the Temps page
 }
 
 static void test_error_alert() {
@@ -97,7 +124,7 @@ static void test_error_alert() {
 static void test_sentence_priority() {
   HomeInput in = base();
   in.stale = true;
-  TEST_ASSERT_EQUAL_STRING(UI_TXT("Funk zum Fahrzeug schwach", "Weak link to the vehicle"), formatHome(in).sub);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("Funk zum Auto schwach", "Weak link to vehicle"), formatHome(in).sub);
   TEST_ASSERT_FALSE(formatHome(in).icons & kIconRadio);
   TEST_ASSERT_TRUE(formatHome(in).icons & kIconWarn);
   in.busFault = true;
@@ -126,7 +153,7 @@ static void test_radio_bars() {
 }
 
 static void test_wifi_arcs() {
-  TEST_ASSERT_EQUAL(3, wifiArcs(0));  // unknown: as before
+  TEST_ASSERT_EQUAL(3, wifiArcs(0));  // unknown: full
   TEST_ASSERT_EQUAL(3, wifiArcs(-50));
   TEST_ASSERT_EQUAL(3, wifiArcs(-67));
   TEST_ASSERT_EQUAL(2, wifiArcs(-68));
@@ -158,7 +185,7 @@ static void test_pages_cycle() {
   in.p.starter_mV = 12800;
   in.boardValid = true;
   in.board_mV = 13300;
-  // Home, Heater, Fuel, Temps, Starter, Board, Link
+  // Home, Heater, Fuel, Temps, Starter, Board, Link (sender: no PV, Link shown)
   TEST_ASSERT_EQUAL(7, homePageCount(in));
   HomePage want[] = {HomePage::Heater, HomePage::Fuel, HomePage::Temps, HomePage::Starter, HomePage::Board,
                      HomePage::Link, HomePage::Home};
@@ -168,6 +195,48 @@ static void test_pages_cycle() {
     TEST_ASSERT_EQUAL((int)w, (int)p);
   }
   TEST_ASSERT_EQUAL(4, homePageIndex(HomePage::Starter, in));
+  // Receiver with PV and WiFi, without the Link page: Home, Solar, Heater, Fuel, Temps, Starter, Board, Wifi
+  in.pvValid = true;
+  in.pv_W = 120;
+  in.linkPage = false;
+  in.net = HomeNet::Up;
+  TEST_ASSERT_EQUAL(8, homePageCount(in));
+  HomePage want2[] = {HomePage::Solar, HomePage::Heater, HomePage::Fuel, HomePage::Temps,
+                      HomePage::Starter, HomePage::Board, HomePage::Wifi, HomePage::Home};
+  p = HomePage::Home;
+  for (HomePage w : want2) {
+    p = nextHomePage(p, in);
+    TEST_ASSERT_EQUAL((int)w, (int)p);
+  }
+  TEST_ASSERT_FALSE(homePageAvailable(HomePage::Link, in));
+  TEST_ASSERT_EQUAL(1, homePageIndex(HomePage::Solar, in));
+}
+
+static void test_solar_page() {
+  HomeInput in;  // no heater data: the page needs only the Victron record
+  TEST_ASSERT_FALSE(homePageAvailable(HomePage::Solar, in));
+  in.pvValid = true;
+  in.pv_W = 19;
+  TEST_ASSERT_TRUE(homePageAvailable(HomePage::Solar, in));
+  PageText t = formatHomePage(HomePage::Solar, in);
+  TEST_ASSERT_EQUAL_STRING("SOLAR", t.title);
+  TEST_ASSERT_EQUAL_STRING("19", t.value);
+  TEST_ASSERT_EQUAL_STRING("W", t.unit);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("Solarleistung", "PV power"), t.sub);
+  in.pv_W = 1250;
+  t = formatHomePage(HomePage::Solar, in);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("1,3", "1.3"), t.value);
+  TEST_ASSERT_EQUAL_STRING("kW", t.unit);
+}
+
+static void test_link_page_only_with_flag() {
+  HomeInput in = base();
+  TEST_ASSERT_TRUE(homePageAvailable(HomePage::Link, in));  // sender default
+  in.linkPage = false;
+  TEST_ASSERT_FALSE(homePageAvailable(HomePage::Link, in));
+  HomeInput none;
+  none.linkPage = false;
+  TEST_ASSERT_EQUAL(1, homePageCount(none));  // Home only
 }
 
 static void test_heater_page_only_while_heating() {
@@ -211,7 +280,7 @@ static void test_temps_page() {
   TEST_ASSERT_EQUAL_STRING(UI_TXT("KUEHLMITTEL", "COOLANT"), t.title);
   TEST_ASSERT_EQUAL_STRING("71", t.value);
   TEST_ASSERT_EQUAL_STRING("C", t.unit);
-  TEST_ASSERT_EQUAL_STRING(UI_TXT("Innen 18,5  Aussen 8,5", "In 18.5  Out 8.5"), t.sub);
+  TEST_ASSERT_EQUAL_STRING("", t.sub);  // interior and outside are on the Home screen
   in.p.coolant_dC = kUnknownDC;
   TEST_ASSERT_EQUAL_STRING("--", formatHomePage(HomePage::Temps, in).value);
   in.p.interiorValid = false;
@@ -244,7 +313,7 @@ static void test_board_battery_page() {
   TEST_ASSERT_EQUAL_STRING("BOARD", t.title);
   TEST_ASSERT_EQUAL_STRING(UI_TXT("13,88", "13.88"), t.value);
   TEST_ASSERT_EQUAL_STRING("V", t.unit);
-  TEST_ASSERT_EQUAL_STRING(UI_TXT("Boardbatterie PV 19 W", "Board battery PV 19 W"), t.sub);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("Boardbatterie", "Board battery"), t.sub);  // PV is on the Solar page
   in.pvValid = false;  // W-BUS build or a record without PV
   TEST_ASSERT_EQUAL_STRING(UI_TXT("Boardbatterie", "Board battery"), formatHomePage(HomePage::Board, in).sub);
   HomeInput none;  // no heater data yet: the page still shows once the board voltage is known
@@ -256,6 +325,9 @@ static void test_board_battery_page() {
 static void test_pages_skip_without_data() {
   HomeInput in = base();
   TEST_ASSERT_EQUAL(4, homePageCount(in));  // Home, Fuel, Temps (interior known), Link
+  in.linkPage = false;
+  TEST_ASSERT_EQUAL(3, homePageCount(in));  // receiver: no Link
+  in.linkPage = true;
   TEST_ASSERT_EQUAL((int)HomePage::Fuel, (int)nextHomePage(HomePage::Home, in));
   in.p.interiorValid = false;
   TEST_ASSERT_EQUAL(3, homePageCount(in));  // Home, Fuel, Link
@@ -312,8 +384,11 @@ static void test_page_text() {
   in.snrValid = true;
   in.snr_dB = -7;
   t = formatHomePage(HomePage::Link, in);
-  TEST_ASSERT_NOT_NULL(strstr(t.sub, "SNR -7 dB"));
-  TEST_ASSERT_NOT_NULL(strstr(t.sub, "Webasto-RX-89CA"));
+  TEST_ASSERT_EQUAL_STRING("Webasto-RX-89CA", t.sub);  // SNR and the name do not fit in 21 characters: the name stays
+  in.bleName[0] = 0;
+  t = formatHomePage(HomePage::Link, in);
+  TEST_ASSERT_EQUAL_STRING("SNR -7 dB", t.sub);
+  strcpy(in.bleName, "Webasto-RX-89CA");
   // WiFi page: only with a WiFi state, RSSI with a quality word.
   in.wifiRssi_dBm = -80;
   t = formatHomePage(HomePage::Wifi, in);
@@ -331,6 +406,116 @@ static void test_page_text() {
   TEST_ASSERT_EQUAL_STRING(UI_TXT("Akku 3,9 V", "Cell 3.9 V"), formatHomePage(HomePage::Link, in).sub);
   in.loraOk = false;
   TEST_ASSERT_EQUAL_STRING(UI_TXT("Defekt", "Fault"), formatHomePage(HomePage::Link, in).value);
+}
+
+// ---- Text width: every sentence fits 6x12 in 128 px (21 characters) ----
+
+static void expectLines(const char* s, size_t maxCols, const char* what) {
+  char msg[96];
+  const char* line = s;
+  for (;;) {
+    const char* nl = strchr(line, '\n');
+    const size_t n = nl ? (size_t)(nl - line) : strlen(line);
+    snprintf(msg, sizeof msg, "%s: \"%s\" has %u characters in a line", what, s, (unsigned)n);
+    TEST_ASSERT_TRUE_MESSAGE(n <= maxCols, msg);
+    if (!nl) break;
+    line = nl + 1;
+  }
+}
+
+static void test_wrap_hint() {
+  char b[48];
+  home_detail::wrapHint(b, sizeof b, "Aus und neu starten");
+  TEST_ASSERT_EQUAL_STRING("Aus und neu starten", b);
+  home_detail::wrapHint(b, sizeof b, "Charge the board battery");
+  TEST_ASSERT_EQUAL_STRING("Charge the board\nbattery", b);
+  home_detail::wrapHint(b, sizeof b, "Heizung pruefen lassen");
+  TEST_ASSERT_EQUAL_STRING("Heizung pruefen\nlassen", b);
+  home_detail::wrapHint(b, sizeof b, "AAAAAAAAAAAAAAAAAAAAAAAAAAAA");  // no space: hard break, second line cut
+  TEST_ASSERT_EQUAL(21 + 1 + 7, strlen(b));
+  char tiny[8];
+  home_detail::wrapHint(tiny, sizeof tiny, "Charge the board battery");  // never overruns
+  TEST_ASSERT_TRUE(strlen(tiny) < sizeof tiny);
+}
+
+static void checkHome(const HomeInput& in, const char* name) {
+  const HomeText t = formatHome(in);
+  expectLines(t.sub, kOledCols, name);
+  expectLines(t.errHint, kOledCols, name);
+  expectLines(t.status, kOledStatusCols, name);
+}
+
+static void test_all_texts_fit() {
+  HomeInput none;  // no data, radio fine and broken
+  checkHome(none, "nodata");
+  none.loraOk = false;
+  checkHome(none, "nodata lora fault");
+  for (int code = 0; code <= 7; code++) {
+    HomeInput in = base();
+    in.p.errorCode = (uint8_t)code;
+    checkHome(in, "error");
+  }
+  const HeaterPhase phases[] = {HeaterPhase::Off, HeaterPhase::Heating, HeaterPhase::RunOn, HeaterPhase::Ventilating,
+                                HeaterPhase::Unknown};
+  const ClimateStatus cs[] = {ClimateStatus::Off, ClimateStatus::Idle, ClimateStatus::Starting,
+                              ClimateStatus::HeaterRunning, ClimateStatus::Pause, ClimateStatus::SensorFault,
+                              ClimateStatus::LowBoardBattery, ClimateStatus::Failed};
+  for (HeaterPhase ph : phases)
+    for (ClimateStatus c : cs)
+      for (int flags = 0; flags < 32; flags++) {
+        HomeInput in = base();
+        in.p.phase = ph;
+        in.p.climateActive = c != ClimateStatus::Off;
+        in.p.climateStatus = c;
+        in.p.climateTargetC = 30;
+        in.p.climateRemainingMin = (flags & 16) ? 480 : 59;
+        in.p.outsideValid = flags & 1;
+        in.p.outside_dC = -123;
+        in.assumed = flags & 2;
+        in.stale = flags & 4;
+        in.busFault = flags & 8;
+        in.faultDetail = (flags & 1) ? 4 : 0;
+        in.auxHeater = flags & 16;
+        in.loraOk = flags != 31;
+        checkHome(in, "home");
+      }
+  // Pages, every state that changes a sub text.
+  HomeInput in = base();
+  in.p.phase = HeaterPhase::Heating;
+  in.p.powerW = 2070;
+  in.p.fuelRate_mlph = 482;
+  in.p.coolant_dC = 712;
+  in.p.outsideValid = true;
+  in.p.outside_dC = -123;
+  in.p.starterValid = true;
+  in.p.starter_mV = 12800;
+  in.boardValid = true;
+  in.board_mV = 13880;
+  in.pvValid = true;
+  in.pv_W = 1250;
+  in.net = HomeNet::Up;
+  in.wifiRssi_dBm = -80;
+  in.rssiValid = true;
+  in.rssi_dBm = -97;
+  in.snrValid = true;
+  in.snr_dB = -17;
+  in.bleShown = true;
+  strcpy(in.bleName, "Webasto-RX-89CA");
+  for (int variant = 0; variant < 4; variant++) {
+    in.stale = variant & 1;
+    in.remoteCellValid = variant & 2;
+    in.remoteCell_mV = 3920;
+    if (variant & 2) in.bleShown = false;
+    for (uint8_t pg = 0; pg < (uint8_t)HomePage::Count; pg++) {
+      const PageText t = formatHomePage((HomePage)pg, in);
+      expectLines(t.sub, kOledCols, "page");
+      expectLines(t.title, 11, "page title");
+    }
+  }
+  in.wifiRssi_dBm = 0;
+  in.net = HomeNet::Connecting;
+  expectLines(formatHomePage(HomePage::Wifi, in).sub, kOledCols, "wifi searching");
+  expectLines(menuHelp(), kOledCols, "menu help");
 }
 
 static void test_menu_window() {
@@ -362,6 +547,7 @@ int main() {
   RUN_TEST(test_no_data);
   RUN_TEST(test_off_shows_interior);
   RUN_TEST(test_outside_fallback);
+  RUN_TEST(test_tiles_when_both_temps_known);
   RUN_TEST(test_climate_target_and_left);
   RUN_TEST(test_heating_and_runon);
   RUN_TEST(test_error_alert);
@@ -370,6 +556,8 @@ int main() {
   RUN_TEST(test_wifi_arcs);
   RUN_TEST(test_icons);
   RUN_TEST(test_pages_cycle);
+  RUN_TEST(test_solar_page);
+  RUN_TEST(test_link_page_only_with_flag);
   RUN_TEST(test_heater_page_only_while_heating);
   RUN_TEST(test_fuel_page_is_one_page);
   RUN_TEST(test_temps_page);
@@ -379,6 +567,8 @@ int main() {
   RUN_TEST(test_nav_timeout_and_fallback);
   RUN_TEST(test_nav_millis_wrap);
   RUN_TEST(test_page_text);
+  RUN_TEST(test_wrap_hint);
+  RUN_TEST(test_all_texts_fit);
   RUN_TEST(test_menu_window);
   RUN_TEST(test_overlay);
   return UNITY_END();

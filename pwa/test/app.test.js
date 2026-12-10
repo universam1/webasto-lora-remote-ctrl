@@ -403,3 +403,93 @@ test('demo: solar block in the status, none for the sender scenario, receiver do
   assert.ok(hist.length > 10);
   assert.ok(hist.every((x) => x.boardV === null && x.solarPvW === null && x.solarYieldWh === null));
 });
+
+// ---------- trip card ----------
+// Connects the fake receiver and feeds one status, which starts the history and then the trips.
+function tripSetup(fake, info, timeouts) {
+  const out = withFakeBle(Object.assign({ isConnected: () => true, setTime: () => Promise.resolve({ ok: true }) }, fake));
+  if (timeouts) out.win.setTimeout = (f) => { setImmediate(f); return 0; };
+  out.cb.onInfo(info || INFO, 'Webasto-RX-TEST'); out.cb.onState('Verbunden', 'ok');
+  out.cb.onStatus(out.win.Demo.createModel(Date.now(), 0).status());
+  return out;
+}
+const T1 = { id: 1, startKm: 100, endKm: 112, dated: true, open: false, guess: false, startHome: true, endHome: false, start: Date.now() - 7200000, end: Date.now() - 3600000, km: 12 };
+
+test('trip card: empty log shows the empty text, no CSV button', async () => {
+  const { els } = tripSetup({ fetchHistory: async () => ({ ok: true, download: null }), fetchTrips: async () => ({ ok: true, trips: [] }) });
+  assert.strictEqual(els.tripCard.hidden, false);
+  await until(() => els.tripNote.textContent === 'Noch keine Fahrten', 'empty text');
+  assert.strictEqual(els.tripNote.hidden, false);
+  assert.strictEqual(els.btnTripCsv.hidden, true);
+});
+
+test('trip card: loading text first, then the list with the CSV button', async () => {
+  let release = null;
+  const { els } = tripSetup({ fetchHistory: async () => ({ ok: false, unsupported: true }), fetchTrips: () => new Promise((r) => { release = r; }) });
+  await until(() => release, 'fetchTrips call');
+  assert.strictEqual(els.tripCard.hidden, false);
+  assert.match(els.tripNote.textContent, /geladen/);
+  release({ ok: true, trips: [T1, { id: 2, startKm: null, endKm: null, dated: false, open: true, guess: true, startHome: false, endHome: false, start: null, end: null, km: null }] });
+  await until(() => els.tripNote.hidden === true, 'list');
+  assert.strictEqual(els.btnTripCsv.hidden, false);
+  assert.match(els.tripInfo.textContent, /2 Fahrten, 12 km/);
+});
+
+test('trip card: old firmware shows the unsupported text', async () => {
+  const { els } = tripSetup({ fetchHistory: async () => ({ ok: false, unsupported: true }), fetchTrips: async () => ({ ok: false, unsupported: true, text: 'x' }) });
+  await until(() => /zu alt/.test(els.tripNote.textContent), 'unsupported text');
+  assert.strictEqual(els.tripCard.hidden, false);
+  assert.strictEqual(els.btnTripCsv.hidden, true);
+});
+
+test('trips are requested after the history failed, rejected or is missing', async () => {
+  for (const fh of [async () => ({ ok: false, text: 'kaputt' }), () => Promise.reject(new Error('boom')), null]) {
+    const order = [];
+    const fake = { fetchTrips: async () => { order.push('trips'); return { ok: true, trips: [T1] }; } };
+    fake.fetchHistory = fh && (async (a) => { order.push('hist'); return fh(a); });
+    const { els } = tripSetup(fake);
+    await until(() => els.tripNote.hidden === true, 'trip list');
+    assert.deepStrictEqual(order, fh ? ['hist', 'trips'] : ['trips']);
+  }
+});
+
+test('trips wait for the history download', async () => {
+  let release = null, trips = 0;
+  const { els } = tripSetup({ fetchHistory: () => new Promise((r) => { release = r; }), fetchTrips: async () => { trips++; return { ok: true, trips: [] }; } });
+  await until(() => release, 'fetchHistory call');
+  await tick(); await tick();
+  assert.strictEqual(trips, 0);
+  release({ ok: true, download: null });
+  await until(() => trips === 1, 'fetchTrips call');
+});
+
+test('trips: Busy is retried once, then the error shows', async () => {
+  let n = 0;
+  const { els } = tripSetup({ fetchHistory: async () => ({ ok: true, download: null }), fetchTrips: async () => (++n === 1 ? { ok: false, busy: true, text: 'Belegt' } : { ok: true, trips: [T1] }) }, null, true);
+  await until(() => els.tripNote.hidden === true, 'list after retry');
+  assert.strictEqual(n, 2);
+  let m = 0;
+  const e = tripSetup({ fetchHistory: async () => ({ ok: true, download: null }), fetchTrips: async () => { m++; return { ok: false, busy: true, text: 'Belegt' }; } }, null, true);
+  await until(() => /Belegt/.test(e.els.tripNote.textContent), 'error text');
+  await tick(); await tick();
+  assert.strictEqual(m, 2);
+});
+
+test('trip card: hidden for the sender and after disconnect', async () => {
+  const s = tripSetup({ fetchTrips: async () => ({ ok: true, trips: [] }) }, Object.assign({}, INFO, { role: 1, roleText: 'Sender' }));
+  assert.strictEqual(s.els.tripCard.hidden, true);
+  let up = true;
+  const { els, cb } = tripSetup({ isConnected: () => up, fetchHistory: async () => ({ ok: true, download: null }), fetchTrips: async () => ({ ok: true, trips: [T1] }) });
+  await until(() => els.tripNote.hidden === true, 'list');
+  up = false; cb.onState('Getrennt', 'off');
+  assert.strictEqual(els.tripCard.hidden, true);
+});
+
+test('demo: the receiver delivers trips, the sender none', async () => {
+  const rx = load('?demo=1').win.Demo.create({});
+  const r = await rx.fetchTrips();
+  assert.ok(r.ok && r.trips.length >= 3);
+  assert.ok(r.trips.some((t) => t.open) && r.trips.some((t) => !t.dated));
+  const sd = await load('?demo=1&scn=sender').win.Demo.create({}).fetchTrips();
+  assert.strictEqual(sd.unsupported, true);
+});

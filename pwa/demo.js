@@ -202,6 +202,19 @@
         if (cb.onHistory) cb.onHistory(d);
         return Promise.resolve({ ok: true, download: d });
       },
+      fetchTrips: function () {
+        if (scn === 'sender') return Promise.resolve({ ok: false, unsupported: true, text: root.I18n.t('Kein Verlauf auf diesem Gerät') });
+        var now = Date.now(), DAY = 24 * 60 * MIN, km = ODO - 120;
+        function trip(id, startAgo, lenMin, dist, fl) {
+          var s = now - startAgo, r = { id: id, startKm: km, endKm: km + dist, dated: !(fl & 32), open: !!(fl & 1), guess: !!(fl & 2), startHome: !!(fl & 8), endHome: !!(fl & 16), start: null, end: null, km: dist };
+          if (r.dated) { r.start = s; r.end = r.open ? null : s + lenMin * MIN; }
+          km += dist; return r;
+        }
+        return Promise.resolve({ ok: true, trips: [
+          trip(1, 3 * DAY + 8 * 60 * MIN, 35, 24, 8 | 16), trip(2, 2 * DAY, 80, 71, 8 | 2), trip(3, DAY + 5 * 60 * MIN, 25, 12, 16),
+          trip(4, 60 * MIN, 0, 18, 1 | 8), trip(5, 0, 0, 3, 32)
+        ] });
+      },
       connect: async function () {
         cb.onState(root.I18n.t('Verbinde …'), 'busy');
         await new Promise(function (r) { setTimeout(r, 900); });

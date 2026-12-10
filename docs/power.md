@@ -21,7 +21,7 @@ Transitions:
 | From | Trigger | To | Notes |
 | --- | --- | --- | --- |
 | Boot | power on | Active | boot counts as activity; first passive window one `passiveIntervalMs` after boot |
-| Active | no activity for `activeIdleMs` | Sleep | activity is a LoRa command, any button press or open menu, a routed command (MQTT, BLE, LoRa, menu), a climate wake or a BLE connection; Heating, RunOn, Ventilating, a pending heater request and `vehicleOn` (trip logger: engine running, or ignition on for less than 10 min, from fresh 0x575 frames) hold Active |
+| Active | no activity for `activeIdleMs` | Sleep | activity is a LoRa command, any button press or open menu, a routed command (MQTT, BLE, LoRa, menu), a climate wake or a BLE connection; Heating, RunOn, Ventilating, a pending heater request and `vehicleOn` (trip logger: ignition on, engine running or not, from fresh 0x575 frames) hold Active. After `vehicleOn` drops, the receiver sleeps `vehicleOffHoldMs` (30 s) later instead of after `activeIdleMs`. Other activity (button, LoRa, MQTT, BLE, heater) ends that short wait and `activeIdleMs` counts from it. A boot without ignition sleeps after `activeIdleMs`. The serial `sleep` skips both |
 | Sleep or Passive | LoRa packet from the sender, button, routed command, climate wake | Active | DIO0 high or GPIO0 low wakes the CPU; an MQTT command arrives over the associated link |
 | Sleep | timer: next passive time reached | Passive | `esp_sleep_enable_timer_wakeup` to that time |
 | Sleep | CAN RX goes dominant inside the hold-off | Passive (peek) | only a look at the bus for `peekMs` (1.5 s), no WiFi and no publish. `vehicleOn` seen: Active; else Sleep, the next peek waits 10 s, doubling up to 60 s. The level wake is armed again when the peek is due |
@@ -37,6 +37,7 @@ Timeouts and intervals:
 | Name | Default | Build flag | Where | Meaning |
 | --- | --- | --- | --- | --- |
 | `activeIdleMs` | 10 min | `RX_ACTIVE_IDLE_MS` | `PowerParams` | Active without activity, then Sleep |
+| `vehicleOffHoldMs` | 30 s | `RX_VEHICLE_OFF_HOLD_MS` | `PowerParams` | Active after the last `vehicleOn`, then Sleep (replaces `activeIdleMs` once) |
 | `passiveIntervalMs` | 12 h | `RX_PASSIVE_INTERVAL_MS` | `PowerParams` | timer between passive windows |
 | `wifiWaitMs` | 30 s | | `PowerParams` | Passive: wait for MQTT |
 | `listenMs` | 6 s | | `PowerParams` | Passive: listen after the wake frame |
@@ -48,6 +49,8 @@ Timeouts and intervals:
 | `LORA_SENDER_ACTIVE_MS` | 30 min | | `project_config.h` | LoRa status replies only this long after the last sender packet |
 | `CAN_WAKE_INTERVAL_MS` | 60 s | | `project_config.h` | wake frames while heating |
 | `kAuthTimeoutMs` | 5 s | | `ble_session.h` | unauthenticated BLE link dropped |
+
+With the ignition on and no time limit, a key left in the "on" position keeps the receiver Active (about 140 mA) until the key is turned.
 
 `platformio.ini` sets no bench values. To skip the waiting on the bench, type `sleep` on the receiver console (Active to Sleep at once), or build with `-D RX_ACTIVE_IDLE_MS=60000 -D RX_PASSIVE_INTERVAL_MS=120000`. `-D RX_POWER_STATS=1` prints sleep statistics every 10 s and keeps the CPU awake, so leave it off when measuring current.
 

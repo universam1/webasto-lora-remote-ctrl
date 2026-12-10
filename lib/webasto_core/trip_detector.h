@@ -15,7 +15,6 @@ constexpr uint32_t kMoveHoldMs = 3000;
 constexpr uint32_t kIgnOffMs = 2000;
 constexpr uint32_t kBusSilentMs = 20000;
 constexpr uint32_t kStillEndMs = 10UL * 60000;
-constexpr uint32_t kIgnOnlyCapMs = 10UL * 60000;  // ignition without engine keeps the receiver awake this long
 constexpr uint32_t kMaxKmJump = 2000;
 constexpr uint32_t kKmUnknown = 0xFFFFFF;
 
@@ -52,14 +51,6 @@ class Detector {
       haveKm_ = true;
       lastKmMs_ = now;
     }
-    if (in.ignFresh && in.ignitionOn && !in.engineRunning) {
-      if (!ignOnly_) {
-        ignOnly_ = true;
-        ignOnlyMs_ = now;
-      }
-    } else if (in.ignFresh) {
-      ignOnly_ = false;
-    }
     const bool ignOff = in.ignFresh && !in.ignitionOn;
     if (ignOff) {
       if (!offSeen_) {
@@ -70,7 +61,7 @@ class Detector {
       offSeen_ = false;
     }
     const bool silent = haveIgn_ && (uint32_t)(now - lastIgnMs_) >= kBusSilentMs;
-    vehicleOn_ = in.ignFresh && in.ignitionOn && (in.engineRunning || (uint32_t)(now - ignOnlyMs_) < kIgnOnlyCapMs);
+    vehicleOn_ = in.ignFresh && in.ignitionOn;
 
     Event ev;
     switch (state_) {
@@ -165,7 +156,7 @@ class Detector {
 
   bool moving() const { return state_ == Moving; }
   bool armed() const { return state_ != Idle; }
-  // The receiver must stay awake: engine running, or ignition on for less than kIgnOnlyCapMs.
+  // The receiver must stay awake: ignition on (engine running or not) in a fresh 0x575 frame.
   bool vehicleOn() const { return vehicleOn_; }
   uint32_t lastKm() const { return haveKm_ ? lastKm_ : kKmUnknown; }
 
@@ -191,9 +182,9 @@ class Detector {
 
   State state_ = Idle;
   bool homeAtStart_ = false;
-  bool haveIgn_ = false, haveKm_ = false, haveStartKm_ = false, ignOnly_ = false, vehicleOn_ = false;
+  bool haveIgn_ = false, haveKm_ = false, haveStartKm_ = false, vehicleOn_ = false;
   bool offSeen_ = false, moveSeen_ = false, engOffSeen_ = false, stillSeen_ = false, recovered_ = false;
-  uint32_t lastIgnMs_ = 0, lastKmMs_ = 0, ignOnlyMs_ = 0, offMs_ = 0, armedMs_ = 0, moveSince_ = 0, engOffMs_ = 0,
+  uint32_t lastIgnMs_ = 0, lastKmMs_ = 0, offMs_ = 0, armedMs_ = 0, moveSince_ = 0, engOffMs_ = 0,
            stillMs_ = 0;
   uint32_t lastKm_ = 0, startKm_ = kKmUnknown;
 };

@@ -177,7 +177,7 @@
 
     var smp = recorder.offer(s, lastStatusAt);
     if (smp && hist.add(smp)) dirty = true;
-    if (roleOfDevice === 0 && !histAsked && ble && ble.fetchHistory) requestHistory();
+    if (roleOfDevice === 0 && !histAsked && ble) requestHistory();
     if (phaseChanged) updateSparks();
     updateAge();
   }
@@ -198,25 +198,34 @@
   }
 
   // History of the receiver: once per connection after the first status, only what the own recording is missing.
+  // The trips follow when the download has ended, whatever its result (the firmware answers Busy while one runs).
   var histAsked = false;
   function requestHistory() {
     histAsked = true;
+    var gen = tripGen;
+    if (!ble.fetchHistory) { requestTrips(gen, false); return; }
     var last = hist.last(), now = Date.now(), age = last ? Math.ceil((now - last.t) / MIN) + 2 : 0;
     if (age >= H.DEFAULTS.maxMs / MIN) age = Math.floor(H.DEFAULTS.maxMs / MIN);  // the app keeps 30 days; the receiver holds more
     (ble.setTime ? ble.setTime() : Promise.resolve()).then(function () { return ble.fetchHistory(age); }).then(function (r) {
       if (!r.ok && !r.unsupported) toast(_t('Verlauf vom Receiver konnte nicht geladen werden: {0}', r.text), 'err');
-      requestTrips();
-    });
+    }).catch(function (e) { console.error(e); }).then(function () { requestTrips(gen, false); });
   }
   // Trips of the receiver (op 0x20): once per connection after the history. Shown newest first.
-  var trips = [];
+  // The card is there whenever a receiver is connected; tripState says what it shows while the list is empty.
+  var trips = [], tripState = 'idle', tripText = '', tripGen = 0;
   function dayTime(t) { return t === null ? _t('Zeit unbekannt') : dayFmt(t) + ' ' + clockFmt(t); }
   function renderTrips() {
     var card = $('tripCard');
-    card.hidden = !trips.length;
-    if (!trips.length) return;
+    card.hidden = !(connected && roleOfDevice === 0);
     var list = $('tripList');
     list.textContent = '';
+    $('btnTripCsv').hidden = !trips.length;
+    var note = tripState === 'unsupported' ? _t('Fahrten: Receiver-Firmware zu alt')
+      : tripState === 'error' ? _t('Fahrten konnten nicht geladen werden: {0}', tripText)
+      : tripState === 'ok' ? _t('Noch keine Fahrten') : _t('Fahrten werden geladen …');
+    $('tripNote').hidden = !!trips.length;
+    $('tripNote').textContent = note;
+    if (!trips.length) { $('tripInfo').textContent = ''; return; }
     var total = 0;
     trips.slice().reverse().forEach(function (t) {
       if (t.km) total += t.km;
@@ -245,11 +254,18 @@
       setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
     } catch (e) { toast(_t('Export fehlgeschlagen'), 'err'); }
   }
-  function requestTrips() {
-    if (!ble || !ble.fetchTrips) return;
+  var TRIP_RETRY_MS = 1500;
+  function requestTrips(gen, retried) {
+    if (gen !== tripGen) return;
+    if (!ble || !ble.fetchTrips) { tripState = 'unsupported'; renderTrips(); return; }
+    tripState = 'loading'; renderTrips();
     ble.fetchTrips().then(function (r) {
-      if (r.ok) { trips = r.trips; renderTrips(); }
-      else if (!r.unsupported) toast(_t('Fahrten konnten nicht geladen werden: {0}', r.text), 'err');
+      if (gen !== tripGen) return;  // the connection changed meanwhile
+      if (r.ok) { trips = r.trips; tripState = 'ok'; }
+      else if (r.unsupported) tripState = 'unsupported';
+      else if (r.busy && !retried) { setTimeout(function () { requestTrips(gen, true); }, TRIP_RETRY_MS); return; }
+      else { tripState = 'error'; tripText = r.text; toast(_t('Fahrten konnten nicht geladen werden: {0}', r.text), 'err'); }
+      renderTrips();
     });
   }
   function receiveHistory(download) {
@@ -284,14 +300,14 @@
     $('pairHelp').hidden = connKind === 'ok';
     $('conn').classList.toggle('compact', connKind === 'ok');
     if (!connected || connKind !== 'ok') recorder.markGap();
-    if (connKind !== 'ok' && connKind !== 'busy') histAsked = false;
+    if (connKind !== 'ok' && connKind !== 'busy') { histAsked = false; tripGen++; trips = []; tripState = 'idle'; }
     $('btnConnect').hidden = connKind === 'ok' || connKind === 'busy';
     $('btnDisconnect').hidden = !(connKind === 'ok' || connKind === 'busy');
     $('btnRetry').hidden = !(retryable && connKind === 'off');
     $('btnDisconnect').textContent = _t(searching ? 'Abbrechen' : 'Trennen');
     var load = connKind === 'busy' && !lastStatus;
     $('stateTile').classList.toggle('loading', load); $('values').classList.toggle('loading', load); $('conn').classList.toggle('loading', load);
-    updateButtons(); updateAge();
+    renderTrips(); updateButtons(); updateAge();
   }
 
   function updateButtons() {
@@ -395,7 +411,7 @@
     onInfo: function (info, name) {
       roleOfDevice = info.role; devLabel = name || ''; lastInfo = info;
       $('devName').textContent = name || info.roleText;
-      renderInfoLine(); updateTx(); applyRole(); updateFw(); updateVictron();
+      renderInfoLine(); updateTx(); applyRole(); renderTrips(); updateFw(); updateVictron();
     },
     onStatus: renderStatus,
     onHistory: receiveHistory,

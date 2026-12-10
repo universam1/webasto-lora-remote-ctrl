@@ -264,6 +264,7 @@ void drawMenu() {
 
 wh::HomeInput makeHomeInput(const wh::SystemSnapshot& s, bool haveSnap) {
   wh::HomeInput in;
+  in.linkPage = false;  // no Link page on the receiver: RSSI and SNR are shown on the sender
   if (!haveSnap) {
     in.loraOk = ctx().loraOk.load();
     return in;

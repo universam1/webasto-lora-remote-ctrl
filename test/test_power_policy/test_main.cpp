@@ -211,13 +211,142 @@ void test_vehicle_on_wakes_and_holds_active() {
   PowerInputs v = at(1 * H);
   v.vehicleOn = true;
   TEST_ASSERT_EQUAL(PowerState::Active, pp.step(v).state);
-  v.now = 1 * H + 3 * H;  // hours later, still driving: no idle sleep
+  v.now = 1 * H + 3 * H;  // hours later, still on (ignition only or engine): no idle sleep
   TEST_ASSERT_EQUAL(PowerState::Active, pp.step(v).state);
   v.vehicleOn = false;
-  v.now += 9 * MIN;
+  v.now += 29 * S;
   TEST_ASSERT_EQUAL(PowerState::Active, pp.step(v).state);
-  v.now += 2 * MIN;
+  v.now += 1 * S;  // 30 s after the last vehicleOn
   TEST_ASSERT_EQUAL(PowerState::Sleep, pp.step(v).state);
+}
+
+void test_vehicle_off_hold_not_applied_if_never_on() {
+  PowerPolicy pp;
+  pp.begin(0);
+  TEST_ASSERT_EQUAL(PowerState::Active, pp.step(at(10 * MIN - 1)).state);
+  TEST_ASSERT_EQUAL(PowerState::Sleep, pp.step(at(10 * MIN)).state);
+}
+
+void test_vehicle_off_hold_is_forgotten_after_sleep() {
+  PowerPolicy pp = asleep();
+  PowerInputs v = at(1 * H);
+  v.vehicleOn = true;
+  pp.step(v);
+  v.vehicleOn = false;
+  v.now += 30 * S;
+  TEST_ASSERT_EQUAL(PowerState::Sleep, pp.step(v).state);
+  PowerInputs b = at(2 * H);
+  b.wakeButton = true;
+  TEST_ASSERT_EQUAL(PowerState::Active, pp.step(b).state);
+  TEST_ASSERT_EQUAL(PowerState::Active, pp.step(at(2 * H + 10 * MIN - 1)).state);
+  TEST_ASSERT_EQUAL(PowerState::Sleep, pp.step(at(2 * H + 10 * MIN)).state);  // no hold: ignition was not on in this period
+}
+
+void test_vehicle_off_hold_with_activity_during_hold() {
+  PowerPolicy pp;
+  pp.begin(0);
+  PowerInputs v = at(1 * MIN);
+  v.vehicleOn = true;
+  pp.step(v);
+  PowerInputs b = at(1 * MIN + 20 * S);  // ignition off, a button press 20 s later
+  b.wakeButton = true;
+  TEST_ASSERT_EQUAL(PowerState::Active, pp.step(b).state);
+  // the normal idle time counts from the press: the 30 s wait no longer applies
+  TEST_ASSERT_EQUAL(PowerState::Active, pp.step(at(1 * MIN + 20 * S + 10 * MIN - 1)).state);
+  TEST_ASSERT_EQUAL(PowerState::Sleep, pp.step(at(1 * MIN + 20 * S + 10 * MIN)).state);
+  // an MQTT command inside the 30 s does the same
+  PowerPolicy q;
+  q.begin(0);
+  q.step(v);
+  PowerInputs c = at(1 * MIN + 20 * S);
+  c.wakeMqtt = true;
+  TEST_ASSERT_EQUAL(PowerState::Active, q.step(c).state);
+  TEST_ASSERT_EQUAL(PowerState::Active, q.step(at(1 * MIN + 20 * S + 10 * MIN - 1)).state);
+  TEST_ASSERT_EQUAL(PowerState::Sleep, q.step(at(1 * MIN + 20 * S + 10 * MIN)).state);
+}
+
+void test_vehicle_off_hold_ble_connected_and_heater_busy_still_hold() {
+  PowerPolicy pp;
+  pp.begin(0);
+  PowerInputs v = at(1 * MIN);
+  v.vehicleOn = true;
+  pp.step(v);
+  PowerInputs b = at(2 * H);
+  b.bleConnected = true;
+  TEST_ASSERT_EQUAL(PowerState::Active, pp.step(b).state);  // ignition off long ago, BLE holds Active
+  b.now = 2 * H + 40 * MIN;
+  TEST_ASSERT_EQUAL(PowerState::Active, pp.step(b).state);
+  PowerInputs h = at(2 * H + 40 * MIN + 5 * MIN);
+  h.heaterBusy = true;
+  TEST_ASSERT_EQUAL(PowerState::Active, pp.step(h).state);
+  // the hold ran out long ago, only the idle time after the last activity counts
+  TEST_ASSERT_EQUAL(PowerState::Active, pp.step(at(2 * H + 55 * MIN - 1)).state);
+  TEST_ASSERT_EQUAL(PowerState::Sleep, pp.step(at(2 * H + 55 * MIN)).state);
+}
+
+void test_force_sleep_ignores_vehicle_off_hold() {
+  PowerPolicy pp;
+  pp.begin(0);
+  PowerInputs v = at(1 * MIN);
+  v.vehicleOn = true;
+  pp.step(v);
+  PowerInputs f = at(5 * MIN);  // 4 min after the ignition went off
+  f.forceSleep = true;
+  TEST_ASSERT_EQUAL(PowerState::Sleep, pp.step(f).state);
+  PowerPolicy q;
+  q.begin(0);
+  q.step(v);
+  f.heaterBusy = true;  // refused while the heater is busy
+  TEST_ASSERT_EQUAL(PowerState::Active, q.step(f).state);
+}
+
+void test_vehicle_off_hold_wraparound() {
+  const uint32_t t0 = 0xFFFFFFFFUL - 1 * MIN;
+  PowerPolicy pp;
+  pp.begin(t0);
+  PowerInputs v = at(t0 + 1 * MIN);  // the last value before the wrap
+  v.vehicleOn = true;
+  pp.step(v);
+  TEST_ASSERT_EQUAL(PowerState::Active, pp.step(at(t0 + 1 * MIN + 30 * S - 1)).state);  // past the wrap
+  TEST_ASSERT_EQUAL(PowerState::Sleep, pp.step(at(t0 + 1 * MIN + 30 * S)).state);
+}
+
+void test_vehicle_edge_fires_once_after_settle() {
+  VehicleEdge e;
+  TEST_ASSERT_FALSE(e.step(1000, false));
+  TEST_ASSERT_FALSE(e.step(2000, true));   // rising edge, settling
+  TEST_ASSERT_FALSE(e.step(3999, true));
+  TEST_ASSERT_TRUE(e.step(4000, true));    // 2 s later: values are in
+  TEST_ASSERT_FALSE(e.step(4100, true));   // once
+  TEST_ASSERT_FALSE(e.step(1 * H, true));  // level, no new edge
+}
+
+void test_vehicle_edge_rate_limited_and_cancelled() {
+  VehicleEdge e;
+  e.step(0, false);
+  e.step(1000, true);
+  TEST_ASSERT_TRUE(e.step(3000, true));
+  e.step(10 * S, false);                   // 0x575 gap or ignition off
+  e.step(20 * S, true);                    // new edge inside 10 min: no action
+  TEST_ASSERT_FALSE(e.step(30 * S, true));
+  e.step(40 * S, false);
+  e.step(3 * S + 10 * MIN, true);          // edge after 10 min since the last action
+  TEST_ASSERT_FALSE(e.step(3 * S + 10 * MIN + 1000, true));
+  TEST_ASSERT_TRUE(e.step(3 * S + 10 * MIN + 2000, true));
+  // an edge that drops inside the settle time is cancelled
+  VehicleEdge f;
+  f.step(0, false);
+  f.step(1000, true);
+  f.step(1500, false);
+  TEST_ASSERT_FALSE(f.step(4000, false));
+}
+
+void test_vehicle_edge_wraparound() {
+  VehicleEdge e;
+  const uint32_t t0 = 0xFFFFFFFFUL - 1000;
+  e.step(t0 - 1000, false);
+  e.step(t0, true);
+  TEST_ASSERT_TRUE(e.step(t0 + 2000, true));  // across the wrap
 }
 
 void test_peek_inside_holdoff_finds_vehicle_on() {
@@ -309,6 +438,15 @@ int main(int, char**) {
   RUN_TEST(test_can_rx_wake_skips_bus_wake);
   RUN_TEST(test_can_rx_holdoff_after_passive);
   RUN_TEST(test_vehicle_on_wakes_and_holds_active);
+  RUN_TEST(test_vehicle_off_hold_not_applied_if_never_on);
+  RUN_TEST(test_vehicle_off_hold_is_forgotten_after_sleep);
+  RUN_TEST(test_vehicle_off_hold_with_activity_during_hold);
+  RUN_TEST(test_vehicle_off_hold_ble_connected_and_heater_busy_still_hold);
+  RUN_TEST(test_force_sleep_ignores_vehicle_off_hold);
+  RUN_TEST(test_vehicle_off_hold_wraparound);
+  RUN_TEST(test_vehicle_edge_fires_once_after_settle);
+  RUN_TEST(test_vehicle_edge_rate_limited_and_cancelled);
+  RUN_TEST(test_vehicle_edge_wraparound);
   RUN_TEST(test_peek_inside_holdoff_finds_vehicle_on);
   RUN_TEST(test_peek_without_vehicle_sleeps_and_backs_off);
   RUN_TEST(test_peek_never_requests_wake_or_publish);
