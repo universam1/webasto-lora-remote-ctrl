@@ -90,6 +90,11 @@ def test_command_encode():
     assert P.decode_status(P.encode_status(phase=1, tx_dbm=14))["tx_dbm"] == 14
     for odd in (0, 1, 21, 255):  # outside 2..20 means unknown
         assert P.decode_status(P.encode_status(phase=1, tx_dbm=odd))["tx_dbm"] is None
+    assert P.encode_command("console", 17, text="Can  Wake") == bytes([0x37, 17]) + b"can wake"
+    assert P.encode_command(55, 18, text="txpower 20") == bytes([0x37, 18]) + b"txpower 20"
+    for bad in (None, "", "can;wake", "a" * 32, "txpower -5"):
+        with pytest.raises(ValueError):
+            P.encode_command("console", 1, text=bad)
     with pytest.raises(ValueError):
         P.encode_command("climate_set", 1)
     with pytest.raises(ValueError):

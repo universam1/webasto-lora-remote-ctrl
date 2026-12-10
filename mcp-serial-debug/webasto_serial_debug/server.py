@@ -34,7 +34,7 @@ mcp = FastMCP(
         "resetting the board; read_log/send_command/health work on a background buffer. Call detach_all "
         "before flashing with PlatformIO or opening a port elsewhere. BLE (no pairing; every call runs the "
         "app-level handshake with the passphrase from the passphrase parameter or env WEBASTO_BLE_PASSPHRASE): ble_scan, ble_auth, ble_read, "
-        "ble_command (incl. history_get), ble_watch. The CAN "
+        "ble_command (incl. history_get and console), ble_log (receiver log and console without USB), ble_watch. The CAN "
         "sniffer is handled by the webasto-can-capture server."
     ),
 )
@@ -268,9 +268,10 @@ async def ble_read(name_or_address: str, passphrase: str | None = None) -> str:
 @mcp.tool()
 async def ble_command(name_or_address: str, op: str, target_c: int | None = None,
                       duration_min: int | None = None, timeout_s: float = 25,
-                      dbm: int | None = None, max_age_min: int = 0, passphrase: str | None = None) -> str:
+                      dbm: int | None = None, max_age_min: int = 0, passphrase: str | None = None,
+                      text: str | None = None) -> str:
     """Send a sealed GATT command to an authenticated board and follow it. `op`: heat | stop | climate_set |
-    climate_off | query | tx_power | history_get | update, or 1..7, 51. climate_set needs `target_c` and
+    climate_off | query | tx_power | history_get | update | console, or 1..7, 51, 55. climate_set needs `target_c` and
     `duration_min`;
     tx_power needs `dbm` (2..20, standard 10, or 0 = Auto; above 10 dBm is over the legal limit, antenna
     tests only) and only changes the LoRa power of THAT board, nothing goes over the air. history_get
@@ -279,10 +280,25 @@ async def ble_command(name_or_address: str, op: str, target_c: int | None = None
     stage sequence (queued -> sent -> acked -> done/failed with CmdResult names), the status notifications
     seen meanwhile and the last decoded status. heat/stop/climate_* really switch the heater. update makes the
     board join its stored WLAN and install the newest GitHub release (restarts on success; follow its serial
-    log for the [fwu] lines); give it timeout_s up to 300."""
+    log for the [fwu] lines); give it timeout_s up to 300. console (receiver only) runs the serial console command
+    in `text` over BLE, so the board needs no USB cable: status | can | can wake | update | txpower <min|std|power|auto|2..20>
+    (not sleep: a connected phone keeps the receiver awake). The returned `output` holds the log lines that came back;
+    `can wake` sends a frame on the vehicle bus, `update` and `txpower` act as on the serial console."""
     t = max(2.0, min(float(timeout_s), 300.0))
     return _j(await B.guarded(ble_tool.command(name_or_address, op, target_c, duration_min, t, dbm, max_age_min,
-                                               passphrase), t + 60))
+                                               passphrase, text), t + 60))
+
+
+@mcp.tool()
+async def ble_log(name_or_address: str, seconds: float = 10, grep: str | None = None, text: str | None = None,
+                  passphrase: str | None = None) -> str:
+    """Receiver only (firmware 2.15+): read the device's log over BLE, the same lines as the serial log with the tags
+    [can] [climate] [ctrl] [power] [heater] [status] [ble] [lora] [diag] [trip] [hist]. No USB cable needed. Subscribes
+    for `seconds` (max 300), optional regex `grep` on each line. `text` runs one console command right after
+    subscribing (status | can | can wake | update | txpower <v>). While subscribed the receiver stays awake, so a run
+    cannot show Sleep behaviour. Lines go missing under load; `[log] dropped N` marks it."""
+    s = max(1.0, min(float(seconds), 300.0))
+    return _j(await B.guarded(ble_tool.log(name_or_address, s, grep, text, passphrase), s + 60))
 
 
 @mcp.tool()

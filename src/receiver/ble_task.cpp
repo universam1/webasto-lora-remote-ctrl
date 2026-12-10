@@ -1,5 +1,6 @@
 // bleTask (core 0, prio 2, 100 ms): the only caller of BleServer::service() and notifyResult().
 // The NimBLE host callbacks only push into cmdQueue and an internal ring (see ble_server.h).
+#include "ble_log.h"
 #include "receiver_ctx.h"
 
 #if defined(ENABLE_BLE) && ENABLE_BLE
@@ -9,6 +10,7 @@
 
 #include "ble_name.h"
 #include "ble_server.h"
+#include "log_stream.h"
 #include "can_monitor.h"
 #include "fw_update.h"
 #include "prov_control.h"
@@ -105,6 +107,13 @@ bool provideStatus(uint8_t out[ble::kStatusLen]) {
   return true;
 }
 
+// OP_CONSOLE: the serial commands (see log_stream.h), run by uiTask. Busy while the previous one is still pending.
+uint8_t handleConsole(uint8_t, const uint8_t* args, size_t n) {
+  char line[wh::logstream::kConsoleMax];
+  if (!wh::logstream::parseConsole(args, n, line, sizeof line)) return (uint8_t)wh::CmdResult::Unsupported;
+  return requestConsole(line) ? (uint8_t)wh::CmdResult::Ok : (uint8_t)wh::CmdResult::Busy;
+}
+
 void bleTaskFn(void*) {
   Ctx& c = ctx();
   rt::LoopTimer timer(kPeriodMs);
@@ -114,9 +123,9 @@ void bleTaskFn(void*) {
     if (!wanted && g_ble.running()) {
       victronStop();
       g_ble.stop();
-      Serial.println("[ble] stopped (sleep)");
+      blelog::logln("[ble] stopped (sleep)");
     } else if (wanted && !g_ble.running()) {
-      Serial.println(g_ble.start() ? "[ble] started" : "[ble] start failed");
+      blelog::logln(g_ble.start() ? "[ble] started" : "[ble] start failed");
     }
     g_ble.service(now);
     victronService(now, g_ble.running(), g_ble.connected());
@@ -140,16 +149,16 @@ void startBleTask() {
   esp_read_mac(mac, ESP_MAC_BT);
   char* name = ctx().bleName;
   if (!ble::makeBleName(name, sizeof(ctx().bleName), ble::RoleReceiver, mac)) {
-    Serial.println("[setup] BLE name failed");
+    blelog::logln("[setup] BLE name failed");
     return;
   }
-  Serial.printf("[setup] BLE name: %s\n", name);
+  blelog::logf("[setup] BLE name: %s\n", name);
   uint8_t bleKey[wsec::kBleKeyLen];
   secrets::bleKey(bleKey);
   const bool bleBegun = g_ble.begin(ctx().cmdQueue, ble::RoleReceiver, transport, FW_VERSION, name, bleKey);
   memset(bleKey, 0, sizeof bleKey);
   if (!bleBegun) {
-    Serial.println("[setup] BLE begin failed");
+    blelog::logln("[setup] BLE begin failed");
     return;  // bleOk stays false
   }
   rt::logHeap("BLE init + advertising");
@@ -162,6 +171,8 @@ void startBleTask() {
   g_ble.setHistorySource(historySource());
   g_ble.setTimeHandler(historySetPhoneTime);
   g_ble.setTripSource(tripSource());
+  g_ble.setLogSource(blelog::popChunk, blelog::setEnabled);
+  g_ble.setConsoleHandler(handleConsole);
   ctx().bleOk.store(true);
   rt::TaskSpec spec = {"bleTask", bleTaskFn, rt::kStackBle, 2, 0, nullptr};
   rt::startTask(spec);

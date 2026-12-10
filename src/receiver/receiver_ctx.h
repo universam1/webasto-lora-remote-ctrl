@@ -95,6 +95,8 @@ Ctx& ctx();
 void startControlTask();
 bool startLoraTask();
 void startUiTask();
+// bleTask -> uiTask: run one checked console line as the serial console would. False while one is pending.
+bool requestConsole(const char* line);
 #if defined(ENABLE_BLE) && ENABLE_BLE
 void startBleTask();
 #endif

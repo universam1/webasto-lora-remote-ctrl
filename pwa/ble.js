@@ -8,7 +8,7 @@
   var UUID = {
     service: '7e5a0001' + BASE, info: '7e5a0002' + BASE, status: '7e5a0003' + BASE,
     command: '7e5a0004' + BASE, result: '7e5a0005' + BASE, history: '7e5a0006' + BASE,
-    auth: '7e5a0007' + BASE
+    auth: '7e5a0007' + BASE, log: '7e5a0008' + BASE
   };
   var AUTH_TIMEOUT_MS = 4000;
   var KEY_STORE = 'bleKeyV2';
@@ -44,6 +44,10 @@
     this._onResult = sealed(BC.C.CHR.result, function (dv) { self._handleResult(dv); });
     this._onHist = sealed(BC.C.CHR.history, function (dv) { self._handleHistory(dv); });
     this._onAuth = function (ev) { if (self._authWait) self._authWait(ev.target.value); };
+    this._onLog = sealed(BC.C.CHR.log, function (dv) {
+      var txt = new TextDecoder('utf-8').decode(new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength));
+      if (self.cb.onLog) self.cb.onLog(txt);
+    });
     this._hist = null;
     this._onDisc = function () { self._handleDisconnect(); };
   }
@@ -210,6 +214,7 @@
         command: await svc.getCharacteristic(UUID.command), result: await svc.getCharacteristic(UUID.result)
       };
       try { c.history = await svc.getCharacteristic(UUID.history); } catch (x) { c.history = null; } // sender: none
+      try { c.log = await svc.getCharacteristic(UUID.log); } catch (x) { c.log = null; } // firmware before 2.15
       var ver = new DataView((await c.info.readValue()).buffer);
       if (ver.byteLength < 1 || ver.getUint8(0) !== 2) { var ie = new Error(_t('Firmware inkompatibel (BLE-Profil v2 nötig)')); ie.code = 'INCOMPATIBLE'; throw ie; }
       try { c.auth = await svc.getCharacteristic(UUID.auth); } catch (x) { var ae = new Error(_t('Firmware inkompatibel')); ae.code = 'INCOMPATIBLE'; throw ae; }
@@ -405,6 +410,23 @@
   Ble.prototype.setTime = function () {
     return this.send(P.OP.TIME_SET, { epochS: Date.now() / 1000 }, { quiet: true }).catch(function () { return { ok: false }; });
   };
+
+  // Log stream (receiver, firmware 2.15+). Subscribing keeps the receiver awake, so it only runs while the log view is open.
+  Ble.prototype.hasLog = function () { return !!(this.isConnected() && this.chr && this.chr.log); };
+  Ble.prototype.logStart = async function () {
+    if (!this.hasLog()) return false;
+    this.chr.log.removeEventListener('characteristicvaluechanged', this._onLog);
+    this.chr.log.addEventListener('characteristicvaluechanged', this._onLog);
+    await this.chr.log.startNotifications();
+    return true;
+  };
+  Ble.prototype.logStop = async function () {
+    if (!this.hasLog()) return;
+    this.chr.log.removeEventListener('characteristicvaluechanged', this._onLog);
+    try { await this.chr.log.stopNotifications(); } catch (e) { /* link gone */ }
+  };
+  // Allow-listed console command (status, can, can wake). The output arrives in the log stream.
+  Ble.prototype.console = function (text) { return this.send(P.OP.CONSOLE, { text: text }, { quiet: true }); };
 
   // Firmware update from the newest GitHub release (op 0x33). Resolves like send(); ok means installed, the device restarts.
   Ble.prototype.update = function () {

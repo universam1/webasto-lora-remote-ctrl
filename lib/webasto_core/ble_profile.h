@@ -23,6 +23,10 @@ namespace ble {
 // Handshake (docs/ble-pwa.md): write + notify, plain. There is no BLE pairing; every other
 // characteristic carries frames sealed with the session key (lib/webasto_core/ble_session.h).
 #define BLE_CHR_AUTH_UUID "7e5a0007-4b1d-4c5e-9a3f-2f6d0c1b8a10"
+// Log (receiver): notify, sealed. UTF-8 text, whole lines ended by '\n', several lines per notification, a line
+// longer than one notification is split. Nothing is sent or buffered until a client subscribes. A subscribed
+// client keeps the receiver out of Sleep like any connected client. Sender: the characteristic exists, no data.
+#define BLE_CHR_LOG_UUID "7e5a0008-4b1d-4c5e-9a3f-2f6d0c1b8a10"
 
 constexpr uint8_t kStatusVersion = 1;
 constexpr uint8_t kInfoVersion = 1;      // layout of the sealed info in OK
@@ -123,6 +127,10 @@ enum Op : uint8_t {
   // Receiver only, normal connection: [key 16 bytes] stores the Victron Instant readout key of the SmartSolar
   // MPPT (NVS "sec"/"vic"), no args clears it. Applied at once, no restart. Sender: Unsupported.
   OP_VICTRON_SET = 0x36,
+  // Receiver only, normal connection: [ASCII command] from the allow list "status", "can", "can wake". The output
+  // arrives on BLE_CHR_LOG_UUID. DONE + Ok = handed over, FAILED + Unsupported (not on the list or sender), Busy
+  // (previous command still pending).
+  OP_CONSOLE = 0x37,
 };
 
 // Result (notify): [cmdId u8][stage u8][result u8][detail u8]

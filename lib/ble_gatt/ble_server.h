@@ -74,6 +74,16 @@ class BleServer {
   void setNetHandler(ProvHandler h) { netHandler_ = h; }
   // Receiver only: OP_VICTRON_SET from a normal connection, same signature. Without it the op is Unsupported.
   void setVictronHandler(ProvHandler h) { victronHandler_ = h; }
+  // Receiver only: OP_CONSOLE, same signature (op, ASCII command). Without it the op is Unsupported.
+  void setConsoleHandler(ProvHandler h) { consoleHandler_ = h; }
+  // Receiver only: log source. src() copies up to max bytes of whole lines into out and returns the count;
+  // enable(true/false) is called when the first client subscribes / the last one leaves. Owner task.
+  using LogSource = size_t (*)(uint8_t* out, size_t max);
+  using LogEnable = void (*)(bool on);
+  void setLogSource(LogSource src, LogEnable enable) {
+    logSrc_ = src;
+    logEn_ = enable;
+  }
   // Receiver only: OP_TIME_SET [epoch u32]. Returns a wh::CmdResult. Without it the op is answered Unsupported.
   using TimeHandler = uint8_t (*)(uint32_t epochS);
   void setTimeHandler(TimeHandler h) { timeHandler_ = h; }
@@ -97,6 +107,7 @@ class BleServer {
   void onDisconnected(uint16_t handle);
   void onWrite(uint8_t chr, uint16_t handle, const uint8_t* data, size_t len);
   void onSubscribed(uint16_t handle, bool on);
+  void onLogSubscribed(uint16_t handle, bool on);
   void touch();
 
  private:
@@ -121,6 +132,7 @@ class BleServer {
     uint32_t sinceMs = 0;
     AuthState state = AuthNone;
     bool statusSub = false;
+    bool logSub = false;
     bool sendStatusNow = false;
     bool prov = false;  // handshake ran with the code key
     ble::auth::Session sess;
@@ -143,6 +155,7 @@ class BleServer {
   NimBLECharacteristic* chrStatus_ = nullptr;
   NimBLECharacteristic* chrResult_ = nullptr;
   NimBLECharacteristic* chrHistory_ = nullptr;
+  NimBLECharacteristic* chrLog_ = nullptr;
   CommandQueue* queue_ = nullptr;
   StatusProvider provider_ = nullptr;
   uint8_t key_[ble::auth::kKeyLen] = {0};
@@ -152,6 +165,14 @@ class BleServer {
   UpdateHandler updateHandler_ = nullptr;
   ProvHandler netHandler_ = nullptr;
   ProvHandler victronHandler_ = nullptr;
+  ProvHandler consoleHandler_ = nullptr;
+  LogSource logSrc_ = nullptr;
+  LogEnable logEn_ = nullptr;
+  uint8_t logBuf_[224];   // chunk waiting for a retry
+  size_t logLen_ = 0;
+  uint8_t logSent_ = 0;   // bit per slot that already got logBuf_
+  bool logOn_ = false;
+  void serviceLog();
   TimeHandler timeHandler_ = nullptr;
   uint8_t info_[3 + 16] = {0};
   const char* name_ = nullptr;  // caller's buffer, must outlive the server

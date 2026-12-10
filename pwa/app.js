@@ -316,7 +316,7 @@
     else if (busy) reason = _t('Befehl läuft …');
     ['btnClimOn', 'btnClimOff', 'btnHeat', 'btnStop', 'btnQuery'].forEach(function (id) { $(id).disabled = !!reason; });
     $('reason').textContent = reason;
-    updateTx(); updateFw(); updateNet(); updateVictron();
+    updateTx(); updateFw(); updateNet(); updateVictron(); updateLog();
   }
 
   // ---------- TX power of the connected device (2..20 dBm, nothing goes over the air) ----------
@@ -411,7 +411,7 @@
     onInfo: function (info, name) {
       roleOfDevice = info.role; devLabel = name || ''; lastInfo = info;
       $('devName').textContent = name || info.roleText;
-      renderInfoLine(); updateTx(); applyRole(); renderTrips(); updateFw(); updateVictron();
+      renderInfoLine(); updateTx(); applyRole(); renderTrips(); updateFw(); updateVictron(); updateLog();
     },
     onStatus: renderStatus,
     onHistory: receiveHistory,
@@ -792,8 +792,50 @@
     $('setupRun').addEventListener('click', function () { go(false); });
     $('setupClear').addEventListener('click', function () { go(true); });
     $('netApply').addEventListener('click', netApply);
+    $('logToggle').addEventListener('click', logToggle);
+    $('logFilter').addEventListener('input', logRender);
+    $('logStatus').addEventListener('click', function () { logConsole('status'); });
+    $('logCan').addEventListener('click', function () { logConsole('can'); });
+    $('logWake').addEventListener('click', function () { logConsole('can wake'); });
     $('victronSend').addEventListener('click', function () { victronApply(false); });
     $('victronClear').addEventListener('click', function () { victronApply(true); });
+  }
+
+  // Log view (characteristic 0008 and op 0x37): receiver only. Subscribing keeps the receiver awake, so it is explicit.
+  var logOn = false, logLines = [], logPartial = '';
+  var LOG_MAX = 500;
+  function logRender() {
+    var f = ($('logFilter').value || '').trim().toLowerCase();
+    var out = logLines.filter(function (l) { return !f || l.toLowerCase().indexOf('[' + f) === 0 || l.toLowerCase().indexOf(f) >= 0; });
+    var el = $('logOut'), stick = el.scrollTop + el.clientHeight >= el.scrollHeight - 20;
+    el.textContent = out.join('\n');
+    if (stick) el.scrollTop = el.scrollHeight;
+  }
+  function logPush(txt) {
+    var parts = (logPartial + txt).split('\n');
+    logPartial = parts.pop();
+    for (var i = 0; i < parts.length; i++) logLines.push(parts[i]);
+    if (logLines.length > LOG_MAX) logLines.splice(0, logLines.length - LOG_MAX);
+    logRender();
+  }
+  function updateLog() {
+    if (!$('logCard')) return;
+    var show = !demo && connected && !!lastInfo && lastInfo.role === 0 && !!ble && ble.hasLog && ble.hasLog();
+    $('logCard').hidden = !show;
+    if (!show) { logOn = false; $('logToggle').textContent = _t('Log starten'); return; }
+    $('logToggle').textContent = logOn ? _t('Log stoppen') : _t('Log starten');
+    ['logStatus', 'logCan', 'logWake'].forEach(function (id) { $(id).disabled = !logOn; });
+  }
+  async function logToggle() {
+    if (!ble || !ble.hasLog()) return;
+    if (logOn) { await ble.logStop(); logOn = false; }
+    else { ble.cb.onLog = logPush; try { logOn = await ble.logStart(); } catch (e) { logOn = false; toast(_t('Senden fehlgeschlagen: {0}', e && e.message ? e.message : e), 'err'); } }
+    updateLog();
+  }
+  async function logConsole(cmd) {
+    if (!logOn) return;
+    var r = await ble.console(cmd);
+    if (!r.ok) toast(r.text, 'err');
   }
 
   // Victron SmartSolar key (op 0x36): receiver only, normal connection. The key is never stored in the browser.

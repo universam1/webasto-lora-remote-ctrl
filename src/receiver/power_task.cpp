@@ -4,6 +4,7 @@
 //    driver holds a PM lock: TWAI (suspended in Sleep), BLE (stopped in Sleep, no 32 kHz crystal).
 //  - Sleep: all LoopTimers wait at least kSleepFloorMs, so the idle task gets long gaps.
 //  - Wake sources: DIO0 high (LoRa RxDone/TxDone), button low, the timer of the next passive window.
+#include "ble_log.h"
 #include "receiver_ctx.h"
 
 #include <Arduino.h>
@@ -75,7 +76,7 @@ void configureWake() {
   pm.min_freq_mhz = (int)rtc_clk_xtal_freq_get();
   pm.light_sleep_enable = true;
   const esp_err_t e = esp_pm_configure(&pm);
-  Serial.printf("[power] esp_pm_configure: %s\n", esp_err_to_name(e));
+  blelog::logf("[power] esp_pm_configure: %s\n", esp_err_to_name(e));
   // GPIO wake is level only. DIO0 shares int_type with the LoRa ISR: high level instead of a rising
   // edge. The ISR clears the SX1276 IRQ flags, which drops DIO0, so the level IRQ does not repeat.
   gpio_wakeup_enable((gpio_num_t)LORA_DIO0, GPIO_INTR_HIGH_LEVEL);
@@ -100,14 +101,14 @@ void reportSleepStats(bool sleep) {
   }
   if (t - t0 < 10000000LL) return;
   const uint32_t dc = c - c0;  // wraps every 17 s at 240 MHz: fine for a 10 s window
-  Serial.printf("[power] %s: mean CPU %.1f MHz over %.1f s (awake share of 26 MHz: %.0f %%)\n",
+  blelog::logf("[power] %s: mean CPU %.1f MHz over %.1f s (awake share of 26 MHz: %.0f %%)\n",
                 sleep ? "sleep" : "awake", (double)dc / (double)(t - t0), (double)(t - t0) / 1e6,
                 100.0 * (double)dc / (26.0 * (double)(t - t0)));
   if (sleep) {
     esp_pm_dump_locks(stdout);
     static char buf[1024];
     vTaskGetRunTimeStats(buf);  // cumulative since boot: compare two dumps
-    Serial.printf("[power] task time (us, %% of total):\n%s\n", buf);
+    blelog::logf("[power] task time (us, %% of total):\n%s\n", buf);
   }
   t0 = t;
   c0 = c;
@@ -206,7 +207,7 @@ void powerTaskFn(void*) {
         out.state == wh::PowerState::Active && (uint32_t)(now - lastDisplayActivity) < kOledIdleMs;
     c.displayOn.store(displayOn);
     if (displayOn != lastDisplayOn) {
-      Serial.printf("[power] display %s\n", displayOn ? "on" : "off");
+      blelog::logf("[power] display %s\n", displayOn ? "on" : "off");
       lastDisplayOn = displayOn;
     }
     h.setSuspended(sleep);
@@ -215,7 +216,7 @@ void powerTaskFn(void*) {
     if (sleep) esp_sleep_enable_timer_wakeup((uint64_t)(uint32_t)(out.nextTimerMs - now) * 1000ULL);
 
     if (out.state != lastState) {
-      Serial.printf("[power] %s -> %s (wifi fails %u; lora=%d button=%d cmd=%d ble=%d canRx=%d timer=%d)\n",
+      blelog::logf("[power] %s -> %s (wifi fails %u; lora=%d button=%d cmd=%d ble=%d canRx=%d timer=%d)\n",
                     stateName(lastState), stateName(out.state), policy.wifiFails(), in.wakeLora, in.wakeButton,
                     in.wakeMqtt, in.bleConnected, in.wakeCanRx, (int)((int32_t)(now - nextTimerSeen) >= 0));
       lastState = out.state;

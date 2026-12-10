@@ -5,6 +5,7 @@ No I/O here, so it can be unit tested without a radio. pwa/parser.js mirrors the
 
 from __future__ import annotations
 
+import re
 import struct
 from typing import Any
 
@@ -14,6 +15,7 @@ STATUS_UUID = "7e5a0003-4b1d-4c5e-9a3f-2f6d0c1b8a10"
 COMMAND_UUID = "7e5a0004-4b1d-4c5e-9a3f-2f6d0c1b8a10"
 RESULT_UUID = "7e5a0005-4b1d-4c5e-9a3f-2f6d0c1b8a10"
 HISTORY_UUID = "7e5a0006-4b1d-4c5e-9a3f-2f6d0c1b8a10"  # notify, receiver only (history chunks, see ble.summarize_history)
+LOG_UUID = "7e5a0008-4b1d-4c5e-9a3f-2f6d0c1b8a10"  # notify, receiver only (log lines, firmware 2.15+)
 AUTH_UUID = "7e5a0007-4b1d-4c5e-9a3f-2f6d0c1b8a10"  # write + notify, plain: handshake (docs/ble-pwa.md)
 
 STATUS_VERSION = 1
@@ -59,7 +61,7 @@ FINAL_STAGES = (STAGE_DONE, STAGE_FAILED)
 
 # update (0x33): firmware update from the newest GitHub release, no arguments (docs/ble-pwa.md, Firmware update).
 OP = {"heat": 1, "stop": 2, "climate_set": 3, "climate_off": 4, "query": 5, "tx_power": 6, "history_get": 7,
-      "update": 0x33}
+      "update": 0x33, "console": 0x37}
 OP_NAME = {v: k for k, v in OP.items()}
 
 
@@ -283,15 +285,19 @@ def parse_op(op: str | int) -> int:
         elif s in OP:
             code = OP[s]
         else:
-            raise ValueError(f"unknown op {op!r}; use one of {', '.join(OP)} or 1..7, 51")
+            raise ValueError(f"unknown op {op!r}; use one of {', '.join(OP)} or 1..7, 51, 55")
     if code not in OP_NAME:
         raise ValueError(f"unknown op code {code}; valid: {OP_NAME}")
     return code
 
 
+CONSOLE_RE = re.compile(r"^[a-z0-9]+( [a-z0-9]+)*$")
+CONSOLE_MAX = 31  # firmware kConsoleMax - 1
+
+
 def encode_command(op: str | int, cmd_id: int, target_c: int | None = None,
                    duration_min: int | None = None, dbm: int | None = None,
-                   max_age_min: int = 0, auto: bool = False) -> bytes:
+                   max_age_min: int = 0, auto: bool = False, text: str | None = None) -> bytes:
     """[op][cmdId][args]; climate_set needs target_c (u8) and duration_min (u16 LE),
     tx_power needs dbm 2..20 (10 is the standard, above is for antenna tests);
     dbm=0 or auto=True selects Auto (adaptive power), allowed for tx_power only."""
@@ -313,6 +319,11 @@ def encode_command(op: str | int, cmd_id: int, target_c: int | None = None,
         elif isinstance(dbm, bool) or not isinstance(dbm, int) or not (dbm == 0 or TX_DBM_MIN <= dbm <= TX_DBM_MAX):
             raise ValueError(f"tx_power needs an integer dbm {TX_DBM_MIN}..{TX_DBM_MAX} (standard {TX_DBM_DEFAULT}) or 0 for Auto")
         out += bytes([dbm])
+    if code == OP["console"]:  # [ASCII line] as the serial console takes it: status | can | can wake | update | txpower <v>
+        t = " ".join((text or "").lower().split())
+        if not t or len(t) > CONSOLE_MAX or not CONSOLE_RE.match(t):
+            raise ValueError("console needs `text`: status | can | can wake | update | txpower <min|std|power|auto|2..20>")
+        out += t.encode("ascii")
     if code == OP["history_get"]:  # [maxAgeMin u16 LE], 0 = everything; the data goes to HISTORY_UUID
         if not 0 <= int(max_age_min) <= 0xFFFF:
             raise ValueError("max_age_min must be 0..65535")

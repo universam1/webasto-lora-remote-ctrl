@@ -8,7 +8,7 @@ from mcp.client.stdio import stdio_client
 
 EXPECTED = {
     "list_devices", "attach", "detach", "detach_all", "read_log", "send_command", "reset_device", "health",
-    "ble_scan", "ble_auth", "ble_read", "ble_command", "ble_watch",
+    "ble_scan", "ble_auth", "ble_read", "ble_command", "ble_log", "ble_watch",
 }
 
 

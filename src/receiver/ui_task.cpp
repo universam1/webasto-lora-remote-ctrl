@@ -1,10 +1,13 @@
 // uiTask (core 1, prio 1): the only task that touches the OLED (I2C), the button and the LED.
 // The button is polled every 20 ms (debounce, long press); the display is refreshed every 100 ms
 // (50 ms while the menu is open).
+#include "ble_log.h"
 #include <Arduino.h>
 #include <string.h>
 #include <strings.h>
 #include <stdlib.h>
+
+#include <atomic>
 
 #include "fw_update.h"
 #include "heater_iface.h"
@@ -18,6 +21,7 @@
 #include "receiver_ctx.h"
 #include "status_led.h"
 #include "task_stacks.h"
+#include "log_stream.h"
 #include "task_utils.h"
 #include "tx_power.h"
 
@@ -53,7 +57,7 @@ void pushMenuCommand(rt::CmdType type) {
   c.src = rt::Source::Menu;
   c.type = type;
   if (!ctx().cmdQueue.push(c)) {
-    Serial.println("[ui] command queue full");
+    blelog::logln("[ui] command queue full");
     g_overlay.show(wh::OverlayKind::Fail, UI_TXT("Beschaeftigt", "Busy"), UI_TXT("Bitte nochmal", "Try again"), millis());
     return;
   }
@@ -61,7 +65,7 @@ void pushMenuCommand(rt::CmdType type) {
 }
 
 void handleMenu(MenuItem item) {
-  Serial.printf("[MENU] Activated: %s\n", menuItemToStr(item));
+  blelog::logf("[MENU] Activated: %s\n", menuItemToStr(item));
   switch (item) {
     case MenuItem::Start: pushMenuCommand(rt::CmdType::Heat); break;
     case MenuItem::Stop: pushMenuCommand(rt::CmdType::Stop); break;  // an accepted Stop also ends the climate session
@@ -109,23 +113,23 @@ void printStatus() {
   const bool have = c.snapshot.read(s);
   static const char* const kPower[] = {"sleep", "passive", "active"};
   const uint8_t ps = c.powerState.load();
-  Serial.printf("[status] fw=%s up=%lus power=%s heap=%u ble=%d lora=%d rssi=%d\n", FW_VERSION,
+  blelog::logf("[status] fw=%s up=%lus power=%s heap=%u ble=%d lora=%d rssi=%d\n", FW_VERSION,
                 (unsigned long)(millis() / 1000), ps < 3 ? kPower[ps] : "?", (unsigned)ESP.getFreeHeap(),
                 c.bleConnected.load(), c.loraOk.load(), (int)c.loraRssi.load());
   if (!have) {
-    Serial.println("[status] no snapshot yet");
+    blelog::logln("[status] no snapshot yet");
     return;
   }
   const wh::HeaterSnapshot& h = s.heater;
-  Serial.printf("[status] heater phase=%u assumed=%d bus=%s healthy=%d detail=%u error=%u stored=%d busAge=%lums\n",
+  blelog::logf("[status] heater phase=%u assumed=%d bus=%s healthy=%d detail=%u error=%u stored=%d busAge=%lums\n",
                 (unsigned)h.phase, h.phaseAssumed, h.busAwake ? "awake" : "asleep", h.healthy, (unsigned)h.healthDetail,
                 (unsigned)h.errorCode, h.errorStored, (unsigned long)(s.nowMs - h.lastBusFrameMs));
-  Serial.printf("[status] climate active=%d status=%u target=%uC duration=%umin remaining=%umin interior=%s",
-                s.climateActive, (unsigned)s.climateStatus, (unsigned)s.climateTargetC, (unsigned)s.climateDurationMin,
-                (unsigned)s.climateRemainingMin, s.interiorValid ? "" : "invalid");
-  if (s.interiorValid) Serial.printf("%.1fC", s.interior_dC / 10.0f);
-  Serial.println();
-  Serial.printf("[status] vehicle ign=%s starter=%s panel5D3=%s lastCmd id=%u result=%u\n",
+  char interior[16] = "invalid";
+  if (s.interiorValid) snprintf(interior, sizeof interior, "%.1fC", s.interior_dC / 10.0f);
+  blelog::logf("[status] climate active=%d status=%u target=%uC duration=%umin remaining=%umin interior=%s\n",
+               s.climateActive, (unsigned)s.climateStatus, (unsigned)s.climateTargetC, (unsigned)s.climateDurationMin,
+               (unsigned)s.climateRemainingMin, interior);
+  blelog::logf("[status] vehicle ign=%s starter=%s panel5D3=%s lastCmd id=%u result=%u\n",
                 h.ignitionOn.seen ? (h.ignitionOn.v ? "on" : "off") : "?", h.starter_mV.seen ? "seen" : "none",
                 h.panelByte0.seen ? "seen" : "none", (unsigned)s.lastCmdId, (unsigned)s.lastCmdResult);
 }
@@ -136,34 +140,34 @@ void printStatus() {
 void printCan() {
   heater::CanDiag d;
   if (!heater::instance().diag(d)) {
-    Serial.println("[can] no diagnostics (W-BUS build or not published yet)");
+    blelog::logln("[can] no diagnostics (W-BUS build or not published yet)");
     return;
   }
   static const char* const kState[] = {"stopped", "running", "bus-off", "recovering"};
   const uint32_t now = millis();
-  Serial.printf("[can] driver=%s mode=%s suspended=%d twai=%s tec=%u rec=%u msgs_to_tx=%u rx_queued=%u rx_missed=%u\n",
+  blelog::logf("[can] driver=%s mode=%s suspended=%d twai=%s tec=%u rec=%u msgs_to_tx=%u rx_queued=%u rx_missed=%u\n",
                 d.installed ? "installed" : "none", d.normal ? "normal" : "listen-only", d.suspended,
                 d.twaiState < 4 ? kState[d.twaiState] : "-", (unsigned)d.tec, (unsigned)d.rec, (unsigned)d.msgsToTx,
                 (unsigned)d.rxQueued, (unsigned)d.rxMissed);
-  Serial.printf("[can] rx=%u busErrors=%u errPass=%u busOff=%u queueFull=%u lastRx=%s\n", (unsigned)d.rxFrames,
+  blelog::logf("[can] rx=%u busErrors=%u errPass=%u busOff=%u queueFull=%u lastRx=%s\n", (unsigned)d.rxFrames,
                 (unsigned)d.busErrors, (unsigned)d.errPass, (unsigned)d.busOff, (unsigned)d.queueFull,
                 d.rxFrames ? "seen" : "never");
-  if (d.rxFrames) Serial.printf("[can] last frame %lums ago\n", (unsigned long)(now - d.lastRxMs));
-  Serial.printf("[can] tx queued=%u acked=%u failed=%u arbLost=%u\n", (unsigned)d.txQueued, (unsigned)d.txOk,
+  if (d.rxFrames) blelog::logf("[can] last frame %lums ago\n", (unsigned long)(now - d.lastRxMs));
+  blelog::logf("[can] tx queued=%u acked=%u failed=%u arbLost=%u\n", (unsigned)d.txQueued, (unsigned)d.txOk,
                 (unsigned)d.txFailed, (unsigned)d.arbLost);
-  Serial.printf("[can] pins: Rs(GPIO%d)=%s CRX(GPIO%d)=%s CTX=GPIO%d\n", CAN_RS_PIN,
+  blelog::logf("[can] pins: Rs(GPIO%d)=%s CRX(GPIO%d)=%s CTX=GPIO%d\n", CAN_RS_PIN,
                 d.rsLevel == 0xFF ? "-" : (d.rsLevel ? "HIGH (standby)" : "LOW (normal)"), CAN_RX_PIN,
                 d.rxLevel == 0xFF ? "-" : (d.rxLevel ? "recessive" : "DOMINANT"), CAN_TX_PIN);
   if (d.seen5D3)
-    Serial.printf("[can] last 5D3 %02X %02X (%lums ago)\n", d.last5D3[0], d.last5D3[1], (unsigned long)(now - d.last5D3Ms));
+    blelog::logf("[can] last 5D3 %02X %02X (%lums ago)\n", d.last5D3[0], d.last5D3[1], (unsigned long)(now - d.last5D3Ms));
   else
-    Serial.println("[can] no 5D3 seen");
+    blelog::logln("[can] no 5D3 seen");
   if (d.seen3E5)
-    Serial.printf("[can] last 3E5 %02X %02X %02X %02X %02X %02X %02X %02X (%lums ago)\n", d.last3E5[0], d.last3E5[1],
+    blelog::logf("[can] last 3E5 %02X %02X %02X %02X %02X %02X %02X %02X (%lums ago)\n", d.last3E5[0], d.last3E5[1],
                   d.last3E5[2], d.last3E5[3], d.last3E5[4], d.last3E5[5], d.last3E5[6], d.last3E5[7],
                   (unsigned long)(now - d.last3E5Ms));
   else
-    Serial.println("[can] no 3E5 seen");
+    blelog::logln("[can] no 3E5 seen");
 }
 
 // Serial console: "txpower <2..20>|min|std|power|auto" and "sleep". Non-blocking, one byte at a time into a
@@ -174,13 +178,13 @@ void handleSerialLine(char* line) {
   if (cmd == nullptr) return;
   if (strcasecmp(cmd, "sleep") == 0) {
     ctx().forceSleep.store(true);
-    Serial.println("[ctrl] sleep requested (refused while the heater runs; the console is dead in Sleep)");
+    blelog::logln("[ctrl] sleep requested (refused while the heater runs; the console is dead in Sleep)");
     return;
   }
   if (strcasecmp(cmd, "update") == 0) {  // same as the menu item FW aktualisieren
     const uint8_t r = fwu::requestMenu();
     if (r == (uint8_t)wh::CmdResult::Ok) ctx().cmdCount.fetch_add(1);  // activity: stays Active while it runs
-    Serial.printf("[fwu] serial request: %s\n", r == (uint8_t)wh::CmdResult::Ok ? "started"
+    blelog::logf("[ctrl] update request: %s\n", r == (uint8_t)wh::CmdResult::Ok ? "started"
                   : r == (uint8_t)wh::CmdResult::Unsupported ? "not provisioned" : "busy");
     return;
   }
@@ -216,14 +220,41 @@ void handleSerialLine(char* line) {
     else v = strtol(arg, nullptr, 10);
   }
   if (v != 0 && !wh::validTxDbm((int)v)) {
-    Serial.println("[ctrl] txpower: invalid value");
+    blelog::logln("[ctrl] txpower: invalid value");
     return;
   }
   rt::Command c{};
   c.src = rt::Source::Menu;
   c.type = rt::CmdType::TxPower;
   c.targetC = (uint8_t)v;
-  if (!ctx().txPowerQueue.push(c)) Serial.println("[ctrl] txpower: busy");
+  if (!ctx().txPowerQueue.push(c)) blelog::logln("[ctrl] txpower: busy");
+}
+
+void handleSerialLine(char* line);
+
+// Console line from BLE (OP_CONSOLE): bleTask stores one checked line, uiTask runs it like a serial line. State 0 free,
+// 1 being written, 2 ready.
+char g_bleLine[wh::logstream::kConsoleMax];
+std::atomic<uint8_t> g_bleLineState{0};
+
+}  // namespace
+
+bool requestConsole(const char* line) {
+  uint8_t expect = 0;
+  if (!g_bleLineState.compare_exchange_strong(expect, 1)) return false;
+  strlcpy(g_bleLine, line, sizeof g_bleLine);
+  g_bleLineState.store(2);
+  return true;
+}
+
+namespace {
+
+void runBleConsole() {
+  if (g_bleLineState.load() != 2) return;
+  char line[wh::logstream::kConsoleMax];
+  strlcpy(line, g_bleLine, sizeof line);
+  g_bleLineState.store(0);
+  handleSerialLine(line);
 }
 
 void pollSerial() {
@@ -326,6 +357,7 @@ void uiTaskFn(void*) {
   for (;;) {
     const uint32_t now = millis();
     pollSerial();
+    runBleConsole();
     g_menu.update();
     MenuItem activated;
     if (g_menu.isItemActivated(activated)) handleMenu(activated);

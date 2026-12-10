@@ -28,7 +28,7 @@ constexpr size_t kProofLen = 1 + kMacLen;
 
 enum Dir : uint8_t { ToClient = 0x53, ToServer = 0x43 };
 // AAD byte per characteristic (matches the last UUID digit).
-enum Chr : uint8_t { ChrInfo = 2, ChrStatus = 3, ChrCommand = 4, ChrResult = 5, ChrHistory = 6 };
+enum Chr : uint8_t { ChrInfo = 2, ChrStatus = 3, ChrCommand = 4, ChrResult = 5, ChrHistory = 6, ChrLog = 8 };
 
 struct Crypto {
   // out = HMAC-SHA256(key, a || b || c), full 32 bytes.
