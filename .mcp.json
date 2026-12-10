@@ -1,11 +1,11 @@
 {
   "mcpServers": {
     "webasto-can-capture": {
-      "command": "/home/sam/src/webasto-lora-remote-ctrl/mcp-can-capture/venv/bin/python",
+      "command": "mcp-can-capture/venv/bin/python",
       "args": ["-m", "webasto_can_capture"]
     },
     "webasto-device-debug": {
-      "command": "/home/sam/src/webasto-lora-remote-ctrl/mcp-serial-debug/venv/bin/python",
+      "command": "mcp-serial-debug/venv/bin/python",
       "args": ["-m", "webasto_serial_debug"]
     }
   }
