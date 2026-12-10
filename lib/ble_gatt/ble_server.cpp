@@ -57,6 +57,17 @@ class WriteCb : public NimBLECharacteristicCallbacks {
   uint8_t chr_;
 };
 
+class LogCb : public NimBLECharacteristicCallbacks {
+ public:
+  explicit LogCb(BleServer* s) : s_(s) {}
+  void onSubscribe(NimBLECharacteristic*, NimBLEConnInfo& info, uint16_t subValue) override {
+    s_->onLogSubscribed(info.getConnHandle(), (subValue & 1) != 0);
+  }
+
+ private:
+  BleServer* s_;
+};
+
 class StatusCb : public NimBLECharacteristicCallbacks {
  public:
   explicit StatusCb(BleServer* s) : s_(s) {}
@@ -110,7 +121,7 @@ void BleServer::stop() {
   for (uint16_t h : server_->getPeerDevices()) server_->disconnect(h);
   NimBLEDevice::deinit(true);  // deletes server, services and characteristics
   server_ = nullptr;
-  chrAuth_ = chrStatus_ = chrResult_ = chrHistory_ = nullptr;
+  chrAuth_ = chrStatus_ = chrResult_ = chrHistory_ = chrLog_ = nullptr;
   for (auto& s : slots_) s.handle.store(-1);  // disconnect callbacks may not run during deinit
   connCount_.store(0);
   syncSlots(millis());
@@ -119,6 +130,10 @@ void BleServer::stop() {
   tripReq_ = 0;
   tripDl_.abort();
   histHandle_ = -1;
+  logLen_ = 0;
+  logSent_ = 0;
+  if (logOn_ && logEn_) logEn_(false);
+  logOn_ = false;
   ringHead_.store(ringTail_.load());
   provOpen_ = false;
   memset(provKey_, 0, sizeof provKey_);
@@ -131,6 +146,7 @@ bool BleServer::startStack() {
   static WriteCb* cmdCb = new WriteCb(this, ChrCommand);
   static WriteCb* authCb = new WriteCb(this, kChrAuth);
   static StatusCb* statusCb = new StatusCb(this);
+  static LogCb* logCb = new LogCb(this);
 
   if (!NimBLEDevice::init(deviceName)) return false;
   NimBLEDevice::setMTU(kMtu);
@@ -151,7 +167,8 @@ bool BleServer::startStack() {
   chrResult_ = svc->createCharacteristic(BLE_CHR_RESULT_UUID, NIMBLE_PROPERTY::NOTIFY);
   chrHistory_ = svc->createCharacteristic(BLE_CHR_HISTORY_UUID, NIMBLE_PROPERTY::NOTIFY);
   chrAuth_ = svc->createCharacteristic(BLE_CHR_AUTH_UUID, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::NOTIFY);
-  if (!info || !chrStatus_ || !cmd || !chrResult_ || !chrHistory_ || !chrAuth_) return false;
+  chrLog_ = svc->createCharacteristic(BLE_CHR_LOG_UUID, NIMBLE_PROPERTY::NOTIFY);
+  if (!info || !chrStatus_ || !cmd || !chrResult_ || !chrHistory_ || !chrAuth_ || !chrLog_) return false;
 
   const uint8_t ver = ble::kInfoVersionAuth;
   info->setValue(&ver, 1);  // old PWAs read version 1 only and report "Firmware inkompatibel"
@@ -161,6 +178,7 @@ bool BleServer::startStack() {
   NimBLECharacteristic* status = chrStatus_;
   chrStatus_ = nullptr;  // running() only after a complete start
   status->setCallbacks(statusCb);
+  chrLog_->setCallbacks(logCb);
 
   // server start() also starts the services (NimBLE 2.x)
   if (!server_->start()) return false;
@@ -222,6 +240,15 @@ void BleServer::onSubscribed(uint16_t handle, bool on) {
   pushIn(ev);
 }
 
+void BleServer::onLogSubscribed(uint16_t handle, bool on) {
+  InEvent ev;
+  ev.type = EvSub;
+  ev.chr = ChrLog;
+  ev.len = on ? 1 : 0;
+  ev.handle = handle;
+  pushIn(ev);
+}
+
 void BleServer::pushIn(const InEvent& ev) {
   uint8_t t = ringTail_.load(std::memory_order_relaxed);
   uint8_t next = (uint8_t)((t + 1) % kRing);
@@ -257,6 +284,7 @@ void BleServer::syncSlots(uint32_t now) {
       s.sinceMs = now;
       s.state = AuthNone;
       s.statusSub = false;
+      s.logSub = false;
       s.sendStatusNow = false;
       s.prov = false;
       s.sess.reset();
@@ -361,6 +389,18 @@ void BleServer::handleCommand(ConnSlot& s, const uint8_t* d, size_t n) {
     notifyResult(ev);
     return;
   }
+  if (len >= 2 && pt[1] != 0 && pt[0] == ble::OP_CONSOLE) {
+    ev.tag = pt[1];
+    if (s.prov || !consoleHandler_) {
+      ev.result = (uint8_t)wh::CmdResult::Unsupported;
+    } else {
+      const uint8_t r = consoleHandler_(pt[0], pt + 2, (size_t)len - 2);
+      ev.result = r;
+      ev.stage = r == (uint8_t)wh::CmdResult::Ok ? ble::STAGE_DONE : ble::STAGE_FAILED;
+    }
+    notifyResult(ev);
+    return;
+  }
   if (len >= 2 && pt[1] != 0 && pt[0] == ble::OP_UPDATE) {
     ev.tag = pt[1];
     if (len != 2 || s.prov || !updateHandler_) {
@@ -441,6 +481,10 @@ void BleServer::handleIn(const InEvent& ev, uint32_t now) {
   (void)now;
   ConnSlot* s = slotFor(ev.handle);
   if (!s) return;  // link already gone
+  if (ev.type == EvSub && ev.chr == ChrLog) {
+    s->logSub = ev.len != 0;
+    return;
+  }
   if (ev.type == EvSub) {
     s->statusSub = ev.len != 0;
     if (s->statusSub && s->state == AuthReady) s->sendStatusNow = true;
@@ -558,6 +602,46 @@ void BleServer::serviceHistory(uint32_t now) {
   else if (o == Download::Stalled) historyEvent(id, ble::STAGE_FAILED, (uint8_t)wh::CmdResult::Timeout);
 }
 
+// Sends whole-line chunks to every subscribed, authenticated slot. A chunk a slot could not take stays in logBuf_
+// and is retried next tick for the slots that missed it. The source is only asked for a new chunk when none waits.
+void BleServer::serviceLog() {
+  if (!logSrc_ || !chrLog_) return;
+  bool want = false;
+  for (const auto& s : slots_) want |= s.seen >= 0 && s.state == AuthReady && s.logSub;
+  if (want != logOn_) {
+    logOn_ = want;
+    if (logEn_) logEn_(want);
+    logLen_ = 0;
+    logSent_ = 0;
+  }
+  if (!want) return;
+  size_t payload = wh::hist::kMaxChunk - kOverhead;
+  if (server_) {
+    for (const auto& s : slots_) {
+      if (s.seen < 0 || !s.logSub) continue;
+      const size_t m = server_->getPeerMTU((uint16_t)s.seen);
+      if (m >= 23 && m - 3 - kOverhead < payload) payload = m - 3 - kOverhead;
+    }
+  }
+  if (payload > sizeof logBuf_) payload = sizeof logBuf_;
+  for (int burst = 0; burst < 4; ++burst) {
+    if (logLen_ == 0) {
+      logLen_ = logSrc_(logBuf_, payload);
+      logSent_ = 0;
+      if (logLen_ == 0) return;
+    }
+    bool pending = false;
+    for (uint8_t i = 0; i < kMaxConn; ++i) {
+      ConnSlot& s = slots_[i];
+      if (s.seen < 0 || s.state != AuthReady || !s.logSub || (logSent_ & (1u << i))) continue;
+      if (sealNotify(s, chrLog_, ChrLog, logBuf_, logLen_)) logSent_ |= (uint8_t)(1u << i);
+      else pending = true;
+    }
+    if (pending) return;
+    logLen_ = 0;
+  }
+}
+
 void BleServer::serviceStatus(uint32_t now) {
   if (!provider_) return;
   uint8_t cur[ble::kStatusLen];
@@ -601,6 +685,7 @@ void BleServer::service(uint32_t now) {
   InEvent ev;
   while (popIn(ev)) handleIn(ev, now);
   serviceHistory(now);
+  serviceLog();
   serviceStatus(now);
 }
 

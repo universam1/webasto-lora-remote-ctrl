@@ -173,7 +173,7 @@ Datasheet figures ([TI SLOS346O](https://www.ti.com/lit/ds/symlink/sn65hvd230.pd
 
 The saving is about 9.6 mA at 3.3 V. Driving Rs HIGH into the 10 kOhm pull-down costs 3.3 V / 10 kOhm = 0.33 mA, so the net saving is about 9.3 mA. These are datasheet values and were not measured here. Standby keeps listening, so the CAN RX wake on GPIO33 still works. The pin must be low whenever the node transmits.
 
-Firmware: `HeaterCan::begin()` first holds TX recessive and drives Rs HIGH (standby, listen-only). `HeaterCan::install(normal)` sets Rs LOW before the TWAI driver goes to normal mode to send and HIGH again afterwards. `[env:receiver]` sets `-D CAN_RS_PIN=25 -D CAN_RX_PIN=33`. GPIO25 is no strapping pin and is RTC capable, and light sleep keeps output levels. CAN RX sits on GPIO33, labelled XTAL32 on the board (the 32 kHz crystal pin, unused because no crystal is fitted). Without firmware (boot, reset, crash) the pull-down keeps Rs low, the driver is on and TXD is held recessive.
+Firmware: `HeaterCan::begin()` first holds TX recessive and drives Rs HIGH (standby, listen-only). `HeaterCan::install(normal)` sets Rs LOW before the TWAI driver goes to normal mode to send and HIGH again afterwards. `include/project_config.h` sets `CAN_RS_PIN` 25 and `CAN_RX_PIN` 33. GPIO25 is no strapping pin and is RTC capable, and light sleep keeps output levels. CAN RX sits on GPIO33, labelled XTAL32 on the board (the 32 kHz crystal pin, unused because no crystal is fitted). Without firmware (boot, reset, crash) the pull-down keeps Rs low, the driver is on and TXD is held recessive.
 
 Status: hardware and firmware.
 

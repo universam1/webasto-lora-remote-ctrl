@@ -12,7 +12,7 @@
   var SOLAR_PV_UNKNOWN = 0xFFFF, SOLAR_YIELD_UNKNOWN = 0xFFFF, SOLAR_STATE_UNKNOWN = 0xFF, SOLAR_ERROR_UNKNOWN = 0xFF;
   var RPM_UNKNOWN = 0xFFFF, SPEED_UNKNOWN = 0xFFFF, FUEL_UNKNOWN = 0xFF, GEAR_UNKNOWN = 0xFF;
   var GEAR = { NONE: 0, HIGHER: 4 }; // derived in the firmware from rpm / speed: 0 none, 1..3, 4 = 4th or 5th
-  var OP = { HEAT: 1, STOP: 2, CLIMATE_SET: 3, CLIMATE_OFF: 4, QUERY: 5, TX_POWER: 6, HISTORY_GET: 7, TIME_SET: 8, TRIPS_GET: 0x20, UPDATE: 0x33 };
+  var OP = { HEAT: 1, STOP: 2, CLIMATE_SET: 3, CLIMATE_OFF: 4, QUERY: 5, TX_POWER: 6, HISTORY_GET: 7, TIME_SET: 8, TRIPS_GET: 0x20, UPDATE: 0x33, CONSOLE: 0x37 };
   // LoRa TX power of the connected device in dBm (not stored on the device, 10 dBm after every reboot)
   var TX_DBM_MIN = 2, TX_DBM_MAX = 20, TX_DBM_DEFAULT = 10, TX_DBM_LEGAL = 10;
   var TX_QUICK = [2, 10, 20]; // quick chips: Min, Standard, Power
@@ -182,6 +182,11 @@
     } else if (op === OP.TIME_SET) {
       var e = Math.max(0, Math.min(0xFFFFFFFF, Math.floor(args.epochS))) >>> 0;
       b = [op, cmdId, e & 255, (e >>> 8) & 255, (e >>> 16) & 255, e >>> 24];
+    } else if (op === OP.CONSOLE) {
+      var txt = String(args.text || '').trim();
+      if (!/^[a-zA-Z ]{1,15}$/.test(txt)) throw new Error(_t('Unbekannter Befehl {0}', txt));
+      b = [op, cmdId];
+      for (var i = 0; i < txt.length; i++) b.push(txt.charCodeAt(i));
     } else if ((op >= OP.HEAT && op <= OP.QUERY) || op === OP.UPDATE || op === OP.TRIPS_GET) {
       b = [op, cmdId];
     } else throw new Error(_t('Unbekannter Befehl {0}', op));

@@ -24,6 +24,7 @@ from . import profile as P
 logger = logging.getLogger("webasto-serial-debug")
 
 NAME_PREFIX = "Webasto-"
+CONSOLE_SETTLE_S = 1.5  # wait after the console result for the output lines
 MAC_RE = re.compile(r"^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$")
 
 # Board aliases from serial_link.ALIASES (kept here to avoid importing serial for BLE-only use).
@@ -122,6 +123,11 @@ def dedup_consecutive(items: list[tuple[float, bytes]]) -> list[tuple[float, byt
     return out
 
 
+def log_text(chunks: list[tuple[float, bytes]]) -> list[str]:
+    """Whole lines from the log notifications (a long line arrives split over several chunks)."""
+    return "".join(b.decode("utf-8", "replace") for _t, b in chunks).splitlines()
+
+
 def decode_status_safe(b: bytes) -> dict[str, Any]:
     try:
         return P.decode_status(b)
@@ -181,6 +187,7 @@ class Link:
         self.info: dict[str, Any] | None = None
         self.results: asyncio.Queue[bytes] = asyncio.Queue()
         self.history: list[bytes] = []
+        self.log_chunks: list[tuple[float, bytes]] = []
         self.statuses: list[tuple[float, bytes]] = []
         self.rejected = 0
         self.t0 = time.monotonic()
@@ -195,11 +202,14 @@ class Link:
                 sink(pt)
         return cb
 
-    async def subscribe(self, history: bool = False) -> None:
+    async def subscribe(self, history: bool = False, log: bool = False) -> None:
         c = self.client
         await asyncio.wait_for(c.start_notify(P.RESULT_UUID, self._sealed(A.CHR_RESULT, self.results.put_nowait)), 10)
         if history:
             await asyncio.wait_for(c.start_notify(P.HISTORY_UUID, self._sealed(A.CHR_HISTORY, self.history.append)), 10)
+        if log:
+            await asyncio.wait_for(c.start_notify(P.LOG_UUID, self._sealed(
+                A.CHR_LOG, lambda b: self.log_chunks.append((time.monotonic() - self.t0, b)))), 10)
         # Status last: the device then notifies the current status once.
         await asyncio.wait_for(c.start_notify(P.STATUS_UUID, self._sealed(
             A.CHR_STATUS, lambda b: self.statuses.append((time.monotonic() - self.t0, b)))), 10)
@@ -326,7 +336,7 @@ class BleTool:
         except Exception as e:
             logger.info("disconnect failed: %s", e)
 
-    async def _open_link(self, query: str, passphrase: str | None, history: bool = False):
+    async def _open_link(self, query: str, passphrase: str | None, history: bool = False, log: bool = False):
         """Resolve, connect, authenticate, subscribe. Returns (link, address, name); the caller
         disconnects link.client (also on error: the client is attached to the raised BleError)."""
         k, _source = self._key(passphrase)
@@ -338,7 +348,10 @@ class BleTool:
                 raise BleError(f"authentication failed at {hs['stage']}: {hs['reason']}")
             link = Link(client, hs["session"])
             link.info, link.auth_ms = hs["info"], hs["ms"]
-            await link.subscribe(history=history and link.info.get("role") == "receiver")
+            receiver = link.info.get("role") == "receiver"
+            if log and not receiver:
+                raise BleError("log and console exist on the receiver only")
+            await link.subscribe(history=history and receiver, log=log)
             return link, addr, name
         except BaseException:
             await self._disconnect(client)
@@ -389,18 +402,21 @@ class BleTool:
 
     async def command(self, query: str, op: str | int, target_c: int | None, duration_min: int | None,
                       timeout_s: float, dbm: int | None = None, max_age_min: int = 0,
-                      passphrase: str | None = None) -> dict[str, Any]:
+                      passphrase: str | None = None, text: str | None = None) -> dict[str, Any]:
         async with self.lock:
             cmd_id = next(self._cmd_ids)
-            payload = P.encode_command(op, cmd_id, target_c, duration_min, dbm, max_age_min=max_age_min)
+            payload = P.encode_command(op, cmd_id, target_c, duration_min, dbm, max_age_min=max_age_min, text=text)
             is_hist = payload[0] == P.OP["history_get"]
-            link, addr, name = await self._open_link(query, passphrase, history=is_hist)
+            is_console = payload[0] == P.OP["console"]
+            link, addr, name = await self._open_link(query, passphrase, history=is_hist, log=is_console)
             try:
                 await link.first_status()
                 await link.write_command(payload)
                 seq = await collect_results(link.results, cmd_id, timeout_s)
                 if is_hist:
                     await asyncio.sleep(0.5)  # trailing chunks
+                if is_console:
+                    await asyncio.sleep(CONSOLE_SETTLE_S)  # the output comes through the log stream
                 await asyncio.sleep(0.3)
                 res = {
                     "address": addr, "name": name, "handshake_ms": link.auth_ms, "op": P.OP_NAME[payload[0]],
@@ -417,6 +433,34 @@ class BleTool:
                 }
                 if is_hist:
                     res["history"] = summarize_history(link.history)
+                if is_console:
+                    res["output"] = log_text(link.log_chunks)
+                return res
+            finally:
+                await self._disconnect(link.client)
+
+    async def log(self, query: str, seconds: float, grep: str | None = None, text: str | None = None,
+                  passphrase: str | None = None) -> dict[str, Any]:
+        """Subscribe to the receiver's log stream for `seconds`. `text` is an optional console command sent right
+        after subscribing (status | can | can wake | update | txpower <v>). A subscription keeps the receiver awake."""
+        rx = re.compile(grep) if grep else None
+        async with self.lock:
+            link, addr, name = await self._open_link(query, passphrase, log=True)
+            try:
+                res: dict[str, Any] = {"address": addr, "name": name, "seconds": seconds}
+                if text:
+                    cmd_id = next(self._cmd_ids)
+                    await link.first_status()
+                    await link.write_command(P.encode_command("console", cmd_id, text=text))
+                    seq = await collect_results(link.results, cmd_id, 10)
+                    res["command"] = {"text": text, "sequence": seq["sequence"], "timed_out": seq["timed_out"]}
+                await asyncio.sleep(seconds)
+                lines = log_text(link.log_chunks)
+                if rx:
+                    lines = [l for l in lines if rx.search(l)]
+                res.update({"handshake_ms": link.auth_ms, "lines": len(lines), "log": lines,
+                            "dropped_markers": sum(1 for l in lines if l.startswith("[log] dropped")),
+                            "rejected_frames": link.rejected})
                 return res
             finally:
                 await self._disconnect(link.client)

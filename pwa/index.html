@@ -308,6 +308,16 @@
       <p class="hint">Den Key zeigt VictronConnect unter Produktinfo, Instant Readout. Er wird nur an das Gerät gesendet und nicht auf diesem Telefon gespeichert.</p>
       <div class="cmdline" id="victronStatus" aria-live="polite"></div>
     </div>
+    <div class="card" id="logCard" hidden>
+      <h2>Log</h2>
+      <div class="btns"><button type="button" id="logToggle" class="primary">Log starten</button></div>
+      <div class="btns"><button type="button" id="logStatus">status</button> <button type="button" id="logCan">can</button> <button type="button" id="logWake" class="danger-o">can wake</button></div>
+      <label class="field" for="logFilter">Filter (Tag, z. B. can)
+        <input type="text" id="logFilter" class="txt mono" autocomplete="off" autocapitalize="off" spellcheck="false">
+      </label>
+      <pre id="logOut" class="mono" style="max-height:50vh;overflow:auto;white-space:pre-wrap;font-size:12px"></pre>
+      <p class="hint">Solange das Log läuft, bleibt der Receiver wach.</p>
+    </div>
     <div class="card" id="fwCard" hidden>
       <h2>Firmware</h2>
       <div class="sub" id="fwInfo"></div>

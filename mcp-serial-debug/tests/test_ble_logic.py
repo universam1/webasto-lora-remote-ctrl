@@ -30,6 +30,11 @@ def test_is_webasto():
     assert not B.is_webasto("Phone", ["0000180f-0000-1000-8000-00805f9b34fb"])
 
 
+def test_log_text_joins_split_lines():
+    chunks = [(0.1, b"[can] a\n[ctrl] long "), (0.2, b"line\n"), (0.3, b"[log] dropped 2\n")]
+    assert B.log_text(chunks) == ["[can] a", "[ctrl] long line", "[log] dropped 2"]
+
+
 def _feed(q, items, delay=0.01):
     async def go():
         for it in items:

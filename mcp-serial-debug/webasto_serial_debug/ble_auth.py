@@ -33,6 +33,7 @@ PROOF_LEN = 1 + MAC_LEN
 TO_CLIENT, TO_SERVER = 0x53, 0x43
 # AAD byte per characteristic (the last digit of the UUID's first group).
 CHR_INFO, CHR_STATUS, CHR_COMMAND, CHR_RESULT, CHR_HISTORY = 2, 3, 4, 5, 6
+CHR_LOG = 8
 
 
 class AuthError(RuntimeError):

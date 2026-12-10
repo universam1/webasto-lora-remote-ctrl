@@ -246,8 +246,8 @@ Options are `-D` flags in `build_flags` of the environment, or `#define`s before
 | `ENABLE_MQTT_CONTROL` | receiver | 1 in `[env:receiver]` | Compiles WiFi, MQTT and `netTask`. Related flags: [mqtt-ha.md](mqtt-ha.md). |
 | `HEATER_TRANSPORT_WBUS` | receiver | undefined (CAN), 1 in `[env:receiver_wbus]` | Selects W-BUS instead of CAN. Pins and related flags: [wbus.md](wbus.md). |
 | `CAN_ALLOW_TX` | receiver, cansniffer | 1 on the receiver, 0 on the sniffer | 0 builds a listen-only unit: no frame is sent and a command that needs the bus fails with NoBus. Use it for the first test in a car. |
-| `CAN_TX_PIN`, `CAN_RX_PIN` | receiver, cansniffer | 32 and 25 in `project_config.h`, RX 33 in `[env:receiver]` (sniffer: 11, 9) | CAN pins. Pin table: [hw/README.md](hw/README.md). |
-| `CAN_RS_PIN` | receiver, cansniffer | -1 in `project_config.h`, 25 in `[env:receiver]`, -1 in the sniffer | Transceiver Rs pin: HIGH while listening, LOW while sending. -1 means not wired. See [power.md](power.md), section Rs pin wiring. |
+| `CAN_TX_PIN`, `CAN_RX_PIN` | receiver, cansniffer | 32 and 33 in `project_config.h` (sniffer: 11, 9) | CAN pins. Pin table: [hw/README.md](hw/README.md). |
+| `CAN_RS_PIN` | receiver, cansniffer | 25 in `project_config.h`, -1 in the sniffer | Transceiver Rs pin: HIGH while listening, LOW while sending. -1 means not wired. See [power.md](power.md), section Rs pin wiring. |
 | `CAN_BITRATE` | receiver, cansniffer | 100000 | The receiver accepts only 100000 and stops the build for any other value. |
 | `CAN_WAKE_POLL`, `CAN_WAKE_INTERVAL_MS` | receiver | 1, 60000 | Bus wake poll for the status. See [can/webasto.md](can/webasto.md). |
 | `CAN_TX_SINGLE_SHOT` | receiver | 0 | 1 sends each CAN frame once, without hardware retransmission. |

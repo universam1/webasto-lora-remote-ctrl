@@ -14,7 +14,7 @@
     PASSPHRASE_ALPHABET: 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', PASSPHRASE_LEN: 24,
     HELLO: 1, CHALLENGE: 2, PROOF: 3, OK: 4, FAIL: 5,
     TO_CLIENT: 0x53, TO_SERVER: 0x43,
-    CHR: { info: 2, status: 3, command: 4, result: 5, history: 6 }
+    CHR: { info: 2, status: 3, command: 4, result: 5, history: 6, log: 8 }
   };
 
   function u8(x) {

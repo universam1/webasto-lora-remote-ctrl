@@ -346,3 +346,10 @@ test('a 48-byte buffer is a valid status without solar', () => {
   const longer = new Uint8Array(48); longer.set(P.hexToBytes(V.bleStatusV1[1].hex).slice(0, 48));
   assert.strictEqual(P.parseStatus(longer).solar, null);
 });
+
+test('encodeCommand CONSOLE carries the ASCII command and rejects anything else', () => {
+  const P = require('../parser.js');
+  assert.deepStrictEqual(Array.from(P.encodeCommand(P.OP.CONSOLE, 9, { text: 'can wake' })), [0x37, 9, ...Buffer.from('can wake')]);
+  assert.throws(() => P.encodeCommand(P.OP.CONSOLE, 9, { text: 'a;b' }));
+  assert.throws(() => P.encodeCommand(P.OP.CONSOLE, 9, { text: '' }));
+});
