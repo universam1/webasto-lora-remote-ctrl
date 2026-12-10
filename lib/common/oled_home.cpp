@@ -1,6 +1,8 @@
 #include "oled_home.h"
 
-// Fonts: 7x13B_tr (state, labels), 6x12_tr (sentences, help), 5x8_tr (long sentences),
+#include <string.h>
+
+// Fonts: 7x13B_tr (state, labels), 6x12_tr (sentences, help; 21 characters per line, see wh::kOledCols),
 // logisoso32_tn / 24_tn (numbers), logisoso16_tr (short words in large type).
 namespace {
 constexpr int kW = 128;
@@ -55,10 +57,40 @@ int drawIcons(U8G2& d, uint8_t icons, uint8_t radioBars, uint8_t wifiArcs) {
   return x + 12;
 }
 
-void drawFit(U8G2& d, const char* s, int y, int maxW) {
+// Centered 6x12 text, one line or two separated by '\n' (12 px apart). Font position top.
+void drawLines(U8G2& d, const char* s, int y) {
   d.setFont(u8g2_font_6x12_tr);
-  if (d.getStrWidth(s) > maxW) d.setFont(u8g2_font_5x8_tr);
-  d.drawStr(centerX(d.getStrWidth(s)), y, s);
+  char line[48];
+  while (*s) {
+    size_t n = 0;
+    while (s[n] && s[n] != '\n' && n + 1 < sizeof(line)) n++;
+    memcpy(line, s, n);
+    line[n] = 0;
+    d.drawStr(centerX(d.getStrWidth(line)), y, line);
+    y += 12;
+    s += n;
+    if (*s == '\n') s++;
+  }
+}
+
+// One tile of the two-tile home screen: small label on top, whole degrees large, the decimal small at the
+// baseline to their right and the unit above the decimal.
+void drawTile(U8G2& d, int x0, const char* label, const char* value, const char* dec) {
+  constexpr int kTileW = kW / 2;
+  d.setFontPosTop();
+  d.setFont(u8g2_font_6x12_tr);
+  d.drawStr(x0 + (kTileW - d.getStrWidth(label)) / 2, 11, label);  // glyphs 11..20, digits start at 23
+  d.setFontPosBaseline();
+  d.setFont(u8g2_font_7x13B_tr);
+  const int decW = d.getStrWidth(dec);  // 7 px per glyph: ",3" = 14 px
+  d.setFont(u8g2_font_logisoso24_tn);   // 15 px per digit and minus: "-12" = 45 px, plus 2 + 14 = 61 px of 62
+  if (d.getStrWidth(value) + 2 + decW > kTileW - 2) d.setFont(u8g2_font_logisoso20_tn);
+  const int w = d.getStrWidth(value);
+  const int x = x0 + (kTileW - (w + 2 + decW)) / 2;
+  d.drawStr(x, kValueBase, value);
+  d.setFont(u8g2_font_7x13B_tr);
+  d.drawStr(x + w + 2, kValueBase, dec);
+  d.drawStr(x + w + 2, kValueBase - 17, "C");
 }
 }  // namespace
 
@@ -80,9 +112,9 @@ void OledHome::drawHome(const wh::HomeInput& in) {
     d.setFontPosBaseline();
     d.setFont(u8g2_font_logisoso16_tr);
     if (d.getStrWidth(t.errTitle) > kW) d.setFont(u8g2_font_7x13B_tr);
-    d.drawStr(centerX(d.getStrWidth(t.errTitle)), 40, t.errTitle);
+    d.drawStr(centerX(d.getStrWidth(t.errTitle)), 34, t.errTitle);  // 16 px tall: 18..34, below the status row
     d.setFontPosTop();
-    drawFit(d, t.errHint, kSubY, kW);
+    drawLines(d, t.errHint, strchr(t.errHint, '\n') ? 39 : 46);  // two lines: 39..51 and 51..63
     d.setDrawColor(1);
     d.sendBuffer();
     return;
@@ -94,35 +126,35 @@ void OledHome::drawHome(const wh::HomeInput& in) {
   if (d.getStrWidth(t.status) > iconsX - 2) d.setFont(u8g2_font_6x12_tr);
   d.drawStr(0, 0, t.status);
 
-  // Big value, unit and side text.
-  d.setFontPosBaseline();
-  d.setFont(u8g2_font_7x13B_tr);
-  const int unitW = t.unit[0] ? d.getStrWidth(t.unit) + 2 : 0;
-  d.setFont(u8g2_font_logisoso32_tn);
-  int w = d.getStrWidth(t.value);
-  const bool hasSide = t.side1[0] || t.side2[0];
-  const int sideW = hasSide ? 44 : 0;
-  if (w + unitW + sideW > kW) {
-    d.setFont(u8g2_font_logisoso24_tn);
-    w = d.getStrWidth(t.value);
-  }
-  const int x = hasSide ? 2 : centerX(w + unitW);
-  d.drawStr(x, kValueBase, t.value);
-  if (t.unit[0]) {
+  if (t.tiles) {  // interior left, outside right, 64 px each
+    drawTile(d, 0, t.tileLabel[0], t.tileValue[0], t.tileDec[0]);
+    drawTile(d, kW / 2, t.tileLabel[1], t.tileValue[1], t.tileDec[1]);
+  } else {  // Big value, unit and side text.
+    d.setFontPosBaseline();
     d.setFont(u8g2_font_7x13B_tr);
-    d.drawStr(x + w + 2, kValueBase - 17, t.unit);
-  }
-  if (hasSide) {
-    d.setFont(u8g2_font_6x12_tr);
-    if (t.side1[0]) d.drawStr(kW - d.getStrWidth(t.side1) - 1, kValueBase - 22, t.side1);
-    if (t.side2[0]) {
+    const int unitW = t.unit[0] ? d.getStrWidth(t.unit) + 2 : 0;
+    d.setFont(u8g2_font_logisoso32_tn);
+    int w = d.getStrWidth(t.value);
+    const bool hasSide = t.side1[0];
+    const int sideW = hasSide ? 44 : 0;
+    if (w + unitW + sideW > kW) {
+      d.setFont(u8g2_font_logisoso24_tn);
+      w = d.getStrWidth(t.value);
+    }
+    const int x = hasSide ? 2 : centerX(w + unitW);
+    d.drawStr(x, kValueBase, t.value);
+    if (t.unit[0]) {
       d.setFont(u8g2_font_7x13B_tr);
-      d.drawStr(kW - d.getStrWidth(t.side2) - 1, kValueBase - 6, t.side2);
+      d.drawStr(x + w + 2, kValueBase - 17, t.unit);
+    }
+    if (hasSide) {
+      d.setFont(u8g2_font_6x12_tr);
+      d.drawStr(kW - d.getStrWidth(t.side1) - 1, kValueBase - 22, t.side1);
     }
   }
 
   d.setFontPosTop();
-  if (t.sub[0]) drawFit(d, t.sub, kSubY, kW);
+  if (t.sub[0]) drawLines(d, t.sub, kSubY);
   d.sendBuffer();
 }
 
@@ -154,7 +186,7 @@ void OledHome::drawPage(const wh::PageText& t, uint8_t dots, uint8_t cur) {
   }
 
   d.setFontPosTop();
-  if (t.sub[0]) drawFit(d, t.sub, kSubY, kW);
+  if (t.sub[0]) drawLines(d, t.sub, kSubY);
   if (dots > 1) {
     const int pitch = 8;
     const int x0 = kW - 3 - (dots - 1) * pitch;
@@ -254,7 +286,7 @@ void OledHome::drawOverlay(const wh::OledOverlay& o) {
   if (d.getStrWidth(o.title) > kW) d.setFont(u8g2_font_7x13B_tr);
   d.drawStr(centerX(d.getStrWidth(o.title)), o.kind == wh::OverlayKind::Busy ? 34 : 42, o.title);
   d.setFontPosTop();
-  if (o.sub[0]) drawFit(d, o.sub, 50, kW);
+  if (o.sub[0]) drawLines(d, o.sub, 50);
   d.setDrawColor(1);
   d.sendBuffer();
 }

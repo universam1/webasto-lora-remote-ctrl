@@ -15,6 +15,10 @@
 //           sleeps again and the next peek waits 10 s, doubling up to 60 s.
 //  Active:  LoRa, button, MQTT or BLE. BLE on. Back to Sleep after activeIdleMs without
 //           activity; heater running/run-on, climate start and a BLE connection count as activity.
+//           vehicleOn (ignition on, engine running or not) holds Active without a time limit. After it
+//           drops, Active ends vehicleOffHoldMs (30 s) later instead of activeIdleMs. Other activity
+//           (button, LoRa, MQTT, BLE, heater) ends this short wait: activeIdleMs counts from it again.
+//           A cold boot without ignition sleeps after activeIdleMs.
 // Times are wrap-safe 32 bit milliseconds; all intervals must stay below 2^31 ms.
 #include <stdint.h>
 
@@ -29,6 +33,8 @@ struct PowerParams {
   uint32_t listenMs = 6000;
   uint32_t publishWaitMs = 10000;
   uint32_t activeIdleMs = 10UL * 60000UL;
+  // Active ends this long after the ignition went off (vehicleOn dropped) instead of after activeIdleMs.
+  uint32_t vehicleOffHoldMs = 30UL * 1000UL;
   // A CAN RX wake is ignored this long after a passive window ended, so a bus kept awake by
   // another unit does not start one window after the other.
   uint32_t canWakeHoldoffMs = 10UL * 60000UL;
@@ -48,8 +54,8 @@ struct PowerInputs {
   bool forceSleep = false;  // bench: leave Active now instead of after activeIdleMs (ignored while the heater is busy)
   // Levels.
   bool heaterBusy = false;  // Heating, RunOn or a pending start
-  // Engine running, or ignition on for less than 10 min, from fresh 0x575 frames only (never from an old value).
-  // Brings the receiver to Active and holds it there like heaterBusy.
+  // Ignition on (engine running or not) in a fresh 0x575 frame, never from an old value.
+  // Brings the receiver to Active and holds it there like heaterBusy; vehicleOffHoldMs after it drops.
   bool vehicleOn = false;
   bool bleConnected = false;
   bool wifiConnected = false;
@@ -78,6 +84,42 @@ inline uint32_t wifiRetryDelayMs(uint8_t fails, const PowerParams& p) {
   return d < p.passiveIntervalMs ? d : p.passiveIntervalMs;
 }
 
+// Rising edge of vehicleOn: one action (bus wake request and a forced status) per ignition-on, as if a person had
+// asked for a query. The action fires settleMs after the edge so the frames after 0x575 (odometer, outside
+// temperature, voltage) are in the snapshot, and at most once per minGapMs. A drop of vehicleOn inside the settle
+// time cancels it.
+struct VehicleEdgeParams {
+  uint32_t settleMs = 2000;
+  uint32_t minGapMs = 10UL * 60000UL;
+};
+
+class VehicleEdge {
+ public:
+  explicit VehicleEdge(const VehicleEdgeParams& p = VehicleEdgeParams()) : p_(p) {}
+
+  // true once when the action is due.
+  bool step(uint32_t now, bool vehicleOn) {
+    if (vehicleOn && !prev_ && (!haveFired_ || (uint32_t)(now - lastFire_) >= p_.minGapMs)) {
+      pending_ = true;
+      pendingAt_ = now;
+    }
+    prev_ = vehicleOn;
+    if (!vehicleOn) pending_ = false;
+    if (pending_ && (uint32_t)(now - pendingAt_) >= p_.settleMs) {
+      pending_ = false;
+      haveFired_ = true;
+      lastFire_ = now;
+      return true;
+    }
+    return false;
+  }
+
+ private:
+  VehicleEdgeParams p_;
+  bool prev_ = false, pending_ = false, haveFired_ = false;
+  uint32_t pendingAt_ = 0, lastFire_ = 0;
+};
+
 class PowerPolicy {
  public:
   explicit PowerPolicy(const PowerParams& p = PowerParams()) : p_(p) {}
@@ -91,12 +133,20 @@ class PowerPolicy {
     peekBackoffMs_ = p_.peekBackoffMinMs;
     nextPeek_ = now;
     peeking_ = false;
+    vehicleSeen_ = false;
   }
 
   PowerOutputs step(const PowerInputs& in) {
     PowerOutputs out;
     const bool userWake = in.wakeLora || in.wakeButton || in.wakeMqtt || in.bleConnected;
-    if (userWake || in.heaterBusy || in.vehicleOn) lastActivity_ = in.now;
+    if (userWake || in.heaterBusy) {
+      lastActivity_ = in.now;
+      vehicleSeen_ = false;  // other activity: the normal idle time counts from here
+    }
+    if (in.vehicleOn) {
+      lastActivity_ = in.now;
+      vehicleSeen_ = true;  // from now on the ignition-off wait (vehicleOffHoldMs) replaces activeIdleMs
+    }
 
     if (userWake && state_ != PowerState::Active) state_ = PowerState::Active;
     if (in.vehicleOn && state_ != PowerState::Active) {
@@ -104,10 +154,12 @@ class PowerPolicy {
       peekBackoffMs_ = p_.peekBackoffMinMs;
     }
     if (in.forceSleep && !userWake && !in.heaterBusy && state_ == PowerState::Active) state_ = PowerState::Sleep;
+    if (state_ == PowerState::Sleep) vehicleSeen_ = false;  // the short wait belongs to one Active period
 
     switch (state_) {
       case PowerState::Active:
-        if (!in.heaterBusy && !in.vehicleOn && !in.bleConnected && since(in.now, lastActivity_) >= p_.activeIdleMs)
+        if (!in.heaterBusy && !in.vehicleOn && !in.bleConnected &&
+            since(in.now, lastActivity_) >= (vehicleSeen_ ? p_.vehicleOffHoldMs : p_.activeIdleMs))
           state_ = PowerState::Sleep;
         break;
       case PowerState::Sleep:
@@ -211,6 +263,7 @@ class PowerPolicy {
 
   PowerParams p_;
   PowerState state_ = PowerState::Active;
+  bool vehicleSeen_ = false;
   Phase phase_ = Phase::WaitWifi;
   uint32_t phaseStart_ = 0;
   uint32_t lastActivity_ = 0;

@@ -121,6 +121,9 @@ void powerTaskFn(void*) {
 #ifdef RX_ACTIVE_IDLE_MS
   params.activeIdleMs = RX_ACTIVE_IDLE_MS;  // bench: do not wait 10 min for the first sleep
 #endif
+#ifdef RX_VEHICLE_OFF_HOLD_MS
+  params.vehicleOffHoldMs = RX_VEHICLE_OFF_HOLD_MS;  // bench: other wait than 30 s after the ignition went off
+#endif
 #ifdef RX_PASSIVE_INTERVAL_MS
   params.passiveIntervalMs = RX_PASSIVE_INTERVAL_MS;  // bench: do not wait 12 h for a passive window
 #endif

@@ -39,7 +39,13 @@ struct HomeInput {
   bool snrValid = false;     // SNR of that same packet
   int8_t snr_dB = 0;
   int8_t wifiRssi_dBm = 0;   // receiver: WiFi RSSI while associated, 0 unknown
+  bool linkPage = true;      // show the Link page (sender: RSSI and own cell; receiver: false)
 };
+
+// Width of the 6x12 sentence font: 21 characters in 128 px. Every sentence and every wrapped line stays within it.
+constexpr size_t kOledCols = 21;
+// The status line shares its row with up to four icons (48 px): 13 characters of 6x12 remain.
+constexpr size_t kOledStatusCols = 13;
 
 // Icons in the status line (right aligned, in this order).
 enum : uint8_t { kIconRadio = 1, kIconWifi = 2, kIconBle = 4, kIconWarn = 8 };
@@ -48,15 +54,18 @@ struct HomeText {
   char status[24];   // state in plain words
   char value[12];    // big value
   char unit[4];      // unit next to it
-  char side1[12];    // small text right of the value ("Ziel", "Aussen", "Innen")
-  char side2[12];    // second small line ("22C")
-  char sub[40];      // one explaining sentence
+  char side1[12];    // small text right of the single value ("Innen", "Aussen")
+  bool tiles;        // interior and outside known: two tiles of 64 px instead of one big value
+  char tileLabel[2][8];  // tiles: "Innen", "Aussen"
+  char tileValue[2][8];  // tiles: whole degrees, large ("-12")
+  char tileDec[2][4];    // tiles: the decimal, small next to the degrees (",3")
+  char sub[40];      // one sentence, at most kOledCols characters
   uint8_t icons;
   uint8_t radioBars;  // 0..4 filled bars of the radio icon, from rssi_dBm (0 = no RSSI known)
   uint8_t wifiArcs;   // 1..3 arcs of the WiFi icon (plus the dot), from wifiRssi_dBm (3 when unknown)
   bool alert;        // full screen inverted
   char errTitle[16]; // alert: error name
-  char errHint[40];  // alert: what to do
+  char errHint[48];  // alert: what to do, one or two lines separated by '\n', each at most kOledCols characters
 };
 
 namespace home_detail {
@@ -76,17 +85,42 @@ inline const char* errorHint(uint8_t code) {
   }
 }
 
+// Status line texts, at most kOledStatusCols characters.
 inline const char* climateWords(ClimateStatus s) {
   switch (s) {
-    case ClimateStatus::Idle: return UI_TXT("Klima: am Ziel", "Climate: on target");
-    case ClimateStatus::Starting: return UI_TXT("Klima: startet", "Climate: starting");
-    case ClimateStatus::HeaterRunning: return UI_TXT("Klima: heizt", "Climate: heating");
-    case ClimateStatus::Pause: return UI_TXT("Klima: Pause", "Climate: pause");
-    case ClimateStatus::SensorFault: return UI_TXT("Klima: Fuehler?", "Climate: sensor?");
-    case ClimateStatus::LowBoardBattery: return UI_TXT("Klima: Boardbatt.", "Climate: board batt.");
-    case ClimateStatus::Failed: return UI_TXT("Klima: Fehler", "Climate: failed");
+    case ClimateStatus::Idle: return UI_TXT("Klima am Ziel", "Climate ok");
+    case ClimateStatus::Starting: return UI_TXT("Klima startet", "Climate start");
+    case ClimateStatus::HeaterRunning: return UI_TXT("Klima heizt", "Climate heat");
+    case ClimateStatus::Pause: return UI_TXT("Klima Pause", "Climate pause");
+    case ClimateStatus::SensorFault: return UI_TXT("Klima Fuehler", "Sensor fault");
+    case ClimateStatus::LowBoardBattery: return UI_TXT("Klima Batt.", "Low battery");
+    case ClimateStatus::Failed: return UI_TXT("Klima Fehler", "Climate fail");
     default: return UI_TXT("Klima aktiv", "Climate on");
   }
+}
+
+// Copies src and, when it is longer than kOledCols, breaks it at the last space that leaves the first line
+// within kOledCols ('\n' between the lines). The second line is cut at kOledCols. Without a space the break is hard.
+inline void wrapHint(char* dst, size_t n, const char* src) {
+  if (n == 0) return;
+  const size_t len = strlen(src);
+  if (len <= kOledCols) {
+    oled_detail::setStr(dst, n, src);
+    return;
+  }
+  size_t brk = kOledCols;  // hard break when there is no space
+  for (size_t i = kOledCols; i > 0; i--) {
+    if (src[i] == ' ') {
+      brk = i;
+      break;
+    }
+  }
+  size_t o = 0;
+  for (size_t i = 0; i < brk && o + 1 < n; i++) dst[o++] = src[i];
+  if (o + 1 < n) dst[o++] = '\n';
+  size_t rest = brk + (src[brk] == ' ' ? 1 : 0);
+  for (size_t c = 0; src[rest] && c < kOledCols && o + 1 < n; rest++, c++) dst[o++] = src[rest];
+  dst[o] = 0;
 }
 
 inline void fmtLeft(char* dst, size_t n, unsigned minutes) {
@@ -94,14 +128,23 @@ inline void fmtLeft(char* dst, size_t n, unsigned minutes) {
   else snprintf(dst, n, UI_TXT("noch %u min", "%u min left"), minutes);
 }
 
-// "2,1 kW" from 1000 W, "850 W" below.
-inline void fmtPower(char* dst, size_t n, unsigned w) {
+// Big value and unit of a power page: "2,1" kW from 1000 W, "850" W below.
+inline void fmtPowerBig(char* val, size_t vn, char* unit, size_t un, unsigned w) {
   if (w >= 1000) {
     const unsigned tenths = (w + 50u) / 100u;
-    snprintf(dst, n, "%u" UI_DEC_FMT "%u kW", tenths / 10u, tenths % 10u);
+    snprintf(val, vn, "%u" UI_DEC_FMT "%u", tenths / 10u, tenths % 10u);
+    setStr(unit, un, "kW");
   } else {
-    snprintf(dst, n, "%u W", w);
+    snprintf(val, vn, "%u", w);
+    setStr(unit, un, "W");
   }
+}
+
+// Home tile: whole degrees ("-12", "-0" below zero) and the decimal (",3") from tenths of a degree.
+inline void fmtTile(char* ip, size_t in, char* dec, size_t dn, int dC) {
+  const unsigned a = (unsigned)(dC < 0 ? -dC : dC);
+  snprintf(ip, in, "%s%u", dC < 0 ? "-" : "", a / 10u);
+  snprintf(dec, dn, UI_DEC_FMT "%u", a % 10u);
 }
 
 }  // namespace home_detail
@@ -130,7 +173,6 @@ inline HomeText formatHome(const HomeInput& in) {
   HomeText t;
   memset(&t, 0, sizeof(t));
   const OledInput& p = in.p;
-  char tmp[16];
 
   // Icons.
   if (in.loraOk && !in.stale && in.haveData) t.icons |= kIconRadio;
@@ -142,9 +184,9 @@ inline HomeText formatHome(const HomeInput& in) {
   if (err || !in.loraOk || in.busFault || in.stale) t.icons |= kIconWarn;
 
   if (!in.haveData) {
-    setStr(t.status, sizeof(t.status), UI_TXT("Warte auf Daten", "Waiting for data"));
+    setStr(t.status, sizeof(t.status), UI_TXT("Keine Daten", "No data"));
     setStr(t.value, sizeof(t.value), "--");
-    setStr(t.sub, sizeof(t.sub), in.loraOk ? UI_TXT("Noch kein Status empfangen", "No status received yet")
+    setStr(t.sub, sizeof(t.sub), in.loraOk ? UI_TXT("Noch kein Status", "No status yet")
                                            : UI_TXT("Funkmodul defekt", "Radio module fault"));
     return t;
   }
@@ -153,7 +195,7 @@ inline HomeText formatHome(const HomeInput& in) {
     t.alert = true;
     setStr(t.status, sizeof(t.status), UI_TXT("Fehler", "Error"));
     setStr(t.errTitle, sizeof(t.errTitle), oled_detail::errorText(p.errorCode));
-    setStr(t.errHint, sizeof(t.errHint), errorHint(p.errorCode));
+    wrapHint(t.errHint, sizeof(t.errHint), errorHint(p.errorCode));
     return t;
   }
 
@@ -175,11 +217,13 @@ inline HomeText formatHome(const HomeInput& in) {
   if (p.interiorValid) {
     fmtTenths(t.value, sizeof(t.value), p.interior_dC);
     setStr(t.unit, sizeof(t.unit), "C");
-    if (p.climateActive) {
-      setStr(t.side1, sizeof(t.side1), UI_TXT("Ziel", "Target"));
-      snprintf(t.side2, sizeof(t.side2), "%uC", (unsigned)p.climateTargetC);
-    } else {
-      setStr(t.side1, sizeof(t.side1), UI_TXT("Innen", "Inside"));
+    setStr(t.side1, sizeof(t.side1), UI_TXT("Innen", "Inside"));
+    if (p.outsideValid) {  // both known: two tiles, whole degrees large and the decimal small
+      t.tiles = true;
+      setStr(t.tileLabel[0], sizeof(t.tileLabel[0]), UI_TXT("Innen", "In"));
+      fmtTile(t.tileValue[0], sizeof(t.tileValue[0]), t.tileDec[0], sizeof(t.tileDec[0]), p.interior_dC);
+      setStr(t.tileLabel[1], sizeof(t.tileLabel[1]), UI_TXT("Aussen", "Out"));
+      fmtTile(t.tileValue[1], sizeof(t.tileValue[1]), t.tileDec[1], sizeof(t.tileDec[1]), p.outside_dC);
     }
   } else if (p.outsideValid) {
     fmtTenths(t.value, sizeof(t.value), p.outside_dC);
@@ -195,28 +239,21 @@ inline HomeText formatHome(const HomeInput& in) {
   } else if (in.busFault) {
     setStr(t.sub, sizeof(t.sub), in.faultDetail == 4 ? UI_TXT("W-Bus gestoert", "W-Bus fault") : UI_TXT("CAN-Bus gestoert", "CAN bus fault"));
   } else if (in.stale) {
-    setStr(t.sub, sizeof(t.sub), UI_TXT("Funk zum Fahrzeug schwach", "Weak link to the vehicle"));
+    setStr(t.sub, sizeof(t.sub), UI_TXT("Funk zum Auto schwach", "Weak link to vehicle"));
   } else if (in.assumed) {
-    setStr(t.sub, sizeof(t.sub), UI_TXT("Bus schlaeft, geschaetzt", "Bus asleep, estimated"));
-  } else if (p.phase == HeaterPhase::Heating) {
-    char pw[12];
-    fmtPower(pw, sizeof(pw), p.powerW);
-    if (p.climateActive && p.climateRemainingMin > 0) {
+    setStr(t.sub, sizeof(t.sub), UI_TXT("Bus ruht, geschaetzt", "Bus asleep, estimated"));
+  } else if (p.climateActive) {  // "Ziel 22C, noch 40 min"; the heating power is on the Heater page
+    char target[16];
+    snprintf(target, sizeof(target), UI_TXT("Ziel %uC", "Goal %uC"), (unsigned)p.climateTargetC);
+    if (p.climateRemainingMin > 0) {
       char left[16];
       fmtLeft(left, sizeof(left), p.climateRemainingMin);
-      snprintf(t.sub, sizeof(t.sub), UI_TXT("Heizt %s, %s", "Heating %s, %s"), pw, left);
+      snprintf(t.sub, sizeof(t.sub), "%s, %s", target, left);
     } else {
-      snprintf(t.sub, sizeof(t.sub), UI_TXT("Heizt mit %s", "Heating at %s"), pw);
+      setStr(t.sub, sizeof(t.sub), target);
     }
-  } else if (p.climateActive && p.climateRemainingMin > 0) {
-    fmtLeft(t.sub, sizeof(t.sub), p.climateRemainingMin);
-  } else if (p.phase == HeaterPhase::RunOn) {
-    if (p.coolant_dC != kUnknownDC) {
-      snprintf(tmp, sizeof(tmp), "%d", roundDeg(p.coolant_dC));
-      snprintf(t.sub, sizeof(t.sub), UI_TXT("Kuehlt ab, Wasser %sC", "Cooling down, water %sC"), tmp);
-    } else {
-      setStr(t.sub, sizeof(t.sub), UI_TXT("Kuehlt ab", "Cooling down"));
-    }
+  } else if (p.phase == HeaterPhase::RunOn) {  // the coolant temperature is on the Temps page
+    setStr(t.sub, sizeof(t.sub), UI_TXT("Kuehlt ab", "Cooling down"));
   } else if (p.phase == HeaterPhase::Off) {
     setStr(t.sub, sizeof(t.sub), UI_TXT("Lang druecken: Menue", "Hold the button: menu"));
   }
@@ -225,14 +262,15 @@ inline HomeText formatHome(const HomeInput& in) {
 
 // ---- Extra pages (short button press) ------------------------------------------------------------
 
-enum class HomePage : uint8_t { Home, Heater, Fuel, Temps, Starter, Board, Link, Wifi, Count };
+enum class HomePage : uint8_t { Home, Solar, Heater, Fuel, Temps, Starter, Board, Link, Wifi, Count };
 
-// A page without data is skipped. Home and Link always exist.
+// A page without data is skipped. Home always exists, Link on the sender (the receiver sets linkPage = false).
 inline bool homePageAvailable(HomePage pg, const HomeInput& in) {
   const OledInput& p = in.p;
   switch (pg) {
-    case HomePage::Home:
-    case HomePage::Link: return true;
+    case HomePage::Home: return true;
+    case HomePage::Link: return in.linkPage;
+    case HomePage::Solar: return in.pvValid;  // from the receiver's own Victron link, no LoRa status needed
     case HomePage::Board: return in.boardValid;  // from the receiver's own Victron link, no LoRa status needed
     case HomePage::Wifi: return in.net != HomeNet::None;
     default: break;
@@ -278,20 +316,16 @@ inline PageText formatHomePage(HomePage pg, const HomeInput& in) {
   PageText t;
   memset(&t, 0, sizeof(t));
   const OledInput& p = in.p;
-  char tmp[16];
-  size_t len = 0;
   switch (pg) {
     case HomePage::Heater:
       setStr(t.title, sizeof(t.title), UI_TXT("HEIZUNG", "HEATER"));
-      if (p.powerW >= 1000) {
-        const unsigned tenths = ((unsigned)p.powerW + 50u) / 100u;
-        snprintf(t.value, sizeof(t.value), "%u" UI_DEC_FMT "%u", tenths / 10u, tenths % 10u);
-        setStr(t.unit, sizeof(t.unit), "kW");
-      } else {
-        snprintf(t.value, sizeof(t.value), "%u", (unsigned)p.powerW);
-        setStr(t.unit, sizeof(t.unit), "W");
-      }
+      fmtPowerBig(t.value, sizeof(t.value), t.unit, sizeof(t.unit), p.powerW);
       oled_detail::fmtRate(t.sub, sizeof(t.sub), p.fuelRate_mlph);
+      break;
+    case HomePage::Solar:
+      setStr(t.title, sizeof(t.title), UI_TXT("SOLAR", "SOLAR"));
+      fmtPowerBig(t.value, sizeof(t.value), t.unit, sizeof(t.unit), in.pv_W);
+      setStr(t.sub, sizeof(t.sub), UI_TXT("Solarleistung", "PV power"));
       break;
     case HomePage::Fuel:
       setStr(t.title, sizeof(t.title), UI_TXT("VERBRAUCH", "FUEL"));
@@ -302,16 +336,7 @@ inline PageText formatHomePage(HomePage pg, const HomeInput& in) {
       setStr(t.title, sizeof(t.title), UI_TXT("KUEHLMITTEL", "COOLANT"));
       if (p.coolant_dC != kUnknownDC) snprintf(t.value, sizeof(t.value), "%d", roundDeg(p.coolant_dC));
       else setStr(t.value, sizeof(t.value), "--");
-      setStr(t.unit, sizeof(t.unit), "C");
-      if (p.interiorValid) {
-        fmtTenths(tmp, sizeof(tmp), p.interior_dC);
-        snprintf(t.sub, sizeof(t.sub), UI_TXT("Innen %s", "In %s"), tmp);
-        len = strlen(t.sub);
-      }
-      if (p.outsideValid) {
-        fmtTenths(tmp, sizeof(tmp), p.outside_dC);
-        snprintf(t.sub + len, sizeof(t.sub) - len, UI_TXT("%sAussen %s", "%sOut %s"), len ? "  " : "", tmp);
-      }
+      setStr(t.unit, sizeof(t.unit), "C");  // interior and outside are on the Home screen
       break;
     case HomePage::Starter:  // CAN 0x571
       setStr(t.title, sizeof(t.title), UI_TXT("STARTER", "STARTER"));
@@ -323,8 +348,7 @@ inline PageText formatHomePage(HomePage pg, const HomeInput& in) {
       setStr(t.title, sizeof(t.title), UI_TXT("BOARD", "BOARD"));
       oled_detail::fmtVolts(t.value, sizeof(t.value), in.board_mV);
       setStr(t.unit, sizeof(t.unit), "V");
-      if (in.pvValid) snprintf(t.sub, sizeof(t.sub), UI_TXT("Boardbatterie PV %u W", "Board battery PV %u W"), (unsigned)in.pv_W);
-      else setStr(t.sub, sizeof(t.sub), UI_TXT("Boardbatterie", "Board battery"));
+      setStr(t.sub, sizeof(t.sub), UI_TXT("Boardbatterie", "Board battery"));  // PV is on the Solar page
       break;
     case HomePage::Link:
       setStr(t.title, sizeof(t.title), UI_TXT("VERBINDUNG", "LINK"));
@@ -346,10 +370,16 @@ inline PageText formatHomePage(HomePage pg, const HomeInput& in) {
           unsigned tenths = ((unsigned)in.remoteCell_mV + 50u) / 100u;
           snprintf(rest, sizeof(rest), UI_TXT("Akku %u,%u V", "Cell %u.%u V"), tenths / 10u, tenths % 10u);
         } else if (in.stale) {
-          setStr(rest, sizeof(rest), UI_TXT("Funk schwach", "Weak link"));
+          setStr(rest, sizeof(rest), UI_TXT("schwach", "weak"));
         }
-        if (snr[0] && rest[0]) snprintf(t.sub, sizeof(t.sub), "%.10s  %.15s", snr, rest);
-        else setStr(t.sub, sizeof(t.sub), snr[0] ? snr : rest);
+        // One sentence of kOledCols: SNR and the rest when both fit, otherwise the rest (BLE name) alone.
+        if (snr[0] && rest[0] && strlen(snr) + 1 + strlen(rest) <= kOledCols) {
+          char both[48];
+          snprintf(both, sizeof(both), "%s %s", snr, rest);
+          setStr(t.sub, sizeof(t.sub), both);
+        } else {
+          setStr(t.sub, kOledCols + 1, rest[0] ? rest : snr);
+        }
       }
       break;
     case HomePage::Wifi:

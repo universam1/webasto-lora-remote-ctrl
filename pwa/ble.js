@@ -356,7 +356,7 @@
     });
   };
 
-  // Trip list of the receiver (op 0x20). Never rejects; old firmware answers Unsupported. Resolves {ok, trips, text}.
+  // Trip list of the receiver (op 0x20). Never rejects; old firmware answers Unsupported. Resolves {ok, trips, text, unsupported, busy}.
   Ble.prototype.fetchTrips = function () {
     var self = this;
     if (!this.isConnected() || !this.chr || !this.chr.history) return Promise.resolve({ ok: false, unsupported: true, text: _t('Kein Verlauf auf diesem Gerät') });
@@ -367,11 +367,11 @@
         if (self._hist === h) self._hist = null;
         resolve(res);
       };
-      if (self._hist) { resolve({ ok: false, text: _t('Befehl läuft noch') }); return; }
+      if (self._hist || self.pending) { resolve({ ok: false, busy: true, text: _t('Befehl läuft noch') }); return; }
       self._hist = h;
       h.timer = setTimeout(function () { h.finish({ ok: false, text: _t('Fahrten: Zeitüberschreitung') }); }, CMD_TIMEOUT_MS);
       self.send(P.OP.TRIPS_GET, null, { quiet: true }).then(function (r) {
-        if (!r.ok) h.finish({ ok: false, text: r.text, unsupported: r.result === 4 });
+        if (!r.ok) h.finish({ ok: false, text: r.text, unsupported: !!r.result && r.result.result === 4, busy: !!r.result && r.result.result === 5 });  // r.result is the parsed answer of the device (null on timeout or disconnect)
         else { clearTimeout(h.timer); h.timer = setTimeout(function () { h.finish({ ok: false, text: _t('Fahrten: Zeitüberschreitung') }); }, HIST_IDLE_MS); }
       });
     });
