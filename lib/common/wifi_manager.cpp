@@ -35,6 +35,8 @@ WiFiManager::WiFiManager()
     resetStopped_(false),
     modeSet_(false),
     waitLogged_(false),
+    searchAllowed_(true),
+    emptyScans_(0),
     cache_(wsel::emptyApCache()),
     scanAp_(wsel::emptyApCache()),
     nvsCache_(wsel::emptyApCache()),
@@ -153,13 +155,37 @@ void WiFiManager::scheduleNext(uint32_t delayMs) {
   waitLogged_ = false;
 }
 
+// Next attempt as soon as any known network is out of its failure back-off. Networks that were
+// not seen count as free, so a different network gets its chance at once.
+uint32_t WiFiManager::failureWaitMs(uint32_t now) const {
+  uint8_t used = 0;
+  for (size_t i = 0; i < netCount_; ++i) used |= (uint8_t)(1u << i);
+  return retry_.waitMs(used, now);
+}
+
+void WiFiManager::setSearchAllowed(bool allowed) {
+  if (allowed == searchAllowed_) return;
+  searchAllowed_ = allowed;
+  waitLogged_ = false;
+  Serial.printf("[WiFi] Search %s\n", allowed ? "on" : "off (sleep, peek or vehicle on)");
+  if (!allowed) return;
+  emptyScans_ = 0;
+  if (state_ == DISCONNECTED || state_ == FAILED || state_ == RESETTING) scheduleNext(failureWaitMs(millis()));
+}
+
 void WiFiManager::update() {
   const uint32_t now = millis();
 
   switch (state_) {
     case DISCONNECTED:
+      if (netCount_ > 0 && searchAllowed_ && wsel::reached(now, nextAttemptMs_)) startScan();
+      break;
+
     case FAILED:
-      if (netCount_ > 0 && wsel::reached(now, nextAttemptMs_)) startScan();
+      // STA started but idle: the radio keeps receiving at full current. Off unless the next
+      // attempt is due now.
+      if (netCount_ > 0 && searchAllowed_ && wsel::reached(now, nextAttemptMs_)) startScan();
+      else startReset();
       break;
 
     case SCANNING:
@@ -274,19 +300,23 @@ void WiFiManager::handleScanResult() {
 
   if (pick < 0) {
     WiFi.scanDelete();
-    uint32_t wait = kNothingVisibleRescanMs;
+    uint32_t wait;
     if (seenMask) {
+      emptyScans_ = 0;
       wait = retry_.waitMs(seenMask, now);
       if (wait == 0) wait = 1000;
       Serial.printf("[WiFi] All visible networks in back-off, next attempt in %lu s\n",
                     (unsigned long)((wait + 999) / 1000));
     } else {
+      if (emptyScans_ < 255) ++emptyScans_;
+      wait = wsel::emptyScanWaitMs(emptyScans_);
       Serial.printf("[WiFi] No known network in range, rescan in %lu s\n", (unsigned long)(wait / 1000));
     }
-    state_ = FAILED;
+    startReset();  // radio off until the next attempt
     scheduleNext(wait);
     return;
   }
+  emptyScans_ = 0;
 
   uint8_t bssid[6] = {0};
   int32_t ch = 0;
@@ -386,20 +416,17 @@ void WiFiManager::fail(const char* why) {
     if (fastAttempt_) dropCache();
     current_ = -1;
     startReset();
-    // Next attempt as soon as any known network is out of its back-off. Networks that were not
-    // seen count as free, so a different network gets its chance at once.
-    uint8_t used = 0;
-    for (size_t i = 0; i < netCount_; ++i) used |= (uint8_t)(1u << i);
-    scheduleNext(retry_.waitMs(used, now));
+    scheduleNext(failureWaitMs(now));
     return;
   }
   Serial.printf("[WiFi] %s\n", why);
   current_ = -1;
-  state_ = FAILED;
+  startReset();
   scheduleNext(MQTT_WIFI_RETRY_INTERVAL_MS);
 }
 
-// Stop the station (and with it the supplicant and the EAP state machine), wait, start again.
+// Stop the station (and with it the supplicant and the EAP state machine and the radio). It stays
+// stopped until the next attempt is due and searching is allowed, then it is started again.
 // esp_wifi_stop/start instead of WiFi.mode(WIFI_OFF): mode(OFF) also deinitialises the driver.
 // The STA_STOP / STA_START events reset WiFi.status() to a clean WL_DISCONNECTED.
 void WiFiManager::startReset() {
@@ -416,6 +443,17 @@ void WiFiManager::handleReset() {
   const uint32_t now = millis();
   if (resetStopped_) {
     if (now - resetStartMs_ < kResetSettleMs) return;
+    if (!searchAllowed_ || !wsel::reached(now, nextAttemptMs_)) {
+      if (!waitLogged_) {
+        if (searchAllowed_)
+          Serial.printf("[WiFi] Radio off, next attempt in %lu s\n",
+                        (unsigned long)((nextAttemptMs_ - now + 999) / 1000));
+        else
+          Serial.println("[WiFi] Radio off until search is allowed");
+        waitLogged_ = true;
+      }
+      return;
+    }
     const esp_err_t err = esp_wifi_start();
     if (err != ESP_OK) {
       Serial.printf("[WiFi] esp_wifi_start: %d, retrying\n", (int)err);
@@ -427,12 +465,7 @@ void WiFiManager::handleReset() {
     return;
   }
   if ((WiFi.getStatusBits() & STA_STARTED_BIT) || now - resetStartMs_ > kResetStartWaitMs) {
-    state_ = FAILED;  // waits for nextAttemptMs_
-    if (!waitLogged_ && !wsel::reached(now, nextAttemptMs_)) {
-      Serial.printf("[WiFi] STA restarted, next attempt in %lu s\n",
-                    (unsigned long)((nextAttemptMs_ - now + 999) / 1000));
-      waitLogged_ = true;
-    }
+    state_ = FAILED;  // the attempt is due: update() starts it on the next pass
   }
 }
 

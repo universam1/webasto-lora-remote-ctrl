@@ -61,6 +61,15 @@ static void test_backoff_peap_escalates_and_caps() {
   TEST_ASSERT_EQUAL_UINT32(60000, wsel::backoffMs(Auth::Psk, 200));
 }
 
+static void test_empty_scan_wait_escalates_and_caps() {
+  TEST_ASSERT_EQUAL_UINT32(15000, wsel::emptyScanWaitMs(0));
+  TEST_ASSERT_EQUAL_UINT32(15000, wsel::emptyScanWaitMs(1));
+  TEST_ASSERT_EQUAL_UINT32(60000, wsel::emptyScanWaitMs(2));
+  TEST_ASSERT_EQUAL_UINT32(300000, wsel::emptyScanWaitMs(3));
+  TEST_ASSERT_EQUAL_UINT32(600000, wsel::emptyScanWaitMs(4));
+  TEST_ASSERT_EQUAL_UINT32(600000, wsel::emptyScanWaitMs(255));
+}
+
 static void test_retry_blocks_until_backoff_ends() {
   wsel::Retry r;
   TEST_ASSERT_EQUAL_UINT8(0, r.blockedMask(1000));
@@ -150,6 +159,7 @@ int main(int, char**) {
   RUN_TEST(test_same_ssid_several_aps_uses_best_rssi);
   RUN_TEST(test_timeouts);
   RUN_TEST(test_backoff_peap_escalates_and_caps);
+  RUN_TEST(test_empty_scan_wait_escalates_and_caps);
   RUN_TEST(test_retry_blocks_until_backoff_ends);
   RUN_TEST(test_retry_wait_picks_earliest_and_wraps);
   RUN_TEST(test_ap_cache_roundtrip_and_validation);

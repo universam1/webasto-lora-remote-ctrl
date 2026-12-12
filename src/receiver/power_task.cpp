@@ -196,6 +196,10 @@ void powerTaskFn(void*) {
     }
 
     const bool sleep = out.state == wh::PowerState::Sleep;
+    // WiFi search costs about 100 mA (radio receiving, no light sleep). None in Sleep, in a peek or while
+    // the vehicle is on (except for a firmware update); the first pass after that searches at once
+    // (ignition off: home network).
+    netTaskSetWifiSearch(!sleep && !out.peek && (!in.vehicleOn || fwu::active()));
     c.bleWanted.store(out.bleOn || out.scanOn);  // scanOn: Victron scan in the listen phase of a passive window
     c.loraCad.store(RX_LORA_CAD && sleep);
     // The OLED is on in Active only, and only for kOledIdleMs after the last activity. lastState still
