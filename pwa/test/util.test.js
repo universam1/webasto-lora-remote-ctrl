@@ -154,3 +154,17 @@ test('the shown app version and the service worker cache name are bumped togethe
   assert.match(U.VERSION, /^\d+$/);
   assert.strictEqual(U.VERSION, m[1], 'bump VERSION in util.js and CACHE in sw.js together');
 });
+
+test('tripsCsv: header, ISO times, empty cells for unknown values, CRLF', () => {
+  const t = (o) => Object.assign({ start: null, end: null, startKm: null, endKm: null, km: null, startHome: false, endHome: false }, o);
+  const csv = U.tripsCsv([
+    t({ start: Date.UTC(2026, 11, 12, 7, 30), end: Date.UTC(2026, 11, 12, 8, 5), startKm: 1000, endKm: 1024, km: 24, startHome: true }),
+    t({ startKm: 1024 })
+  ]);
+  const rows = csv.split('\r\n');
+  assert.strictEqual(rows[0], 'Abfahrt;Ankunft;km_Start;km_Ende;km;Start_Zuhause;Ziel_Zuhause');
+  assert.strictEqual(rows[1], '2026-12-12T07:30:00.000Z;2026-12-12T08:05:00.000Z;1000;1024;24;1;0');
+  assert.strictEqual(rows[2], ';;1024;;;0;0');
+  assert.strictEqual(rows.length, 3);
+  assert.strictEqual(U.tripsCsv([]), rows[0]);
+});

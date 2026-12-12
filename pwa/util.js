@@ -9,7 +9,7 @@
 
   // App build shown under Einstellungen. Bump it with every PWA change, together with CACHE in sw.js
   // ('standheizung-v' + VERSION); test/util.test.js fails when the two disagree.
-  var VERSION = '38';
+  var VERSION = '39';
   var STALE_MS = 30000;
 
   var PRESETS = [
@@ -88,6 +88,17 @@
     if (s.climateActive && s.remainingMin > 0) parts.push(_t('Klima {0} °C, Rest {1} h', s.targetC, hm(s.remainingMin)));
     if (opts.now) parts.push(_t('Stand {0}', clock(opts.now, opts.hour12)));
     return parts.join(' · ');
+  }
+
+  // Trip list as CSV text (semicolon, CRLF, no BOM). Times are ISO 8601 UTC, empty = unknown.
+  function csvCell(v) { return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
+  function tripsCsv(trips) {
+    var rows = [['Abfahrt', 'Ankunft', 'km_Start', 'km_Ende', 'km', 'Start_Zuhause', 'Ziel_Zuhause'].join(';')];
+    trips.forEach(function (t) {
+      rows.push([t.start ? new Date(t.start).toISOString() : '', t.end ? new Date(t.end).toISOString() : '',
+        t.startKm === null ? '' : t.startKm, t.endKm === null ? '' : t.endKm, t.km === null ? '' : t.km, t.startHome ? 1 : 0, t.endHome ? 1 : 0].map(String).map(csvCell).join(';'));
+    });
+    return rows.join('\r\n');
   }
 
   // Vehicle values from the Komfort-CAN (receiver only; null = unknown, '–' on screen).
@@ -198,6 +209,6 @@
     ROLE_PREFIX: ROLE_PREFIX, pickDevice: pickDevice, roleLabel: roleLabel, transportLabel: transportLabel, stateSummary: stateSummary,
     VERSION: VERSION, STALE_MS: STALE_MS, PRESETS: PRESETS, DURATIONS: DURATIONS, ERR_HELP: ERR_HELP,
     errorInfo: errorInfo, agoText: agoText, isStale: isStale, clock: clock, fmtNum: fmtNum, clamp: clamp,
-    hm: hm, presetLabel: presetLabel, matchPreset: matchPreset, shareText: shareText, vehicleText: vehicleText, isAux: isAux
+    hm: hm, presetLabel: presetLabel, matchPreset: matchPreset, shareText: shareText, tripsCsv: tripsCsv, vehicleText: vehicleText, isAux: isAux
   };
 }));

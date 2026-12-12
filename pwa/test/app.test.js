@@ -475,14 +475,57 @@ test('trips: Busy is retried once, then the error shows', async () => {
   assert.strictEqual(m, 2);
 });
 
-test('trip card: hidden for the sender and after disconnect', async () => {
+test('trip card: hidden for the sender, the list stays after a disconnect', async () => {
   const s = tripSetup({ fetchTrips: async () => ({ ok: true, trips: [] }) }, Object.assign({}, INFO, { role: 1, roleText: 'Sender' }));
   assert.strictEqual(s.els.tripCard.hidden, true);
   let up = true;
   const { els, cb } = tripSetup({ isConnected: () => up, fetchHistory: async () => ({ ok: true, download: null }), fetchTrips: async () => ({ ok: true, trips: [T1] }) });
   await until(() => els.tripNote.hidden === true, 'list');
+  assert.doesNotMatch(els.tripInfo.textContent, /Stand/);
+  up = false; cb.onState('Getrennt', 'off');
+  assert.strictEqual(els.tripCard.hidden, false);
+  assert.strictEqual(els.tripNote.hidden, true);  // the list is still there
+  assert.match(els.tripInfo.textContent, /1 Fahrten, 12 km · Stand /);
+  assert.strictEqual(els.btnTripCsv.hidden, false);
+  cb.onInfo(Object.assign({}, INFO, { role: 1, roleText: 'Sender' }), 'Webasto-TX-TEST');  // another device
+  assert.strictEqual(els.tripCard.hidden, true);
+  assert.strictEqual(els.tripInfo.textContent, '');
+});
+
+test('trip card: empty list is hidden after a disconnect', async () => {
+  let up = true;
+  const { els, cb } = tripSetup({ isConnected: () => up, fetchHistory: async () => ({ ok: true, download: null }), fetchTrips: async () => ({ ok: true, trips: [] }) });
+  await until(() => els.tripNote.textContent === 'Noch keine Fahrten', 'empty text');
   up = false; cb.onState('Getrennt', 'off');
   assert.strictEqual(els.tripCard.hidden, true);
+});
+
+test('trip card: Teilen shares the CSV as a file, or as text without file support', async () => {
+  for (const files of [true, false]) {
+    const { els, win } = tripSetup({ fetchHistory: async () => ({ ok: true, download: null }), fetchTrips: async () => ({ ok: true, trips: [T1] }) });
+    const shared = [];
+    win.navigator.share = (d) => { shared.push(d); return Promise.resolve(); };
+    win.navigator.canShare = () => files;
+    win.File = class { constructor(parts, name, o) { this.parts = parts; this.name = name; this.type = o.type; } };
+    await until(() => els.tripNote.hidden === true, 'list');
+    assert.strictEqual(els.btnTripShare.hidden, false);
+    els.btnTripShare._listeners.click[0]();
+    assert.strictEqual(shared.length, 1);
+    if (files) {
+      assert.strictEqual(shared[0].files[0].name, 'fahrten.csv');
+      assert.match(shared[0].files[0].parts[0], /^\ufeffAbfahrt;Ankunft;/);
+      assert.strictEqual(shared[0].text, undefined);
+    } else {
+      assert.strictEqual(shared[0].files, undefined);
+      assert.match(shared[0].text, /^Abfahrt;Ankunft;/);
+    }
+  }
+});
+
+test('trip card: no Teilen button without the share API or without trips', async () => {
+  const { els } = tripSetup({ fetchHistory: async () => ({ ok: true, download: null }), fetchTrips: async () => ({ ok: true, trips: [T1] }) });
+  await until(() => els.tripNote.hidden === true, 'list');
+  assert.strictEqual(els.btnTripShare.hidden, true);
 });
 
 test('demo: the receiver delivers trips, the sender none', async () => {

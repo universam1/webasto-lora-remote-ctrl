@@ -212,14 +212,16 @@
   }
   // Trips of the receiver (op 0x20): once per connection after the history. Shown newest first.
   // The card is there whenever a receiver is connected; tripState says what it shows while the list is empty.
-  var trips = [], tripState = 'idle', tripText = '', tripGen = 0;
+  var trips = [], tripsAt = 0, tripState = 'idle', tripText = '', tripGen = 0;
   function dayTime(t) { return t === null ? _t('Zeit unbekannt') : dayFmt(t) + ' ' + clockFmt(t); }
   function renderTrips() {
     var card = $('tripCard');
-    card.hidden = !(connected && roleOfDevice === 0);
+    // The list stays after a disconnect, like the last status; only a connection to another device clears it.
+    card.hidden = !(roleOfDevice === 0 && (connected || trips.length));
     var list = $('tripList');
     list.textContent = '';
     $('btnTripCsv').hidden = !trips.length;
+    $('btnTripShare').hidden = !trips.length || !navigator.share;
     var note = tripState === 'unsupported' ? _t('Fahrten: Receiver-Firmware zu alt')
       : tripState === 'error' ? _t('Fahrten konnten nicht geladen werden: {0}', tripText)
       : tripState === 'ok' ? _t('Noch keine Fahrten') : _t('Fahrten werden geladen …');
@@ -239,20 +241,26 @@
       row.appendChild(a); row.appendChild(d); row.appendChild(m);
       list.appendChild(row);
     });
-    $('tripInfo').textContent = _t('{0} Fahrten, {1} km', nf(trips.length), nf(total));
+    $('tripInfo').textContent = _t('{0} Fahrten, {1} km', nf(trips.length), nf(total)) + (connected ? '' : ' · ' + _t('Stand {0}', dayTime(tripsAt)));
   }
-  function csvCell(v) { return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
+  function tripCsvFile() { return '\ufeff' + U.tripsCsv(trips); }
   function downloadTripCsv() {
-    var rows = [['Abfahrt', 'Ankunft', 'km_Start', 'km_Ende', 'km', 'Start_Zuhause', 'Ziel_Zuhause'].join(';')];
-    trips.forEach(function (t) {
-      rows.push([t.start ? new Date(t.start).toISOString() : '', t.end ? new Date(t.end).toISOString() : '',
-        t.startKm === null ? '' : t.startKm, t.endKm === null ? '' : t.endKm, t.km === null ? '' : t.km, t.startHome ? 1 : 0, t.endHome ? 1 : 0].map(String).map(csvCell).join(';'));
-    });
     try {
-      var url = URL.createObjectURL(new Blob(['\ufeff' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8' })), a = document.createElement('a');
+      var url = URL.createObjectURL(new Blob([tripCsvFile()], { type: 'text/csv;charset=utf-8' })), a = document.createElement('a');
       a.href = url; a.download = 'fahrten.csv'; document.body.appendChild(a); a.click(); a.remove();
       setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
     } catch (e) { toast(_t('Export fehlgeschlagen'), 'err'); }
+  }
+  // Share sheet: the CSV as a file where the browser can share files, else as text.
+  function shareTrips() {
+    if (!trips.length || !navigator.share) return;
+    var data = { title: _t('Fahrten') };
+    try {
+      var f = new File([tripCsvFile()], 'fahrten.csv', { type: 'text/csv' });
+      if (navigator.canShare && navigator.canShare({ files: [f] })) data.files = [f];
+    } catch (e) { /* no File constructor: text */ }
+    if (!data.files) data.text = U.tripsCsv(trips);
+    navigator.share(data).catch(function () { /* cancelled */ });
   }
   var TRIP_RETRY_MS = 1500;
   function requestTrips(gen, retried) {
@@ -261,7 +269,7 @@
     tripState = 'loading'; renderTrips();
     ble.fetchTrips().then(function (r) {
       if (gen !== tripGen) return;  // the connection changed meanwhile
-      if (r.ok) { trips = r.trips; tripState = 'ok'; }
+      if (r.ok) { trips = r.trips; tripsAt = Date.now(); tripState = 'ok'; }
       else if (r.unsupported) tripState = 'unsupported';
       else if (r.busy && !retried) { setTimeout(function () { requestTrips(gen, true); }, TRIP_RETRY_MS); return; }
       else { tripState = 'error'; tripText = r.text; toast(_t('Fahrten konnten nicht geladen werden: {0}', r.text), 'err'); }
@@ -300,7 +308,7 @@
     $('pairHelp').hidden = connKind === 'ok';
     $('conn').classList.toggle('compact', connKind === 'ok');
     if (!connected || connKind !== 'ok') recorder.markGap();
-    if (connKind !== 'ok' && connKind !== 'busy') { histAsked = false; tripGen++; trips = []; tripState = 'idle'; }
+    if (connKind !== 'ok' && connKind !== 'busy') { histAsked = false; tripGen++; tripState = trips.length ? 'ok' : 'idle'; }
     $('btnConnect').hidden = connKind === 'ok' || connKind === 'busy';
     $('btnDisconnect').hidden = !(connKind === 'ok' || connKind === 'busy');
     $('btnRetry').hidden = !(retryable && connKind === 'off');
@@ -409,6 +417,8 @@
     onState: function (t, k) { setConn(t, k); },
     onSearch: function (kind) { searching = kind === 'searching'; retryable = kind === 'timeout'; },
     onInfo: function (info, name) {
+      // The trips belong to one receiver: another device (or a sender) starts with an empty list.
+      if (info.role !== 0 || (name || '') !== devLabel) trips = [];
       roleOfDevice = info.role; devLabel = name || ''; lastInfo = info;
       $('devName').textContent = name || info.roleText;
       renderInfoLine(); updateTx(); applyRole(); renderTrips(); updateFw(); updateVictron(); updateLog();
@@ -911,6 +921,7 @@
     });
     $('btnCsv').addEventListener('click', downloadCsv);
     $('btnTripCsv').addEventListener('click', downloadTripCsv);
+    $('btnTripShare').addEventListener('click', shareTrips);
     $('btnClearHist').addEventListener('click', clearHistory);
     Array.prototype.forEach.call(document.querySelectorAll('#tabbar a'), function (a) { a.addEventListener('click', function () { haptic(8); }); });
   }
