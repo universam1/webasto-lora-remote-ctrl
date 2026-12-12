@@ -1,6 +1,7 @@
 name: Release firmware
 
-# A tag vX.Y.Z builds sender and receiver and attaches the app images to a GitHub release. The tag must equal
+# A tag vX.Y.Z builds sender and receiver and attaches the app images to a GitHub release (created here, or an
+# existing one: its images are replaced, its notes stay). The tag must equal
 # FW_VERSION in include/project_config.h. The images contain no secrets: a device that was not provisioned has
 # random BLE and LoRa keys until it is set up with the code on its display (docs/ble-pwa.md, section Provisioning).
 
@@ -16,11 +17,11 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.platformio
           key: pio-idf-${{ hashFiles('platformio.ini', 'sdkconfig.defaults') }}
@@ -47,10 +48,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" out/sender.bin out/receiver.bin out/SHA256SUMS \
-            --title "${GITHUB_REF_NAME}" \
-            --notes "Firmware ${{ steps.ver.outputs.fw }}. App images only: the first flash of a board needs the bootloader and partition table from a local build (pio run). Unprovisioned boards need the setup code on their display, see docs/ble-pwa.md."
-      - uses: actions/upload-artifact@v4
+          # A release that was made by hand (web UI) keeps its title and notes; only the images are replaced.
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" out/sender.bin out/receiver.bin out/SHA256SUMS --clobber
+          else
+            gh release create "${GITHUB_REF_NAME}" out/sender.bin out/receiver.bin out/SHA256SUMS \
+              --title "${GITHUB_REF_NAME}" \
+              --notes "Firmware ${{ steps.ver.outputs.fw }}. App images only: the first flash of a board needs the bootloader and partition table from a local build (pio run). Unprovisioned boards need the setup code on their display, see docs/ble-pwa.md."
+          fi
+      - uses: actions/upload-artifact@v7
         if: github.ref_type != 'tag'
         with:
           name: firmware
