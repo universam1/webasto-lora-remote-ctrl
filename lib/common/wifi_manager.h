@@ -13,7 +13,7 @@ public:
     CONNECTING,
     CONNECTED,
     FAILED,
-    RESETTING  // STA stopped after a failed attempt, restarted after a settle time
+    RESETTING  // STA stopped between attempts, started again for the next one
   };
 
   // One known network. auth Peap: WPA2-Enterprise PEAP + MSCHAPv2 (user + password),
@@ -37,6 +37,11 @@ public:
 
   // Non-blocking state machine (no delay/busy wait). Call from the net task only.
   void update();
+
+  // false: no new scan or connect attempt, and the radio stays off while not connected. A running
+  // attempt finishes and an existing connection is kept. On true the next attempt starts at once
+  // (unless every network is in its failure back-off).
+  void setSearchAllowed(bool allowed);
 
   // Check if WiFi is connected
   bool isConnected() const;
@@ -73,6 +78,8 @@ private:
   bool resetStopped_;  // RESETTING: esp_wifi_stop done, start not yet called
   bool modeSet_;
   bool waitLogged_;
+  bool searchAllowed_;
+  uint8_t emptyScans_;  // scans in a row that saw no known network
 
   // Fast reconnect: AP (BSSID + channel + network) that worked last. Kept in RAM, in RTC memory
   // (soft reset, sleep) and in NVS (power-on); see wifi_select.h for the layout and checks.
@@ -86,7 +93,6 @@ private:
   static constexpr uint32_t kScanTimeoutMs = 15000;
   static constexpr uint32_t kResetSettleMs = 500;    // STA off before the next attempt
   static constexpr uint32_t kResetStartWaitMs = 3000;
-  static constexpr uint32_t kNothingVisibleRescanMs = 15000;
 
   // Written by the WiFi event task, read by the net task.
   static volatile uint8_t lastDisconnectReason_;
@@ -104,6 +110,7 @@ private:
   void storeCache();
   void dropCache();
   void scheduleNext(uint32_t delayMs);
+  uint32_t failureWaitMs(uint32_t now) const;
   wsel::Known known(size_t i) const;
 
   // WiFi event handlers

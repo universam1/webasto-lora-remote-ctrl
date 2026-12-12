@@ -50,6 +50,7 @@ volatile uint8_t g_linkState = 0;
 volatile bool g_homeWifi = false;
 volatile int8_t g_wifiRssi = 0;  // dBm while associated, 0 otherwise
 std::atomic<bool> g_publishReq{false};
+std::atomic<bool> g_wifiSearch{true};
 std::atomic<uint32_t> g_publishCount{0};
 
 void onCommand(const rt::Command& cmd) {
@@ -99,6 +100,7 @@ void netTaskFn(void*) {
     g_mqtt.setSystemView(snap);
 
     // 2. Connection state machines and incoming commands (may block up to the 2 s socket timeout).
+    g_wifi.setSearchAllowed(g_wifiSearch.load());
     g_wifi.update();
     g_mqtt.update();
 
@@ -239,6 +241,8 @@ void netTaskSetTripHooks(const NetTripHooks& hooks) { g_trips = hooks; }
 uint8_t netTaskLinkState() { return g_linkState; }
 int8_t netTaskWifiRssi() { return g_wifiRssi; }
 bool netTaskHomeWifi() { return g_homeWifi; }
+
+void netTaskSetWifiSearch(bool allowed) { g_wifiSearch.store(allowed); }
 void netTaskRequestPublish() { g_publishReq.store(true); }
 uint32_t netTaskPublishCount() { return g_publishCount.load(); }
 

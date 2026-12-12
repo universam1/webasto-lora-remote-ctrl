@@ -31,6 +31,9 @@ void netTaskSetDiagnostics(int loraRssi, float loraSnr, const char* cmdSource, b
 uint8_t netTaskLinkState();
 // True while the receiver is connected to the first configured network (the home network). Wait-free, any task.
 bool netTaskHomeWifi();
+// false: WiFi does not scan or connect and its radio stays off while not connected; an existing
+// connection is kept. true (default): normal search. Any task.
+void netTaskSetWifiSearch(bool allowed);
 // WiFi RSSI in dBm while associated, 0 when not connected. Any task.
 int8_t netTaskWifiRssi();
 

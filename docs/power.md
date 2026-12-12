@@ -11,7 +11,7 @@ What runs in each state:
 | CPU | automatic light sleep whenever all tasks wait and no driver holds a PM lock; frequency between 26 MHz (the crystal) and 240 MHz | awake (CAN driver installed, tasks at normal periods; measured 87 mA) | 240 MHz, no light sleep (measured mean CPU 240.0 MHz) |
 | LoRa SX1276 | CAD scan once per 500 ms with the radio in sleep mode in between (`RX_LORA_CAD`, default 1); a hit switches to continuous RX and DIO0 wakes the CPU. With `RX_LORA_CAD=0`: continuous RX | continuous RX | continuous RX |
 | BLE | off (`NimBLEDevice::deinit`) | off | on, advertising every 1.0 s, see [ble-pwa.md](ble-pwa.md) |
-| WiFi and MQTT | associated, modem sleep `WIFI_PS_MAX_MODEM` | associated, publishes once | associated |
+| WiFi and MQTT | a connection that exists stays, modem sleep `WIFI_PS_MAX_MODEM`; no scan and no connect attempt, the radio is off while not connected | searches at once, publishes once; no search in a peek | associated; searches at once on entry, no search while `vehicleOn` (see "WiFi search") |
 | CAN (TWAI) | driver uninstalled, TX (GPIO32) held recessive, Rs high (standby, see "Rs pin wiring") | listen-only, one wake frame after MQTT is up | as in Passive, normal mode only while sending |
 | Task periods | at least 500 ms each (`kSleepFloorMs`, `rt::setLoopFloorMs`), canTask 100 ms while suspended | normal (2 to 100 ms) | normal |
 | OLED | off | off | on until `RX_OLED_IDLE_MS` without input, see "OLED rule" |
@@ -107,7 +107,8 @@ Connection behavior:
 
 - `WiFi.status()` is a latched value set from the last disconnect event (`WiFiGeneric.cpp`: reasons 202 and 203 give `WL_CONNECT_FAILED`, 201 gives `WL_NO_SSID_AVAIL`). `WiFi.begin()` does not reset it. An attempt therefore ends only on a disconnect event of that attempt or on the timeout (PEAP 20 s, PSK 12 s). Reason 0 in a log line means no disconnect event has arrived yet.
 - `esp_wifi_sta_wpa2_ent_enable()` stays on after a PEAP attempt and makes the driver skip PSK access points in the connect scan ("AKM mismatch", reason 201 although the scan sees the AP). The manager calls `esp_wifi_sta_wpa2_ent_disable()` before every PSK attempt.
-- After every failed attempt the manager calls `esp_wifi_disconnect()`, `esp_wifi_sta_wpa2_ent_disable()` and `esp_wifi_stop()`, waits 500 ms in a separate state (`kResetSettleMs`, no `delay()`), then `esp_wifi_start()`. STA_STOP and STA_START reset the latched status to `WL_DISCONNECTED`.
+- After every failed attempt the manager calls `esp_wifi_disconnect()`, `esp_wifi_sta_wpa2_ent_disable()` and `esp_wifi_stop()`, waits at least 500 ms in a separate state (`kResetSettleMs`, no `delay()`) and until the next attempt is due, then `esp_wifi_start()`. STA_STOP and STA_START reset the latched status to `WL_DISCONNECTED`.
+- After every failed attempt and after a scan without a known network the station stays stopped (`esp_wifi_stop()`, radio off) until the next attempt is due. A started station that is not connected keeps its receiver on and blocks light sleep (Espressif: modem sleep needs an association), about 100 mA (datasheet, not measured here).
 - `WiFi.mode(WIFI_OFF)` and `WiFi.disconnect(true)` are not used: in this core mode(OFF) calls `esp_wifi_deinit()`, which produced "wifi:timeout when WiFi un-init". `WiFi.persistent(false)` keeps the driver config in RAM, so `WiFi.begin()` does not write SSID and password to NVS each time.
 
 Reason codes ([ESP-IDF 4.4 Wi-Fi guide](https://docs.espressif.com/projects/esp-idf/en/v4.4.8/esp32/api-guides/wifi.html)):
@@ -134,6 +135,12 @@ Back-off per network after consecutive failed attempts, reset on success:
 | PSK | 5 s, 15 s, 30 s, 60 s (last value repeats) |
 
 While one network is in back-off, another visible one is tried at once.
+
+A scan that sees no known network waits 15 s, 1 min, 5 min, then 10 min (`wsel::emptyScanWaitMs`, last value repeats) with the radio off. A scan that sees a known network resets the count.
+
+### WiFi search
+
+powerTask allows the search (`netTaskSetWifiSearch`, `WiFiManager::setSearchAllowed`) only in Active and in a passive window, not in a peek, and not while `vehicleOn` is set, except during a firmware update. Without permission the manager starts no scan and no connect attempt and keeps the radio off. An attempt that is running finishes, and an existing connection stays. A connection lost in Sleep is therefore restored at the next Active or passive window. When the search is allowed again (wake from Sleep, start of a passive window, ignition off) the next attempt starts at once, unless every network is in its failure back-off, and the empty-scan count starts over. After ignition off the receiver stays Active for `vehicleOffHoldMs` (30 s), which leaves time for the fast path (1.2 s) or one scan and connect. A network that is only reachable while driving (phone hotspot) is not joined while `vehicleOn` is set.
 
 Fast reconnect: the AP that worked last (network index, BSSID, channel) is kept in `RTC_NOINIT` memory (survives `esp_restart`, watchdog, panic and deep sleep, not power-on or an EN-pin reset) and in NVS (namespace `wifi`, key `ap`, written only when it changes). Each copy carries magic, version, CRC-32 and a hash of the SSID; anything else is ignored. On boot the cached AP is tried directly without a scan. If that fails the cache is dropped and the normal scan path follows without a back-off. `WiFi.begin(ssid, WPA2_AUTH_PEAP, ..., channel, bssid)` in this core ignores channel and BSSID, so the manager makes the `esp_wifi_sta_wpa2_ent_*` calls itself and then calls `WiFi.begin(ssid, nullptr, channel, bssid)`. Caching BSSID and channel saves the 2 to 4 s scan. Measured: fast path 1.2 s from `WiFi.begin` to IP on the WRES network.
 

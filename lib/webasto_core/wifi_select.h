@@ -64,6 +64,16 @@ inline uint32_t backoffMs(Auth a, uint8_t failures) {
   return t[(failures - 1u) < n ? (failures - 1u) : n - 1];
 }
 
+// Wait after a scan that saw no known network. Index = number of such scans in a row - 1 (the last
+// entry repeats). The radio is off while waiting.
+constexpr uint32_t kEmptyScanWaitMs[] = {15000u, 60000u, 300000u, 600000u};
+
+inline uint32_t emptyScanWaitMs(uint8_t emptyScans) {
+  constexpr size_t n = sizeof kEmptyScanWaitMs / sizeof kEmptyScanWaitMs[0];
+  const size_t i = emptyScans == 0 ? 0 : emptyScans - 1u;
+  return kEmptyScanWaitMs[i < n ? i : n - 1];
+}
+
 // True when 'now' is at or after 'deadline' (wrap safe).
 inline bool reached(uint32_t now, uint32_t deadline) { return (int32_t)(now - deadline) >= 0; }
 
