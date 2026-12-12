@@ -36,13 +36,13 @@ namespace {
 constexpr uint32_t kPollMs = 20;
 
 // Panel contrast 0..255: normal (u8g2 default 0xCF) and dimmed after RX_OLED_DIM_MS without activity (power_task.cpp).
-// The panel current rises about linearly with it. 128 is half of the range. PRECHARGE and VCOMH are the SSD1306
+// The panel current rises about linearly with it. 32 is an eighth of the range. PRECHARGE and VCOMH are the SSD1306
 // reset values (u8g2: 0xF1 and 0x40), which draw less current.
 #ifndef RX_OLED_CONTRAST
 #define RX_OLED_CONTRAST 0xCF
 #endif
 #ifndef RX_OLED_DIM_CONTRAST
-#define RX_OLED_DIM_CONTRAST 128
+#define RX_OLED_DIM_CONTRAST 32
 #endif
 #ifndef RX_OLED_PRECHARGE
 #define RX_OLED_PRECHARGE 0x22
