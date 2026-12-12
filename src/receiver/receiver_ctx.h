@@ -67,6 +67,7 @@ struct Ctx {
   std::atomic<bool> bleWanted{true};  // BLE stack on: Active, or the scan of a passive window
   std::atomic<bool> victronKeySet{false};  // bleTask -> powerTask: a Victron key is stored
   std::atomic<bool> displayOn{true};
+  std::atomic<bool> displayDim{false};  // display on, but no activity for RX_OLED_DIM_MS: uiTask lowers the contrast
   // Activity for powerTask: commands popped by ctrlTask (any source), menu open (uiTask).
   std::atomic<uint32_t> cmdCount{0};
   // ctrlTask: the climate controller wants the heater (bus wake or start). Wakes powerTask from Sleep

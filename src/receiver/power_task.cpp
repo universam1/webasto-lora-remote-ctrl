@@ -32,9 +32,15 @@ constexpr uint32_t kStack = 3072;
 // command, LoRa request or the start of Active. A lit SSD1306 costs 5 to 39 mA depending on the page
 // (docs/power.md, Current measurement). A button press lights it again.
 #ifndef RX_OLED_IDLE_MS
-#define RX_OLED_IDLE_MS (30UL * 60UL * 1000UL)
+#define RX_OLED_IDLE_MS (10UL * 60UL * 1000UL)
 #endif
 constexpr uint32_t kOledIdleMs = RX_OLED_IDLE_MS;
+// The display dims this long after the last activity (contrast RX_OLED_DIM_CONTRAST, ui_task.cpp); 0 = never.
+// Activity (button, command, LoRa request, wake) and an active error bring it back at once.
+#ifndef RX_OLED_DIM_MS
+#define RX_OLED_DIM_MS 60000UL
+#endif
+constexpr uint32_t kOledDimMs = RX_OLED_DIM_MS;
 
 const char* stateName(wh::PowerState s) {
   switch (s) {
@@ -151,6 +157,7 @@ void powerTaskFn(void*) {
   wh::PowerState lastState = wh::PowerState::Active;
   uint32_t lastDisplayActivity = now;
   bool lastDisplayOn = true;
+  bool lastDisplayDim = false;
   uint32_t nextTimerSeen = now + params.passiveIntervalMs;  // only for the log reason
   wh::SystemSnapshot snap;
 
@@ -221,6 +228,14 @@ void powerTaskFn(void*) {
     if (displayOn != lastDisplayOn) {
       blelog::logf("[power] display %s\n", displayOn ? "on" : "off");
       lastDisplayOn = displayOn;
+    }
+    const bool heaterError = snap.heater.errorCode != 0 || snap.heater.phase == wh::HeaterPhase::Error;
+    const bool displayDim =
+        displayOn && kOledDimMs && !heaterError && (uint32_t)(now - lastDisplayActivity) >= kOledDimMs;
+    c.displayDim.store(displayDim);
+    if (displayDim != lastDisplayDim) {
+      blelog::logf("[power] display %s\n", displayDim ? "dim" : "bright");
+      lastDisplayDim = displayDim;
     }
     h.setSuspended(sleep);
     rt::setLoopFloorMs(sleep ? kSleepFloorMs : 0);

@@ -14,7 +14,7 @@ What runs in each state:
 | WiFi and MQTT | a connection that exists stays, modem sleep `WIFI_PS_MAX_MODEM`; no scan and no connect attempt, the radio is off while not connected | searches at once, publishes once; no search in a peek | associated; searches at once on entry, no search while `vehicleOn` (see "WiFi search") |
 | CAN (TWAI) | driver uninstalled, TX (GPIO32) held recessive, Rs high (standby, see "Rs pin wiring") | listen-only, one wake frame after MQTT is up | as in Passive, normal mode only while sending |
 | Task periods | at least 500 ms each (`kSleepFloorMs`, `rt::setLoopFloorMs`), canTask 100 ms while suspended | normal (2 to 100 ms) | normal |
-| OLED | off | off | on until `RX_OLED_IDLE_MS` without input, see "OLED rule" |
+| OLED | off | off | on until `RX_OLED_IDLE_MS` without input, dimmed after `RX_OLED_DIM_MS`, see "OLED rule" |
 
 Transitions:
 
@@ -45,7 +45,11 @@ Timeouts and intervals:
 | `wifiRetryDelayMs()` | 10, 20, 40, 80 min and so on, at most 12 h | | `power_policy.h` | delay after consecutive failed windows |
 | `canWakeHoldoffMs` | 10 min | | `PowerParams` | CAN RX wake ignored after a window |
 | `kSleepFloorMs` | 500 ms | `RX_SLEEP_FLOOR_MS` | `project_config.h` | minimum task period in Sleep, also the CAD scan period |
-| `RX_OLED_IDLE_MS` | 30 min | | `power_task.cpp` | OLED timeout inside Active |
+| `RX_OLED_IDLE_MS` | 10 min | | `power_task.cpp` | OLED timeout inside Active |
+| `RX_OLED_DIM_MS` | 60 s | | `power_task.cpp` | no activity for this long: contrast drops to `RX_OLED_DIM_CONTRAST`; 0 = never. No dimming while the heater reports an error |
+| `RX_OLED_CONTRAST`, `RX_OLED_DIM_CONTRAST` | 0xCF, 128 | | `ui_task.cpp` | panel contrast 0..255 (command 0x81), normal and dimmed; the panel current rises about linearly with it (datasheet, not measured) |
+| `RX_OLED_PRECHARGE`, `RX_OLED_VCOMH` | 0x22, 0x20 | | `ui_task.cpp` | pre-charge period (0xD9) and VCOMH level (0xDB), the SSD1306 reset values; u8g2 starts with 0xF1 and 0x40 |
+| `OLED_CHARGE_PUMP_ON` | 0x14 | | `oled_ui.cpp` | charge pump value when the display is on; 0x15 selects 6.0 V on an SSD1315 panel (test only, the panel type is not known) |
 | `RX_CPU_MAX_MHZ` | 160 MHz | `RX_CPU_MAX_MHZ` | `power_task.cpp` | highest CPU clock of the power manager (`pm.max_freq_mhz`); 80, 160 or 240. The sender has no power manager and runs at the `sdkconfig.defaults` clock, also 160 MHz. BLE and WiFi hold the maximum, so it is the Active clock. APB stays 80 MHz, so SPI, I2C and CAN timing do not change. Expected saving 10 to 20 mA against 240 MHz (datasheet, not measured); the PEAP handshake and PBKDF2 at BLE start take about 1.5 times as long |
 | `LORA_SENDER_ACTIVE_MS` | 30 min | | `project_config.h` | LoRa status replies only this long after the last sender packet |
 | `CAN_WAKE_INTERVAL_MS` | 60 s | | `project_config.h` | wake frames while heating |
@@ -157,7 +161,7 @@ In that state the receiver advertised as `Webasto-RX-89CA` at -46 dBm, and a con
 
 ## OLED rule
 
-The OLED is on only in Active, and only until `RX_OLED_IDLE_MS` (30 min) after the last activity. Activity is a button press, a routed command, a LoRa request, or the transition into Active (so a wake from Sleep lights it, including a climate wake). The display is off in Sleep and Passive. A button press lights it again; a press that only lights the display does not step the page. A running climate session or heater does not by itself keep the display lit. The log prints `[power] display on` and `[power] display off`; checked on the bench with a 20 s timeout build, where a sender query lit the display again.
+The OLED is on only in Active, and only until `RX_OLED_IDLE_MS` (10 min) after the last activity. After `RX_OLED_DIM_MS` (60 s) without activity it dims to `RX_OLED_DIM_CONTRAST` (128 of 255) and returns to `RX_OLED_CONTRAST` (0xCF) with the next activity; an active heater error keeps it bright. powerTask sets `displayDim`, uiTask writes the contrast (`OledUi::setContrast`). The log prints `[power] display dim` and `[power] display bright`. At boot uiTask also sets pre-charge and VCOMH (`OledUi::setTiming`). Activity is a button press, a routed command, a LoRa request, or the transition into Active (so a wake from Sleep lights it, including a climate wake). The display is off in Sleep and Passive. A button press lights it again; a press that only lights the display does not step the page. A running climate session or heater does not by itself keep the display lit. The log prints `[power] display on` and `[power] display off`; checked on the bench with a 20 s timeout build, where a sender query lit the display again.
 
 `OledUi::setPowerSave` sends display off (0xAE) and then switches the SSD1306 charge pump off (`0x8D 0x10`); waking switches the pump on (`0x8D 0x14`) before 0xAF. The charge pump saves 1 to 2 mA at most (18.6 mA against 19 to 20 mA in Sleep, at the resolution limit of the setup).
 

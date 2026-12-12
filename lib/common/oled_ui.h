@@ -10,6 +10,11 @@ class OledUi {
   void begin();
 
   void setPowerSave(bool enable);
+  // Panel contrast 0..255 (command 0x81). The panel current rises about linearly with it.
+  void setContrast(uint8_t value);
+  // Pre-charge period (0xD9) and VCOMH deselect level (0xDB). u8g2 starts with 0xF1 and 0x40, the SSD1306 reset
+  // values are 0x22 and 0x20: less panel current, a little less brightness.
+  void setTiming(uint8_t precharge, uint8_t vcomh);
 
   void setLine(uint8_t idx, const String& text);
   void render();

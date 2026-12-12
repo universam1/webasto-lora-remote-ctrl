@@ -35,6 +35,22 @@ namespace {
 
 constexpr uint32_t kPollMs = 20;
 
+// Panel contrast 0..255: normal (u8g2 default 0xCF) and dimmed after RX_OLED_DIM_MS without activity (power_task.cpp).
+// The panel current rises about linearly with it. 128 is half of the range. PRECHARGE and VCOMH are the SSD1306
+// reset values (u8g2: 0xF1 and 0x40), which draw less current.
+#ifndef RX_OLED_CONTRAST
+#define RX_OLED_CONTRAST 0xCF
+#endif
+#ifndef RX_OLED_DIM_CONTRAST
+#define RX_OLED_DIM_CONTRAST 128
+#endif
+#ifndef RX_OLED_PRECHARGE
+#define RX_OLED_PRECHARGE 0x22
+#endif
+#ifndef RX_OLED_VCOMH
+#define RX_OLED_VCOMH 0x20
+#endif
+
 OledUi g_ui;
 OledHome g_home;
 wh::HomeNav g_nav;
@@ -352,7 +368,7 @@ void uiTaskFn(void*) {
   uint32_t lastRx = 0, lastTx = 0;
   bool lastOn = false;
   bool ledInit = false;
-  bool oledOn = true;
+  bool oledOn = true, oledDim = false;
 
   for (;;) {
     const uint32_t now = millis();
@@ -386,9 +402,16 @@ void uiTaskFn(void*) {
     if (pageReq && oledOn) g_nav.press(now, homeIn);
     c.menuOpen.store(menuOpen);
     const bool wantOn = ctx().displayOn.load();
+    const bool wantDim = ctx().displayDim.load();
     if (wantOn != oledOn) {
       oledOn = wantOn;
       g_ui.setPowerSave(!oledOn);
+      if (oledOn) g_ui.setContrast(wantDim ? RX_OLED_DIM_CONTRAST : RX_OLED_CONTRAST);
+      oledDim = wantDim;
+    }
+    if (oledOn && wantDim != oledDim) {
+      oledDim = wantDim;
+      g_ui.setContrast(oledDim ? RX_OLED_DIM_CONTRAST : RX_OLED_CONTRAST);
     }
     if (!oledOn) {
       timer.waitNext();
@@ -431,6 +454,8 @@ void uiTaskFn(void*) {
 void startUiTask() {
   g_led.begin();
   g_ui.begin();
+  g_ui.setTiming(RX_OLED_PRECHARGE, RX_OLED_VCOMH);
+  g_ui.setContrast(RX_OLED_CONTRAST);
   g_ui.setLine(0, "Webasto Receiver");
   g_ui.setLine(1, "Start...");
   g_ui.render();

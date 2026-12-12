@@ -4,11 +4,18 @@
 
 #include "project_config.h"
 
+// Charge pump setting for "on": 0x14 is the SSD1306 value (7.5 V). A SSD1315 panel may take 0x15 for 6.0 V; the
+// display gets darker then, build with -D OLED_CHARGE_PUMP_ON=0x15 to try (docs/power.md, "OLED rule").
+#ifndef OLED_CHARGE_PUMP_ON
+#define OLED_CHARGE_PUMP_ON 0x14
+#endif
+
 OledUi::OledUi() : u8g2(U8G2_R0, /* reset */ OLED_RST) {}
 
 void OledUi::begin() {
   Wire.begin(OLED_SDA, OLED_SCL);
   u8g2.begin();
+  if (OLED_CHARGE_PUMP_ON != 0x14) u8g2.sendF("ca", 0x8d, OLED_CHARGE_PUMP_ON);  // u8g2 init sent 0x14
   u8g2.setFont(u8g2_font_6x12_tr);
   u8g2.setFontPosTop();
 }
@@ -22,9 +29,16 @@ void OledUi::setPowerSave(bool enable) {
     u8g2.setPowerSave(1);
     u8g2.sendF("ca", 0x8d, 0x10);
   } else {
-    u8g2.sendF("ca", 0x8d, 0x14);
+    u8g2.sendF("ca", 0x8d, OLED_CHARGE_PUMP_ON);
     u8g2.setPowerSave(0);
   }
+}
+
+void OledUi::setContrast(uint8_t value) { u8g2.setContrast(value); }
+
+void OledUi::setTiming(uint8_t precharge, uint8_t vcomh) {
+  u8g2.sendF("ca", 0xd9, precharge);
+  u8g2.sendF("ca", 0xdb, vcomh);
 }
 
 void OledUi::setLine(uint8_t idx, const String& text) {

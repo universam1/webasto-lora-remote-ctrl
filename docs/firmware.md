@@ -261,7 +261,7 @@ Options are `-D` flags in `build_flags` of the environment, or `#define`s before
 | `UI_LANG_EN` | sender, receiver | undefined (German) | English OLED texts and decimal point. |
 | `SENDER_CMD_RETRY_INTERVAL_MS` | sender | 1300 | Lower bound of the command retry interval, see [protocol.md](protocol.md). |
 | `LORA_FREQUENCY_HZ`, `LORA_RANGE_*`, `LORA_TX_POWER_DBM`, `LORA_TX_POWER_AUTO_MAX`, `LORA_SYNC_WORD` | sender, receiver | see [radio.md](radio.md) | Frequency, radio profile and TX power. `LORA_FREQUENCY_HZ` has no default and stops the build when missing. |
-| `RX_ACTIVE_IDLE_MS`, `RX_PASSIVE_INTERVAL_MS`, `RX_OLED_IDLE_MS`, `RX_SLEEP_CAN_WAKE`, `RX_POWER_STATS` | receiver | see [power.md](power.md) | Sleep timing and statistics. |
+| `RX_ACTIVE_IDLE_MS`, `RX_PASSIVE_INTERVAL_MS`, `RX_OLED_IDLE_MS`, `RX_OLED_DIM_MS`, `RX_OLED_CONTRAST`, `RX_OLED_DIM_CONTRAST`, `RX_OLED_PRECHARGE`, `RX_OLED_VCOMH`, `RX_SLEEP_CAN_WAKE`, `RX_POWER_STATS` | receiver | see [power.md](power.md) | Sleep timing and statistics. |
 | `RX_CPU_MAX_MHZ` | receiver | 160 | Highest CPU clock of the power manager (80, 160 or 240). See [power.md](power.md), section Power states. |
 | `FW_UPDATE_REPO` | receiver and sender | `universam1/webasto-lora-remote-ctrl` | GitHub repository the update client takes releases from. |
 | `FW_VERSION` | receiver and sender | see `include/project_config.h` | SemVer string, shown in Home Assistant as `sw_version`. |
