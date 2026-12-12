@@ -8,7 +8,7 @@ What runs in each state:
 
 | | Sleep | Passive | Active |
 | --- | --- | --- | --- |
-| CPU | automatic light sleep whenever all tasks wait and no driver holds a PM lock; frequency between 26 MHz (the crystal) and 240 MHz | awake (CAN driver installed, tasks at normal periods; measured 87 mA) | 240 MHz, no light sleep (measured mean CPU 240.0 MHz) |
+| CPU | automatic light sleep whenever all tasks wait and no driver holds a PM lock; frequency between 26 MHz (the crystal) and `RX_CPU_MAX_MHZ` (160) | awake (CAN driver installed, tasks at normal periods; measured 87 mA at 240 MHz) | `RX_CPU_MAX_MHZ` (160), no light sleep (measured mean CPU 240.0 MHz with the former maximum of 240) |
 | LoRa SX1276 | CAD scan once per 500 ms with the radio in sleep mode in between (`RX_LORA_CAD`, default 1); a hit switches to continuous RX and DIO0 wakes the CPU. With `RX_LORA_CAD=0`: continuous RX | continuous RX | continuous RX |
 | BLE | off (`NimBLEDevice::deinit`) | off | on, advertising every 1.0 s, see [ble-pwa.md](ble-pwa.md) |
 | WiFi and MQTT | a connection that exists stays, modem sleep `WIFI_PS_MAX_MODEM`; no scan and no connect attempt, the radio is off while not connected | searches at once, publishes once; no search in a peek | associated; searches at once on entry, no search while `vehicleOn` (see "WiFi search") |
@@ -46,6 +46,7 @@ Timeouts and intervals:
 | `canWakeHoldoffMs` | 10 min | | `PowerParams` | CAN RX wake ignored after a window |
 | `kSleepFloorMs` | 500 ms | `RX_SLEEP_FLOOR_MS` | `project_config.h` | minimum task period in Sleep, also the CAD scan period |
 | `RX_OLED_IDLE_MS` | 30 min | | `power_task.cpp` | OLED timeout inside Active |
+| `RX_CPU_MAX_MHZ` | 160 MHz | `RX_CPU_MAX_MHZ` | `power_task.cpp` | highest CPU clock of the power manager (`pm.max_freq_mhz`); 80, 160 or 240. BLE and WiFi hold the maximum, so it is the Active clock. APB stays 80 MHz, so SPI, I2C and CAN timing do not change. Expected saving 10 to 20 mA against 240 MHz (datasheet, not measured); the PEAP handshake and PBKDF2 at BLE start take about 1.5 times as long |
 | `LORA_SENDER_ACTIVE_MS` | 30 min | | `project_config.h` | LoRa status replies only this long after the last sender packet |
 | `CAN_WAKE_INTERVAL_MS` | 60 s | | `project_config.h` | wake frames while heating |
 | `kAuthTimeoutMs` | 5 s | | `ble_session.h` | unauthenticated BLE link dropped |
@@ -329,7 +330,7 @@ Generated and ignored by git: `sdkconfig.receiver`, `sdkconfig.sender`, `managed
 | Radio in Sleep | continuous RX | DIO0 wakes the CPU on a packet |
 | Passive wake times | fixed timer (12 h) and CAN RX event | the timer is the fallback; the CAN RX event catches another unit waking the bus |
 | WiFi down at a passive window | back to Sleep without waking the CAN bus, back-off before the next try | there is nobody to report to |
-| CPU clock | 240 MHz, power manager lowers it in idle | see "Disproved, do not retry" |
+| CPU clock | maximum 160 MHz (`RX_CPU_MAX_MHZ`), power manager lowers it in idle | 80 MHz: see "Disproved, do not retry". 160 MHz is not measured yet, see [ideas.md](ideas.md) |
 | Climate session | does not hold Active; the controller wakes the bus before a start | see "Climate mode"; firmware not flashed |
 | Framework | ESP-IDF with Arduino as a component | needed for automatic light sleep with WiFi associated |
 

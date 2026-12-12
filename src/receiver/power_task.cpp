@@ -69,9 +69,17 @@ void armButton() {
   gpio_intr_enable((gpio_num_t)MENU_BUTTON_PIN);
 }
 
+// Highest CPU clock of the power manager (80, 160 or 240). BLE and the WiFi driver hold the maximum while
+// they run, so this is the Active clock. Build flag, see docs/power.md ("CPU clock").
+#ifndef RX_CPU_MAX_MHZ
+#define RX_CPU_MAX_MHZ 160
+#endif
+static_assert(RX_CPU_MAX_MHZ == 80 || RX_CPU_MAX_MHZ == 160 || RX_CPU_MAX_MHZ == 240,
+              "RX_CPU_MAX_MHZ must be 80, 160 or 240");
+
 void configureWake() {
   esp_pm_config_esp32_t pm = {};
-  pm.max_freq_mhz = 240;
+  pm.max_freq_mhz = RX_CPU_MAX_MHZ;
   // XTAL: 26 MHz on the TTGO (a fixed 40 is no valid divider of it, esp_pm_configure fails).
   pm.min_freq_mhz = (int)rtc_clk_xtal_freq_get();
   pm.light_sleep_enable = true;
