@@ -71,7 +71,7 @@ static void test_tiles_when_both_temps_known() {
   TEST_ASSERT_EQUAL_STRING(UI_TXT("-12,3", "-12.3"), t.value);
 }
 
-static void test_climate_target_and_left() {
+static void test_climate_status_word() {
   HomeInput in = base();
   in.p.climateActive = true;
   in.p.climateStatus = ClimateStatus::Idle;
@@ -79,12 +79,7 @@ static void test_climate_target_and_left() {
   in.p.climateRemainingMin = 95;
   HomeText t = formatHome(in);
   TEST_ASSERT_EQUAL_STRING(UI_TXT("Klima am Ziel", "Climate ok"), t.status);
-  TEST_ASSERT_EQUAL_STRING(UI_TXT("Innen", "Inside"), t.side1);  // the target moved into the sentence
-  TEST_ASSERT_EQUAL_STRING(UI_TXT("Ziel 22C, noch 1h35", "Goal 22C, 1h35 left"), t.sub);
-  in.p.climateRemainingMin = 40;
-  TEST_ASSERT_EQUAL_STRING(UI_TXT("Ziel 22C, noch 40 min", "Goal 22C, 40 min left"), formatHome(in).sub);
-  in.p.climateRemainingMin = 0;
-  TEST_ASSERT_EQUAL_STRING(UI_TXT("Ziel 22C", "Goal 22C"), formatHome(in).sub);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("Innen", "Inside"), t.side1);  // no sentence line: target and time are not on Home
 }
 
 static void test_heating_and_runon() {
@@ -93,12 +88,11 @@ static void test_heating_and_runon() {
   in.p.powerW = 1800;
   HomeText t = formatHome(in);
   TEST_ASSERT_EQUAL_STRING(UI_TXT("Heizt", "Heating"), t.status);
-  TEST_ASSERT_EQUAL_STRING("", t.sub);  // the power is on the Heater page
+  TEST_ASSERT_NULL(strstr(t.value, "kW"));  // the power is on the Heater page
   in.p.climateActive = true;
   in.p.climateStatus = ClimateStatus::HeaterRunning;
   in.p.climateRemainingMin = 95;
-  TEST_ASSERT_EQUAL_STRING(UI_TXT("Ziel 20C, noch 1h35", "Goal 20C, 1h35 left"), formatHome(in).sub);
-  TEST_ASSERT_NULL(strstr(formatHome(in).sub, "kW"));
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("Klima heizt", "Climate heat"), formatHome(in).status);
   in.p.climateActive = false;
   in.p.climateRemainingMin = 0;
   in.auxHeater = true;
@@ -108,7 +102,6 @@ static void test_heating_and_runon() {
   in.p.coolant_dC = 712;
   t = formatHome(in);
   TEST_ASSERT_EQUAL_STRING(UI_TXT("Nachlauf", "Run-on"), t.status);
-  TEST_ASSERT_EQUAL_STRING(UI_TXT("Kuehlt ab", "Cooling down"), t.sub);  // the coolant is on the Temps page
 }
 
 static void test_error_alert() {
@@ -121,17 +114,27 @@ static void test_error_alert() {
   TEST_ASSERT_TRUE(t.icons & kIconWarn);
 }
 
-static void test_sentence_priority() {
+// A fault replaces the state in the status line, the most important first.
+static void test_fault_replaces_status() {
   HomeInput in = base();
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("Aus", "Off"), formatHome(in).status);
   in.stale = true;
-  TEST_ASSERT_EQUAL_STRING(UI_TXT("Funk zum Auto schwach", "Weak link to vehicle"), formatHome(in).sub);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("Funk schwach", "Weak radio"), formatHome(in).status);
   TEST_ASSERT_FALSE(formatHome(in).icons & kIconRadio);
   TEST_ASSERT_TRUE(formatHome(in).icons & kIconWarn);
   in.busFault = true;
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("CAN-Fehler", "CAN fault"), formatHome(in).status);
   in.faultDetail = 4;
-  TEST_ASSERT_EQUAL_STRING(UI_TXT("W-Bus gestoert", "W-Bus fault"), formatHome(in).sub);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("WBUS-Fehler", "WBUS fault"), formatHome(in).status);
   in.loraOk = false;
-  TEST_ASSERT_EQUAL_STRING(UI_TXT("Funkmodul defekt", "Radio module fault"), formatHome(in).sub);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("Funk defekt", "Radio fault"), formatHome(in).status);
+  HomeInput none;  // no data: the radio fault still shows
+  none.loraOk = false;
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("Funk defekt", "Radio fault"), formatHome(none).status);
+  // The estimated phase (bus asleep) has no sentence any more: the state stays in the status line.
+  in = base();
+  in.assumed = true;
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("Aus", "Off"), formatHome(in).status);
 }
 
 static void test_radio_bars() {
@@ -440,7 +443,6 @@ static void test_wrap_hint() {
 
 static void checkHome(const HomeInput& in, const char* name) {
   const HomeText t = formatHome(in);
-  expectLines(t.sub, kOledCols, name);
   expectLines(t.errHint, kOledCols, name);
   expectLines(t.status, kOledStatusCols, name);
 }
@@ -548,10 +550,10 @@ int main() {
   RUN_TEST(test_off_shows_interior);
   RUN_TEST(test_outside_fallback);
   RUN_TEST(test_tiles_when_both_temps_known);
-  RUN_TEST(test_climate_target_and_left);
+  RUN_TEST(test_climate_status_word);
   RUN_TEST(test_heating_and_runon);
   RUN_TEST(test_error_alert);
-  RUN_TEST(test_sentence_priority);
+  RUN_TEST(test_fault_replaces_status);
   RUN_TEST(test_radio_bars);
   RUN_TEST(test_wifi_arcs);
   RUN_TEST(test_icons);

@@ -59,7 +59,6 @@ struct HomeText {
   char tileLabel[2][8];  // tiles: "Innen", "Aussen"
   char tileValue[2][8];  // tiles: whole degrees, large ("-12")
   char tileDec[2][4];    // tiles: the decimal, small next to the degrees (",3")
-  char sub[40];      // one sentence, at most kOledCols characters
   uint8_t icons;
   uint8_t radioBars;  // 0..4 filled bars of the radio icon, from rssi_dBm (0 = no RSSI known)
   uint8_t wifiArcs;   // 1..3 arcs of the WiFi icon (plus the dot), from wifiRssi_dBm (3 when unknown)
@@ -83,6 +82,14 @@ inline const char* errorHint(uint8_t code) {
     case 6: return UI_TXT("Abkuehlen lassen", "Let it cool down");
     default: return UI_TXT("Aus und neu starten", "Switch off and restart");
   }
+}
+
+// Fault shown in the status line. The bus fault texts stay at 11 characters (up to four icons leave 69 px of 6x12),
+// the radio texts at 12 (no radio icon then, so three icons).
+inline const char* faultWords(const HomeInput& in) {
+  if (!in.loraOk) return UI_TXT("Funk defekt", "Radio fault");
+  if (in.busFault) return in.faultDetail == 4 ? UI_TXT("WBUS-Fehler", "WBUS fault") : UI_TXT("CAN-Fehler", "CAN fault");
+  return UI_TXT("Funk schwach", "Weak radio");
 }
 
 // Status line texts, at most kOledStatusCols characters.
@@ -121,11 +128,6 @@ inline void wrapHint(char* dst, size_t n, const char* src) {
   size_t rest = brk + (src[brk] == ' ' ? 1 : 0);
   for (size_t c = 0; src[rest] && c < kOledCols && o + 1 < n; rest++, c++) dst[o++] = src[rest];
   dst[o] = 0;
-}
-
-inline void fmtLeft(char* dst, size_t n, unsigned minutes) {
-  if (minutes >= 60) snprintf(dst, n, UI_TXT("noch %uh%02u", "%uh%02u left"), minutes / 60u, minutes % 60u);
-  else snprintf(dst, n, UI_TXT("noch %u min", "%u min left"), minutes);
 }
 
 // Big value and unit of a power page: "2,1" kW from 1000 W, "850" W below.
@@ -167,7 +169,7 @@ inline uint8_t wifiArcs(int rssi_dBm) {
   return 1;
 }
 
-// Home screen text: state, big value, side text, one sentence, icons.
+// Home screen text: state or fault, big value, side text, icons.
 inline HomeText formatHome(const HomeInput& in) {
   using namespace home_detail;
   HomeText t;
@@ -184,10 +186,8 @@ inline HomeText formatHome(const HomeInput& in) {
   if (err || !in.loraOk || in.busFault || in.stale) t.icons |= kIconWarn;
 
   if (!in.haveData) {
-    setStr(t.status, sizeof(t.status), UI_TXT("Keine Daten", "No data"));
+    setStr(t.status, sizeof(t.status), in.loraOk ? UI_TXT("Keine Daten", "No data") : faultWords(in));
     setStr(t.value, sizeof(t.value), "--");
-    setStr(t.sub, sizeof(t.sub), in.loraOk ? UI_TXT("Noch kein Status", "No status yet")
-                                           : UI_TXT("Funkmodul defekt", "Radio module fault"));
     return t;
   }
 
@@ -233,30 +233,8 @@ inline HomeText formatHome(const HomeInput& in) {
     setStr(t.value, sizeof(t.value), "--");
   }
 
-  // One sentence, most important first.
-  if (!in.loraOk) {
-    setStr(t.sub, sizeof(t.sub), UI_TXT("Funkmodul defekt", "Radio module fault"));
-  } else if (in.busFault) {
-    setStr(t.sub, sizeof(t.sub), in.faultDetail == 4 ? UI_TXT("W-Bus gestoert", "W-Bus fault") : UI_TXT("CAN-Bus gestoert", "CAN bus fault"));
-  } else if (in.stale) {
-    setStr(t.sub, sizeof(t.sub), UI_TXT("Funk zum Auto schwach", "Weak link to vehicle"));
-  } else if (in.assumed) {
-    setStr(t.sub, sizeof(t.sub), UI_TXT("Bus ruht, geschaetzt", "Bus asleep, estimated"));
-  } else if (p.climateActive) {  // "Ziel 22C, noch 40 min"; the heating power is on the Heater page
-    char target[16];
-    snprintf(target, sizeof(target), UI_TXT("Ziel %uC", "Goal %uC"), (unsigned)p.climateTargetC);
-    if (p.climateRemainingMin > 0) {
-      char left[16];
-      fmtLeft(left, sizeof(left), p.climateRemainingMin);
-      snprintf(t.sub, sizeof(t.sub), "%s, %s", target, left);
-    } else {
-      setStr(t.sub, sizeof(t.sub), target);
-    }
-  } else if (p.phase == HeaterPhase::RunOn) {  // the coolant temperature is on the Temps page
-    setStr(t.sub, sizeof(t.sub), UI_TXT("Kuehlt ab", "Cooling down"));
-  } else if (p.phase == HeaterPhase::Off) {
-    setStr(t.sub, sizeof(t.sub), UI_TXT("Lang druecken: Menue", "Hold the button: menu"));
-  }
+  // A fault replaces the state in the status line, the most important first.
+  if (!in.loraOk || in.busFault || in.stale) setStr(t.status, sizeof(t.status), faultWords(in));
   return t;
 }
 

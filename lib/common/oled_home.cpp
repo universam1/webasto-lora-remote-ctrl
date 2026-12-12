@@ -2,13 +2,14 @@
 
 #include <string.h>
 
-// Fonts: 7x13B_tr (state, labels), 6x12_tr (sentences, help; 21 characters per line, see wh::kOledCols),
-// logisoso32_tn / 24_tn (numbers), logisoso16_tr (short words in large type).
+// Fonts: 7x13B_tr (state, labels), 6x12_tr (help; 21 characters per line, see wh::kOledCols),
+// logisoso38 / 32 / 24 / 22 / 20 / 16_tn (numbers), logisoso16_tr (short words in large type).
 namespace {
 constexpr int kW = 128;
 constexpr int kH = 64;
-constexpr int kValueBase = 47;  // baseline of the big number
-constexpr int kSubY = 51;       // top of the sentence line
+constexpr int kValueBase = 47;  // baseline of the big number on the extra pages (sentence line below)
+constexpr int kSubY = 51;       // top of the sentence line on the extra pages
+constexpr int kHomeBase = 62;   // baseline of the big numbers on the home screen, which has no sentence line
 
 int centerX(int w) { return (kW - w) / 2 > 0 ? (kW - w) / 2 : 0; }
 
@@ -73,24 +74,50 @@ void drawLines(U8G2& d, const char* s, int y) {
   }
 }
 
-// One tile of the two-tile home screen: small label on top, whole degrees large, the decimal small at the
-// baseline to their right and the unit above the decimal.
-void drawTile(U8G2& d, int x0, const char* label, const char* value, const char* dec) {
-  constexpr int kTileW = kW / 2;
+// Font pairs of the two-tile home screen (whole degrees, decimal), large to small. "-12" is the widest value: 62 px
+// at size 32, so it takes the second pair.
+struct TilePair {
+  const uint8_t* main;
+  const uint8_t* dec;
+  int digitH;
+};
+const TilePair kTilePairs[] = {
+    {u8g2_font_logisoso32_tn, u8g2_font_logisoso16_tn, 32},
+    {u8g2_font_logisoso22_tn, u8g2_font_logisoso16_tn, 22},
+    {u8g2_font_logisoso20_tn, u8g2_font_7x13B_tr, 20},
+};
+constexpr int kTilePairCount = sizeof(kTilePairs) / sizeof(kTilePairs[0]);
+constexpr int kTileW = kW / 2;
+
+// First pair in which value and decimal fit one tile.
+int tilePairFor(U8G2& d, const char* value, const char* dec) {
+  int i = 0;
+  for (; i < kTilePairCount - 1; i++) {
+    d.setFont(kTilePairs[i].dec);
+    const int decW = d.getStrWidth(dec);
+    d.setFont(kTilePairs[i].main);
+    if (d.getStrWidth(value) + 2 + decW <= kTileW - 2) break;
+  }
+  return i;
+}
+
+// One tile: small label on top, whole degrees large, the decimal at the baseline to their right and the unit
+// above the decimal.
+void drawTile(U8G2& d, int x0, const char* label, const char* value, const char* dec, const TilePair& p) {
   d.setFontPosTop();
   d.setFont(u8g2_font_6x12_tr);
-  d.drawStr(x0 + (kTileW - d.getStrWidth(label)) / 2, 11, label);  // glyphs 11..20, digits start at 23
+  d.drawStr(x0 + (kTileW - d.getStrWidth(label)) / 2, 16, label);  // glyphs 16..27
   d.setFontPosBaseline();
-  d.setFont(u8g2_font_7x13B_tr);
-  const int decW = d.getStrWidth(dec);  // 7 px per glyph: ",3" = 14 px
-  d.setFont(u8g2_font_logisoso24_tn);   // 15 px per digit and minus: "-12" = 45 px, plus 2 + 14 = 61 px of 62
-  if (d.getStrWidth(value) + 2 + decW > kTileW - 2) d.setFont(u8g2_font_logisoso20_tn);
+  d.setFont(p.dec);
+  const int decW = d.getStrWidth(dec);
+  d.setFont(p.main);
   const int w = d.getStrWidth(value);
   const int x = x0 + (kTileW - (w + 2 + decW)) / 2;
-  d.drawStr(x, kValueBase, value);
+  d.drawStr(x, kHomeBase, value);
+  d.setFont(p.dec);
+  d.drawStr(x + w + 2, kHomeBase, dec);
   d.setFont(u8g2_font_7x13B_tr);
-  d.drawStr(x + w + 2, kValueBase, dec);
-  d.drawStr(x + w + 2, kValueBase - 17, "C");
+  d.drawStr(x + w + 2, kHomeBase - p.digitH + 11, "C");  // top of the digits, above the decimal
 }
 }  // namespace
 
@@ -127,34 +154,37 @@ void OledHome::drawHome(const wh::HomeInput& in) {
   d.drawStr(0, 0, t.status);
 
   if (t.tiles) {  // interior left, outside right, 64 px each
-    drawTile(d, 0, t.tileLabel[0], t.tileValue[0], t.tileDec[0]);
-    drawTile(d, kW / 2, t.tileLabel[1], t.tileValue[1], t.tileDec[1]);
+    // Both tiles use the same size, the smaller one of the two.
+    const int a = tilePairFor(d, t.tileValue[0], t.tileDec[0]), b = tilePairFor(d, t.tileValue[1], t.tileDec[1]);
+    const TilePair& pair = kTilePairs[a > b ? a : b];
+    drawTile(d, 0, t.tileLabel[0], t.tileValue[0], t.tileDec[0], pair);
+    drawTile(d, kW / 2, t.tileLabel[1], t.tileValue[1], t.tileDec[1], pair);
   } else {  // Big value, unit and side text.
     d.setFontPosBaseline();
     d.setFont(u8g2_font_7x13B_tr);
     const int unitW = t.unit[0] ? d.getStrWidth(t.unit) + 2 : 0;
-    d.setFont(u8g2_font_logisoso32_tn);
-    int w = d.getStrWidth(t.value);
     const bool hasSide = t.side1[0];
     const int sideW = hasSide ? 44 : 0;
-    if (w + unitW + sideW > kW) {
-      d.setFont(u8g2_font_logisoso24_tn);
+    const uint8_t* const fonts[] = {u8g2_font_logisoso38_tn, u8g2_font_logisoso32_tn, u8g2_font_logisoso24_tn};
+    int w = 0, big = 0;
+    for (; big < 3; big++) {
+      d.setFont(fonts[big]);
       w = d.getStrWidth(t.value);
+      if (w + unitW + sideW <= kW) break;
     }
+    if (big == 3) { big = 2; d.setFont(fonts[2]); w = d.getStrWidth(t.value); }
     const int x = hasSide ? 2 : centerX(w + unitW);
-    d.drawStr(x, kValueBase, t.value);
+    d.drawStr(x, kHomeBase, t.value);
     if (t.unit[0]) {
       d.setFont(u8g2_font_7x13B_tr);
-      d.drawStr(x + w + 2, kValueBase - 17, t.unit);
+      d.drawStr(x + w + 2, kHomeBase - (big == 0 ? 38 : big == 1 ? 32 : 24) + 11, t.unit);
     }
     if (hasSide) {
       d.setFont(u8g2_font_6x12_tr);
-      d.drawStr(kW - d.getStrWidth(t.side1) - 1, kValueBase - 22, t.side1);
+      d.drawStr(kW - d.getStrWidth(t.side1) - 1, 24, t.side1);
     }
   }
 
-  d.setFontPosTop();
-  if (t.sub[0]) drawLines(d, t.sub, kSubY);
   d.sendBuffer();
 }
 
