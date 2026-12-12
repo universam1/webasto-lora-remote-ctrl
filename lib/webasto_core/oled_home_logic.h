@@ -240,7 +240,7 @@ inline HomeText formatHome(const HomeInput& in) {
 
 // ---- Extra pages (short button press) ------------------------------------------------------------
 
-enum class HomePage : uint8_t { Home, Solar, Heater, Fuel, Temps, Starter, Board, Link, Wifi, Count };
+enum class HomePage : uint8_t { Home, Climate, Solar, Heater, Fuel, Temps, Starter, Board, Link, Wifi, Count };
 
 // A page without data is skipped. Home always exists, Link on the sender (the receiver sets linkPage = false).
 inline bool homePageAvailable(HomePage pg, const HomeInput& in) {
@@ -256,6 +256,7 @@ inline bool homePageAvailable(HomePage pg, const HomeInput& in) {
   if (!in.haveData) return false;
   switch (pg) {
     case HomePage::Heater: return p.phase == HeaterPhase::Heating;
+    case HomePage::Climate: return p.climateActive;
     case HomePage::Fuel: return true;
     case HomePage::Temps: return p.coolant_dC != kUnknownDC || p.interiorValid || p.outsideValid;
     case HomePage::Starter: return p.starterValid;
@@ -295,6 +296,19 @@ inline PageText formatHomePage(HomePage pg, const HomeInput& in) {
   memset(&t, 0, sizeof(t));
   const OledInput& p = in.p;
   switch (pg) {
+    case HomePage::Climate:  // remaining time large, the target below; the state is in the Home status line
+      setStr(t.title, sizeof(t.title), UI_TXT("KLIMA", "CLIMATE"));
+      if (p.climateRemainingMin >= 60) {
+        snprintf(t.value, sizeof(t.value), "%u:%02u", (unsigned)p.climateRemainingMin / 60u, (unsigned)p.climateRemainingMin % 60u);
+        setStr(t.unit, sizeof(t.unit), "h");
+      } else if (p.climateRemainingMin > 0) {
+        snprintf(t.value, sizeof(t.value), "%u", (unsigned)p.climateRemainingMin);
+        setStr(t.unit, sizeof(t.unit), "min");
+      } else {
+        setStr(t.value, sizeof(t.value), "--");
+      }
+      snprintf(t.sub, sizeof(t.sub), UI_TXT("Ziel %uC", "Goal %uC"), (unsigned)p.climateTargetC);
+      break;
     case HomePage::Heater:
       setStr(t.title, sizeof(t.title), UI_TXT("HEIZUNG", "HEATER"));
       fmtPowerBig(t.value, sizeof(t.value), t.unit, sizeof(t.unit), p.powerW);

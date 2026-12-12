@@ -262,6 +262,34 @@ static void test_heater_page_only_while_heating() {
   TEST_ASSERT_EQUAL_STRING("W", t.unit);
 }
 
+static void test_climate_page_only_in_a_session() {
+  HomeInput in = base();
+  TEST_ASSERT_FALSE(homePageAvailable(HomePage::Climate, in));
+  in.p.climateActive = true;
+  in.p.climateStatus = ClimateStatus::HeaterRunning;
+  in.p.climateTargetC = 22;
+  in.p.climateRemainingMin = 95;
+  TEST_ASSERT_TRUE(homePageAvailable(HomePage::Climate, in));
+  TEST_ASSERT_EQUAL((int)HomePage::Climate, (int)nextHomePage(HomePage::Home, in));  // first page after Home
+  PageText t = formatHomePage(HomePage::Climate, in);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("KLIMA", "CLIMATE"), t.title);
+  TEST_ASSERT_EQUAL_STRING("1:35", t.value);
+  TEST_ASSERT_EQUAL_STRING("h", t.unit);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("Ziel 22C", "Goal 22C"), t.sub);
+  in.p.climateRemainingMin = 600;
+  TEST_ASSERT_EQUAL_STRING("10:00", formatHomePage(HomePage::Climate, in).value);
+  in.p.climateRemainingMin = 40;
+  t = formatHomePage(HomePage::Climate, in);
+  TEST_ASSERT_EQUAL_STRING("40", t.value);
+  TEST_ASSERT_EQUAL_STRING("min", t.unit);
+  in.p.climateRemainingMin = 0;  // no time known
+  t = formatHomePage(HomePage::Climate, in);
+  TEST_ASSERT_EQUAL_STRING("--", t.value);
+  TEST_ASSERT_EQUAL_STRING("", t.unit);
+  in.p.climateActive = false;  // session over: the page is skipped
+  TEST_ASSERT_FALSE(homePageAvailable(HomePage::Climate, in));
+}
+
 static void test_fuel_page_is_one_page() {
   HomeInput in = base();
   in.p.fuelUsedMl = 26;
@@ -561,6 +589,7 @@ int main() {
   RUN_TEST(test_solar_page);
   RUN_TEST(test_link_page_only_with_flag);
   RUN_TEST(test_heater_page_only_while_heating);
+  RUN_TEST(test_climate_page_only_in_a_session);
   RUN_TEST(test_fuel_page_is_one_page);
   RUN_TEST(test_temps_page);
   RUN_TEST(test_starter_battery_page);

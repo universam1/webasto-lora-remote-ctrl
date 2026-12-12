@@ -15,7 +15,7 @@ int centerX(int w) { return (kW - w) / 2 > 0 ? (kW - w) / 2 : 0; }
 
 bool isNumber(const char* s) {
   for (; *s; s++)
-    if (!((*s >= '0' && *s <= '9') || *s == '-' || *s == ',' || *s == '.')) return false;
+    if (!((*s >= '0' && *s <= '9') || *s == '-' || *s == ',' || *s == '.' || *s == ':')) return false;
   return true;
 }
 
