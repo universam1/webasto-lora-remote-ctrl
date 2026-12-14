@@ -36,7 +36,7 @@ The code and `docs/` are the only sources of facts. This file holds rules and po
 - Keep loops non-blocking. No long `delay()` while the heater runs.
 - The boards are 433 MHz variants. Other bands give no reception (RSSI -157).
 - Secrets (LoRa key, BLE key, passphrase, WiFi, MQTT) live only in NVS, set by the BLE setup. Never compile them into the firmware and never commit them.
-- Bump `FW_VERSION` in `include/project_config.h` yourself, following SemVer, in every commit that changes the firmware: patch for a fix, minor for a new feature or a visible behaviour change, major for an incompatible change such as a new `kMagicVersion`. Commits that touch only docs, tests, tools or CI keep the version.
+- The firmware version comes from the git tag `vX.Y.Z` (`tools/fw_version.py`). Do not edit a version in the code. Tag a release following SemVer: patch for a fix, minor for a new feature or a visible behaviour change, major for an incompatible change such as a new `kMagicVersion`. Tag only when the user asks.
 
 ## Documentation
 

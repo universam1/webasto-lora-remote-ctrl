@@ -35,6 +35,13 @@ void test_newer_is_strict_and_numeric() {
   TEST_ASSERT_FALSE(newer("1.3.1", "garbage"));
 }
 
+void test_newer_with_git_describe_current() {
+  TEST_ASSERT_FALSE(newer("2.21.1", "2.21.1-2-g63c3546"));  // a build after the tag is not offered its own release
+  TEST_ASSERT_FALSE(newer("v2.21.1", "2.21.1-2-g63c3546-dirty"));
+  TEST_ASSERT_TRUE(newer("v2.21.2", "2.21.1-2-g63c3546"));
+  TEST_ASSERT_TRUE(newer("v2.21.2", "0.0.0-unknown"));  // a build without git takes any release
+}
+
 void test_tag_from_location() {
   char t[24];
   TEST_ASSERT_TRUE(tagFromLocation("https://github.com/u/r/releases/tag/v1.3.1", t, sizeof t));
@@ -62,6 +69,7 @@ int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_parse_ver);
   RUN_TEST(test_newer_is_strict_and_numeric);
+  RUN_TEST(test_newer_with_git_describe_current);
   RUN_TEST(test_tag_from_location);
   RUN_TEST(test_asset_url);
   return UNITY_END();

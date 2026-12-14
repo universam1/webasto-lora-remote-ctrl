@@ -76,10 +76,10 @@
 #define RX_SLEEP_FLOOR_MS 500
 #endif
 
-// Firmware version (SemVer), reported to Home Assistant as sw_version. Bump it with every change to
-// the firmware (CLAUDE.md, Rules).
+// Firmware version, reported to Home Assistant as sw_version. tools/fw_version.py sets it from the git
+// tag vX.Y.Z (a build after the tag reads "X.Y.Z-N-gHASH"). This value is only the fallback.
 #ifndef FW_VERSION
-#define FW_VERSION "2.21.1"
+#define FW_VERSION "0.0.0-unknown"
 #endif
 
 // GitHub repository the devices take firmware releases from (lib/common/fw_update.cpp).

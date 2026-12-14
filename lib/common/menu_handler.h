@@ -143,7 +143,8 @@ class MenuHandler
 inline const char *updateMenuLabel()
 {
   static char buf[28];
-  snprintf(buf, sizeof buf, UI_TXT("FW %s akt.", "FW %s update"), FW_VERSION);
+  const int n = (int)strcspn(FW_VERSION, "-+");  // "2.22.0" of "2.22.0-3-g1a2b3c4-dirty"
+  snprintf(buf, sizeof buf, UI_TXT("FW %.*s akt.", "FW %.*s update"), n, FW_VERSION);
   return buf;
 }
 
