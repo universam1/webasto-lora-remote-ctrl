@@ -4,13 +4,14 @@ What the firmware decides on its own: which builds exist, how the receiver and s
 
 ## Roles and builds
 
-`default_envs` in `platformio.ini` is `sender`. The environments `sender`, `receiver` and `receiver_wbus` are ESP-IDF builds (`framework = arduino, espidf`). `src/CMakeLists.txt` takes the sources from the build directory name: `sender` builds `src/sender`, every other IDF environment builds `src/receiver`. Build details: [power.md](power.md), section ESP-IDF build.
+`default_envs` in `platformio.ini` is `sender`. The environments `sender`, `receiver`, `receiver_wbus` and `receiver_dummy` are ESP-IDF builds (`framework = arduino, espidf`). `src/CMakeLists.txt` takes the sources from the build directory name: `sender` builds `src/sender`, every other IDF environment builds `src/receiver`. Build details: [power.md](power.md), section ESP-IDF build.
 
 | Environment | Board | What it is |
 |---|---|---|
 | `sender` | TTGO LoRa32 | Handheld unit. Sends commands over LoRa, shows the last received status, optional BLE bridge. Extends `[env:receiver]` (libraries, partitions, scripts) with its own `build_flags` (`DEVICE_ROLE_SENDER`, `ENABLE_BLE`, no MQTT). |
 | `receiver` | TTGO LoRa32 | Vehicle unit. Talks to the heater over CAN (TWAI, 100 kbit/s), reads the DS18B20, runs the climate controller, serves LoRa, BLE and MQTT. |
 | `receiver_wbus` | TTGO LoRa32 | Receiver with `HEATER_TRANSPORT_WBUS=1`: W-BUS on `Serial2` (TX 17, RX 25) instead of CAN. It builds on IDF 6.1.1 (CI) but has not run since the move to ESP-IDF. See [wbus.md](wbus.md). |
+| `receiver_dummy` | generic 4 MB ESP32 dev board | Receiver image with a 4 MB partition table (`partitions_4mb.csv`, two 1.7 MB app slots, no history partition) for development without a real board. LoRa, CAN and the heater are absent, BLE, WiFi and the setup work. The image fills 92 % of an app slot, so it is not a release target. Upload port is auto-detected. |
 | `simulator` | ESP32 DevKit | Bench emulation of a heater on W-BUS for the W-BUS receiver, a plain Arduino build of `src/simulator`. See [wbus.md](wbus.md). |
 | `wbustest_receiver`, `wbustest_simulator` | TTGO, DevKit | Exchange the text `HELLO` over the W-BUS UART pins (`src/wbustest`). |
 | `loratest` | TTGO LoRa32 | Standalone LoRa link test without protocol or encryption (`src/loratest`). See [radio.md](radio.md). |
