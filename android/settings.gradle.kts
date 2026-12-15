@@ -12,5 +12,7 @@ pluginManagement {
 
 rootProject.name = "webasto-android"
 include(":protocol")
+include(":logbook")
 // The spike app needs the Android SDK; the gradle:8 image used by build.sh has none.
 if (System.getenv("ANDROID_HOME") != null) include(":spike")
+if (System.getenv("ANDROID_HOME") != null) include(":app")

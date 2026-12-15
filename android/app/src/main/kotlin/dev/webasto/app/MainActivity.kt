@@ -1,0 +1,158 @@
+package dev.webasto.app
+
+import android.Manifest
+import android.companion.AssociationInfo
+import android.companion.CompanionDeviceManager
+import android.content.Intent
+import android.content.IntentSender
+import android.content.pm.PackageManager
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.core.content.FileProvider
+import java.io.File
+import kotlin.concurrent.thread
+import webasto.logbook.TripCsv
+import webasto.protocol.Trip
+import webasto.protocol.deriveKey
+
+// One activity: setup, status of the last visit, trip list. The logic of a visit runs in VisitService.
+class MainActivity : ComponentActivity() {
+    private val permissions = arrayOf(
+        Manifest.permission.BLUETOOTH_SCAN,
+        Manifest.permission.BLUETOOTH_CONNECT,
+        Manifest.permission.POST_NOTIFICATIONS,
+    )
+
+    private lateinit var keyFile: KeyFile
+    private val dao by lazy { AppDb.get(this).log() }
+
+    private var ui by mutableStateOf(SetupState())
+    private var assocHandled = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        keyFile = KeyFile.forApp(noBackupFilesDir)
+        setContent {
+            val chooser = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
+                val info = if (r.resultCode == RESULT_OK)
+                    r.data?.getParcelableExtra(CompanionDeviceManager.EXTRA_ASSOCIATION, AssociationInfo::class.java) else null
+                // RESULT_OK without the extra: onAssociationCreated delivers the association.
+                if (info != null) onAssociated(info) else if (r.resultCode != RESULT_OK) message(Texts.ASSOCIATE_FAILED)
+            }
+            val perms = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh() }
+            // Room returns a new Flow per call; collecting a new one on every recomposition would loop.
+            val visit by remember { dao.lastVisit() }.collectAsState(null)
+            val trips by remember { dao.currentTrips() }.collectAsState(emptyList())
+            AppScreen(
+                setup = ui,
+                visit = visit,
+                trips = trips.map { it.toTrip() },
+                onSaveKey = ::saveKey,
+                onPermissions = { perms.launch(permissions) },
+                onAssociate = { associate { chooser.launch(IntentSenderRequest.Builder(it).build()) } },
+                onExport = ::exportCsv,
+            )
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refresh()
+        // Registering again is harmless and covers a restart of the Bluetooth stack or of the phone.
+        runCatching { Pairing.current(this)?.let { Pairing.observe(this, it) } }
+    }
+
+    private fun message(text: String) {
+        ui = ui.copy(message = text)
+    }
+
+    private fun refresh() {
+        val assoc = runCatching { Pairing.current(this) }.getOrNull()
+        ui = ui.copy(
+            keyStored = keyFile.exists(),
+            permissionsGranted = permissions.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED },
+            receiver = assoc?.let { Pairing.address(it) },
+        )
+    }
+
+    // The passphrase is trimmed like in setPassphrase() of pwa/ble.js; only K is kept.
+    private fun saveKey(passphrase: String) {
+        val p = passphrase.trim()
+        if (p.length < MIN_PASSPHRASE) {
+            message(Texts.minChars(MIN_PASSPHRASE))
+            return
+        }
+        ui = ui.copy(busy = true)
+        thread(name = "derive") {
+            val result = runCatching {
+                val k = deriveKey(p)
+                try { keyFile.save(k) } finally { k.fill(0) }
+            }
+            runOnUiThread {
+                ui = ui.copy(busy = false, message = if (result.isSuccess) Texts.KEY_STORED else result.exceptionOrNull()?.message ?: "Fehler")
+                refresh()
+            }
+        }
+    }
+
+    private fun associate(launch: (IntentSender) -> Unit) {
+        try {
+            assocHandled = false
+            val cdm = getSystemService(CompanionDeviceManager::class.java)
+            cdm.associate(Pairing.request(), mainExecutor, object : CompanionDeviceManager.Callback() {
+                override fun onAssociationPending(intentSender: IntentSender) = launch(intentSender)
+                override fun onAssociationCreated(associationInfo: AssociationInfo) = onAssociated(associationInfo)
+                override fun onFailure(error: CharSequence?) = message("${Texts.ASSOCIATE_FAILED}: $error")
+            })
+        } catch (e: Exception) {
+            message("${Texts.ASSOCIATE_FAILED}: ${e.message}")
+        }
+    }
+
+    // Reached from the callback and from the chooser result, whichever comes first.
+    private fun onAssociated(info: AssociationInfo) {
+        if (assocHandled) return
+        assocHandled = true
+        // The old association goes only now, so cancelling the chooser keeps the working one.
+        runCatching { Pairing.associations(this).filter { it.id != info.id }.forEach { Pairing.forget(this, it) } }
+        Pairing.store(this, info)
+        AppLog.add(this, "ASSOCIATED id=${info.id} addr=${Pairing.address(info)}")
+        try {
+            Pairing.observe(this, info)
+        } catch (e: Exception) {
+            AppLog.add(this, "OBSERVE_FAIL ${e.javaClass.simpleName}: ${e.message}")
+            message("${Texts.ASSOCIATE_FAILED}: ${e.message}")
+        }
+        refresh()
+    }
+
+    // trips: newest first, as shown. The file is oldest first like the PWA export.
+    private fun exportCsv(trips: List<Trip>) {
+        try {
+            val dir = File(cacheDir, "export").apply { mkdirs() }
+            val file = File(dir, "fahrten.csv")
+            file.writeText(TripCsv.format(trips.asReversed()), Charsets.UTF_8)
+            val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
+            val send = Intent(Intent.ACTION_SEND)
+                .setType("text/csv")
+                .putExtra(Intent.EXTRA_STREAM, uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            startActivity(Intent.createChooser(send, Texts.TRIPS))
+        } catch (e: Exception) {
+            message("${Texts.EXPORT_FAILED}: ${e.message}")
+        }
+    }
+
+    companion object {
+        private const val MIN_PASSPHRASE = webasto.protocol.Proto.MIN_PASSPHRASE
+    }
+}
