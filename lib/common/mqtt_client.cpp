@@ -101,6 +101,16 @@ void MQTTClient::update() {
         snprintf(t, sizeof t, "%s/sensor/%s_battery/config", MQTT_DISCOVERY_PREFIX, MQTT_CLIENT_ID);
         mqtt_.publish(t, "", true);
       }
+      {  // removed trip delivery: clear the retained values and the retained configs of its sensors
+        mqtt_.publish(MQTT_TOPIC_BASE "/trip/last", "", true);
+        mqtt_.publish(MQTT_TOPIC_BASE "/trip/pending", "", true);
+        static const char* const kGone[] = {"trip_distance", "trip_start", "trip_end", "trip_start_km", "trip_end_km", "trips_pending"};
+        for (const char* id : kGone) {
+          char t[128];
+          snprintf(t, sizeof t, "%s/sensor/%s_%s/config", MQTT_DISCOVERY_PREFIX, MQTT_CLIENT_ID, id);
+          mqtt_.publish(t, "", true);
+        }
+      }
       publishAvailability(true);
     } else {
       discoveryRetryMs_ = now + kDiscoveryRetryMs;
@@ -135,7 +145,7 @@ void MQTTClient::tryConnect() {
 void MQTTClient::subscribe() {
   static const char* const kTopics[] = {
     MQTT_T_MODE_SET, MQTT_T_MINUTES_SET, MQTT_T_QUERY, MQTT_T_UPDATE,
-    MQTT_T_TARGET_SET, MQTT_T_DURATION_SET, MQTT_T_ENABLE_SET, MQTT_T_TRIPS_ACK,
+    MQTT_T_TARGET_SET, MQTT_T_DURATION_SET, MQTT_T_ENABLE_SET,
   };
   for (const char* t : kTopics) {
     if (mqtt_.subscribe(t)) Serial.printf("[MQTT] Subscribed to: %s\n", t);
@@ -192,20 +202,6 @@ bool MQTTClient::publishCommandResult(rt::Source src, uint8_t result, uint8_t ta
 
 bool MQTTClient::publishUpdateState(const char* text) {
   return mqtt_.connected() && mqtt_.publish(MQTT_T_UPDATE_STATE, text ? text : "", true);
-}
-
-bool MQTTClient::publishTripEvent(const char* json) {
-  return mqtt_.connected() && json && mqtt_.publish(MQTT_T_TRIPS_EVENT, json, false);
-}
-
-bool MQTTClient::publishTripLast(const char* json) {
-  return mqtt_.connected() && json && mqtt_.publish(MQTT_T_TRIP_LAST, json, true);
-}
-
-bool MQTTClient::publishTripPending(uint32_t n) {
-  char p[12];
-  snprintf(p, sizeof p, "%u", (unsigned)n);
-  return mqtt_.connected() && mqtt_.publish(MQTT_T_TRIP_PENDING, p, true);
 }
 
 bool MQTTClient::publishLoRaRSSI(int rssi) {
@@ -294,13 +290,6 @@ void MQTTClient::handleMessage(const char* topic, const byte* payload, unsigned 
     const uint8_t r = updateCb_();
     Serial.printf("[MQTT] firmware update requested: result %u\n", (unsigned)r);
     if (r != 1) publishUpdateState(r == 5 ? "refused: busy" : (r == 4 ? "refused: device not provisioned" : "refused"));
-    return;
-  }
-
-  if (strcmp(topic, MQTT_T_TRIPS_ACK) == 0) {
-    char* end = nullptr;
-    const unsigned long id = strtoul(payloadStr, &end, 10);
-    if (end != payloadStr && *end == '\0' && tripAckCb_) tripAckCb_((uint32_t)id);
     return;
   }
 

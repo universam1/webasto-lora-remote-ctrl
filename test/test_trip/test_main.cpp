@@ -227,22 +227,6 @@ void test_recovery_closes_without_frames() {
   TEST_ASSERT_EQUAL(0, l2.trip(0).distanceKm());
 }
 
-void test_publish_cursor() {
-  FakeNor nor(8);
-  TripLog l;
-  l.begin(&nor, 0);
-  for (int i = 0; i < 3; i++) { l.start(100 + i * 10, 100 + i * 100); l.end(105 + i * 10, 150 + i * 100, false); }
-  l.start(200, 900);              // open: never published
-  TEST_ASSERT_EQUAL(3, l.pendingCount(false, 0));
-  const Trip* t = l.nextToPublish(false, 0);
-  TEST_ASSERT_NOT_NULL(t);
-  TEST_ASSERT_EQUAL(100, t->startKm);
-  const uint32_t id1 = t->id;
-  TEST_ASSERT_EQUAL(2, l.pendingCount(true, id1));
-  TEST_ASSERT_EQUAL(110, l.nextToPublish(true, id1)->startKm);
-  TEST_ASSERT_NULL(l.nextToPublish(true, l.trip(2).id));
-}
-
 void test_cache_keeps_the_newest() {
   FakeNor nor(8);
   TripLog l;
@@ -381,22 +365,17 @@ void test_arrival_home_flag_within_window() {
   x.speed = 0; x.eng = false; x.ign = false; x.run(3000);
   TEST_ASSERT_EQUAL(1, x.log.count());
   TEST_ASSERT_FALSE(x.log.trip(0).flags & Trip::EndHome);
-  TEST_ASSERT_NULL(x.log.nextToPublish(false, 0));          // held back: the flag may still arrive
-  TEST_ASSERT_EQUAL(0, x.log.pendingCount(false, 0));
   x.run(40000);
   x.home = true; x.run(1000);                                // the home WiFi connects 45 s after arrival
   TEST_ASSERT_TRUE(x.log.trip(0).flags & Trip::StartHome);
   TEST_ASSERT_TRUE(x.log.trip(0).flags & Trip::EndHome);
-  TEST_ASSERT_NOT_NULL(x.log.nextToPublish(false, 0));       // released at once
 }
 
 void test_arrival_without_home_released_after_window() {
   Drive x;
   x.ign = true; x.eng = true; x.speed = 300; x.run(5000);
   x.km += 5; x.speed = 0; x.eng = false; x.ign = false; x.run(3000);
-  TEST_ASSERT_NULL(x.log.nextToPublish(false, 0));
   x.run(kHomeWindowMs);
-  TEST_ASSERT_NOT_NULL(x.log.nextToPublish(false, 0));
   TEST_ASSERT_FALSE(x.log.trip(0).flags & (Trip::StartHome | Trip::EndHome));
   x.home = true; x.run(1000);                                // too late: a later connect says nothing
   TEST_ASSERT_FALSE(x.log.trip(0).flags & Trip::EndHome);
@@ -423,7 +402,6 @@ void test_new_trip_closes_the_window() {
   TEST_ASSERT_EQUAL(2, x.log.count());
   x.home = true; x.run(1000);
   TEST_ASSERT_FALSE(x.log.trip(0).flags & Trip::EndHome);   // not marked on the wrong trip
-  TEST_ASSERT_NOT_NULL(x.log.nextToPublish(false, 0));
 }
 
 int main() {
@@ -439,7 +417,6 @@ int main() {
   RUN_TEST(test_log_survives_restart_and_dates_by_run);
   RUN_TEST(test_log_open_trip_after_restart);
   RUN_TEST(test_recovery_closes_without_frames);
-  RUN_TEST(test_publish_cursor);
   RUN_TEST(test_cache_keeps_the_newest);
   RUN_TEST(test_no_flash_keeps_trips_in_ram);
   RUN_TEST(test_uptime_wrap_dating);

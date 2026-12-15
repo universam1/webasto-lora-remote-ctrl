@@ -124,8 +124,6 @@ class TripLog {
     at(count_ - 1).flags |= Trip::EndHome;
     append(kRecEndHome, 0, 0, 0, 0);
   }
-  // While set, the newest finished trip is not offered for delivery: its EndHome flag may still change.
-  void holdNewest(bool hold) { hold_ = hold; }
 
   // Time source (NTP or phone). Writes a TimeFix for the first time in a run and when the clocks drift apart.
   void setTime(uint32_t epochS, uint32_t upS) {
@@ -144,23 +142,6 @@ class TripLog {
     applyFix(upS, epochS);
   }
 
-  // The oldest closed trip with an id above `cursor` (0 = none acknowledged yet, ids start at 0 so use hasCursor).
-  const Trip* nextToPublish(bool hasCursor, uint32_t cursor) const {
-    for (size_t i = 0; i < count_; i++) {
-      const Trip& t = trip(i);
-      if (t.open() || held(i)) continue;
-      if (!hasCursor || t.id > cursor) return &t;
-    }
-    return nullptr;
-  }
-  size_t pendingCount(bool hasCursor, uint32_t cursor) const {
-    size_t n = 0;
-    for (size_t i = 0; i < count_; i++) {
-      const Trip& t = trip(i);
-      if (!t.open() && !held(i) && (!hasCursor || t.id > cursor)) n++;
-    }
-    return n;
-  }
 
  private:
   Trip& at(size_t i) { return cache_[(first_ + i) % kCacheTrips]; }
@@ -233,7 +214,6 @@ class TripLog {
       default: break;
     }
   }
-  bool held(size_t i) const { return hold_ && i + 1 == count_; }
 
   // Keeps the fixes of the current run (the newest few) so that trips written later can be dated, too.
   void applyFix(uint32_t upS, uint32_t epochS) {
@@ -268,7 +248,6 @@ class TripLog {
   static constexpr size_t kFixes = 8;
   FlashLog log_;
   bool logOk_ = false;
-  bool hold_ = false;
   Trip cache_[kCacheTrips];
   size_t first_ = 0, count_ = 0;
   uint16_t run_ = 0;
@@ -326,7 +305,6 @@ class Recorder {
       log_.end(ev.km, evUp, ev.recovered);
       window_ = true;
       windowStartMs_ = in.nowMs;
-      log_.holdNewest(true);
       if (in.homeWifi) {
         log_.markEndHome();
         closeWindow();
@@ -340,7 +318,6 @@ class Recorder {
  private:
   void closeWindow() {
     window_ = false;
-    log_.holdNewest(false);
   }
 
   TripLog& log_;

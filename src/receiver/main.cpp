@@ -98,14 +98,6 @@ void setup() {
   rx::startBleTask();      // logs its own stages (init, advertising)
 #endif
 #ifdef ENABLE_MQTT_CONTROL
-  {
-    NetTripHooks th;
-    th.next = rx::tripNextJson;
-    th.ack = rx::tripAck;
-    th.pending = rx::tripPending;
-    th.last = rx::tripLastJson;
-    netTaskSetTripHooks(th);
-  }
   netTaskStart(c.cmdQueue, c.netEvents, c.snapshot);
   rt::logHeap("netTask (WiFi/MQTT objects)");
 #endif
