@@ -132,7 +132,6 @@ class WBusSimple {
   void clearActiveCommand();
   bool needsKeepAlive(uint32_t nowMs) const;
   bool needsRenewal(uint32_t nowMs) const;
-  uint8_t getActiveCommand() const { return activeCmd; }
 
   // Low-level
   bool sendCommand(uint8_t cmd, const uint8_t* data, uint8_t dataLen);

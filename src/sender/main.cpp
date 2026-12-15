@@ -354,35 +354,6 @@ static void onStatusReceived(const wh::DecodedStatus &st)
 // ---- Display text helpers ---------------------------------------------------------------------
 // The OLED font (u8g2_font_6x12_tr) has no umlauts, so the display uses ae/ue/oe.
 
-static const char *phaseToStr(wh::HeaterPhase p)
-{
-  switch (p)
-  {
-  case wh::HeaterPhase::Off: return UI_TXT("Aus", "Off");
-  case wh::HeaterPhase::Heating: return UI_TXT("Heizt", "Heating");
-  case wh::HeaterPhase::RunOn: return UI_TXT("Nachlauf", "Run-on");
-  case wh::HeaterPhase::Ventilating: return UI_TXT("Lueftet", "Vent");
-  case wh::HeaterPhase::Error: return UI_TXT("Fehler", "Error");
-  default: return "?";
-  }
-}
-
-static const char *climateStatusToStr(wh::ClimateStatus s)
-{
-  switch (s)
-  {
-  case wh::ClimateStatus::Off: return UI_TXT("aus", "off");
-  case wh::ClimateStatus::Idle: return UI_TXT("warm genug", "warm enough");
-  case wh::ClimateStatus::Starting: return UI_TXT("startet", "starting");
-  case wh::ClimateStatus::HeaterRunning: return UI_TXT("heizt", "heating");
-  case wh::ClimateStatus::Pause: return UI_TXT("Pause", "pause");
-  case wh::ClimateStatus::SensorFault: return UI_TXT("Sensor def.", "sensor fault");
-  case wh::ClimateStatus::LowBoardBattery: return UI_TXT("Boardbatt.", "board batt.");
-  case wh::ClimateStatus::Failed: return UI_TXT("fehlgeschl.", "failed");
-  default: return "?";
-  }
-}
-
 static String fmtDC(int16_t dC)
 {
   if (dC == wh::kUnknownDC)

@@ -158,7 +158,6 @@ class Detector {
   bool armed() const { return state_ != Idle; }
   // The receiver must stay awake: ignition on (engine running or not) in a fresh 0x575 frame.
   bool vehicleOn() const { return vehicleOn_; }
-  uint32_t lastKm() const { return haveKm_ ? lastKm_ : kKmUnknown; }
 
  private:
   enum State : uint8_t { Idle, Armed, Moving };

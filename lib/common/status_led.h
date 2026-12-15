@@ -91,8 +91,6 @@ class StatusLed {
     }
   }
 
-  Mode getMode() const { return currentMode; }
-
  private:
   uint8_t ledPin;
   Mode currentMode = Mode::Off;

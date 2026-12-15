@@ -97,7 +97,6 @@ class BleServer {
   void notifyResult(const rt::CmdEvent& ev);
 
   bool connected() const { return connCount_.load() > 0; }
-  uint8_t connectionCount() const { return connCount_.load(); }
   // millis() of the last connect, authentication or command. 0 if never.
   uint32_t lastActivityMs() const { return lastActivity_.load(); }
 

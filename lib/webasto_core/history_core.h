@@ -40,7 +40,6 @@ class History : public BucketSink {
     timeValid_ = true;
     return true;
   }
-  bool timeValid() const { return timeValid_; }
 
   uint32_t advance(uint32_t nowMs, const Sample& s) {
     const uint32_t n = ring_.advance(nowMs, s, this);

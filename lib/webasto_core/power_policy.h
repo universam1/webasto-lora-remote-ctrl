@@ -185,7 +185,6 @@ class PowerPolicy {
   }
 
   PowerState state() const { return state_; }
-  bool peeking() const { return peeking_; }
   // The CAN RX level wake may be armed: outside the hold-off a CAN wake opens a window, inside it only when the
   // next peek is due. Armed otherwise the CPU would leave light sleep at every dominant bit of a busy bus.
   bool canWakeArmed(uint32_t now) const {

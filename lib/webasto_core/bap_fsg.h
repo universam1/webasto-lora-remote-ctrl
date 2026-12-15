@@ -136,11 +136,6 @@ class BapFsg {
   }
   void setListTop(uint8_t t) { listTop_ = t; }
   void resend() { dirty_ = true; }
-  // Test input without a physical key (text console).
-  void injectKey(bap::Key k) {
-    pendingKey_ = k;
-    stats.keys++;
-  }
 
   bap::Key takeKey() {
     const bap::Key k = pendingKey_;

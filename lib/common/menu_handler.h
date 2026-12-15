@@ -60,12 +60,6 @@ class MenuHandler
     visibleMask = rt::menuMaskSanitize(mask, kCount);
     selectedItem = static_cast<MenuItem>(rt::menuMaskFix(visibleMask, kCount, static_cast<uint8_t>(selectedItem)));
   }
-  // The first n items (compatibility).
-  void setItemCount(uint8_t n)
-  {
-    const uint8_t c = rt::menuClampCount(n, kCount);
-    setVisibleMask(static_cast<uint16_t>((1u << c) - 1u));
-  }
 
   // Number of visible items, the item at a position (0 based) and the position of the selection.
   uint8_t getItemCount() const { return rt::menuMaskCount(visibleMask, kCount); }
@@ -79,9 +73,6 @@ class MenuHandler
     const uint8_t p = rt::menuMaskPosOf(visibleMask, kCount, static_cast<uint8_t>(selectedItem));
     return p == 0xFF ? 0 : p;
   }
-
-  // Get currently selected menu item
-  MenuItem getSelectedItem() const { return selectedItem; }
 
   // Check if an item was just activated (user pressed long)
   // Returns true once per activation, then clears the flag
@@ -103,8 +94,6 @@ class MenuHandler
     pageRequested = false;
     return r;
   }
-  // Raw debounced button state, for wake-up and inactivity timers.
-  bool isButtonDown() const { return buttonWasPressed; }
 
   // Explicitly show/hide menu
   void show();

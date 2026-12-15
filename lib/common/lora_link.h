@@ -67,7 +67,6 @@ class LoRaLink {
   int txPowerDbm() const { return currentDbm; }
   
   bool hasPacket() const { return packetAvailable; }  // Check if packet ready without polling
-  uint32_t getIsrCallCount() const { return isrCallCount; }  // Debug: get ISR call count
 
  private:
   bool configured = false;
