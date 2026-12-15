@@ -4,6 +4,7 @@
 
 #include <Arduino.h>
 #include <NimBLEDevice.h>
+#include <psa/crypto.h>
 #include <string.h>
 
 #include "../webasto_core/heater_types.h"
@@ -149,6 +150,8 @@ bool BleServer::startStack() {
   static StatusCb* statusCb = new StatusCb(this);
   static LogCb* logCb = new LogCb(this);
 
+  // mbedTLS 4 (IDF 6): the HMAC of the handshake runs through PSA and fails closed until it is initialised.
+  if (psa_crypto_init() != PSA_SUCCESS) return false;
   if (!NimBLEDevice::init(deviceName)) return false;
   NimBLEDevice::setMTU(kMtu);
   NimBLEDevice::setSecurityAuth(false, false, false);  // no pairing: see docs/ble-pwa.md

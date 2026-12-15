@@ -6,7 +6,7 @@
 #include <esp_system.h>
 #include <esp_random.h>
 #include <mbedtls/private/gcm.h>
-#include <mbedtls/md.h>
+#include <psa/crypto.h>
 #include <mbedtls/private/pkcs5.h>
 #include <string.h>
 
@@ -15,23 +15,27 @@ namespace auth {
 
 namespace {
 
-const mbedtls_md_info_t* sha256() { return mbedtls_md_info_from_type(MBEDTLS_MD_SHA256); }
-
+// HMAC-SHA-256 through PSA: Mbed TLS 4 no longer does HMAC through mbedtls_md_*. psa_crypto_init() runs in BleServer::startStack().
 void hmac3(const uint8_t* key, size_t keyLen, const uint8_t* a, size_t aLen, const uint8_t* b, size_t bLen,
            const uint8_t* c, size_t cLen, uint8_t out[32]) {
-  mbedtls_md_context_t ctx;
-  mbedtls_md_init(&ctx);
-  if (mbedtls_md_setup(&ctx, sha256(), 1) == 0 && mbedtls_md_hmac_starts(&ctx, key, keyLen) == 0) {
-    if (aLen) mbedtls_md_hmac_update(&ctx, a, aLen);
-    if (bLen) mbedtls_md_hmac_update(&ctx, b, bLen);
-    if (cLen) mbedtls_md_hmac_update(&ctx, c, cLen);
-    if (mbedtls_md_hmac_finish(&ctx, out) == 0) {
-      mbedtls_md_free(&ctx);
-      return;
-    }
+  psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
+  psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_SIGN_MESSAGE);
+  psa_set_key_algorithm(&attr, PSA_ALG_HMAC(PSA_ALG_SHA_256));
+  psa_set_key_type(&attr, PSA_KEY_TYPE_HMAC);
+  psa_key_id_t id = 0;
+  psa_mac_operation_t op = PSA_MAC_OPERATION_INIT;
+  size_t n = 0;
+  bool ok = psa_import_key(&attr, key, keyLen, &id) == PSA_SUCCESS;
+  if (ok) {
+    ok = psa_mac_sign_setup(&op, id, PSA_ALG_HMAC(PSA_ALG_SHA_256)) == PSA_SUCCESS &&
+         (!aLen || psa_mac_update(&op, a, aLen) == PSA_SUCCESS) &&
+         (!bLen || psa_mac_update(&op, b, bLen) == PSA_SUCCESS) &&
+         (!cLen || psa_mac_update(&op, c, cLen) == PSA_SUCCESS) &&
+         psa_mac_sign_finish(&op, out, 32, &n) == PSA_SUCCESS && n == 32;
+    if (!ok) psa_mac_abort(&op);
+    psa_destroy_key(id);
   }
-  mbedtls_md_free(&ctx);
-  memset(out, 0, 32);  // never matches a real MAC: the handshake fails closed
+  if (!ok) memset(out, 0, 32);  // never matches a real MAC: the handshake fails closed
 }
 
 void gcmSeal(const uint8_t key[16], const uint8_t iv[12], uint8_t aad, const uint8_t* pt, size_t len,
