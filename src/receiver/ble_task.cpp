@@ -1,6 +1,6 @@
 // bleTask (core 0, prio 2, 100 ms): the only caller of BleServer::service() and notifyResult().
 // The NimBLE host callbacks only push into cmdQueue and an internal ring (see ble_server.h).
-#include "ble_log.h"
+#include "blelog.h"
 #include "receiver_ctx.h"
 
 #if defined(ENABLE_BLE) && ENABLE_BLE

@@ -7,7 +7,7 @@
 
 namespace heater {
 
-enum class Source : uint8_t { Menu, Lora, Mqtt, Ble, Climate, Serial };
+enum class Source : uint8_t { Menu, Lora, Mqtt, Ble, Climate, SerialPort };
 
 struct HeaterRequest {
   wh::CmdKind kind = wh::CmdKind::Stop;

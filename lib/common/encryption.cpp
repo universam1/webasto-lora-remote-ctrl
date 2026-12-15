@@ -1,6 +1,7 @@
+#define MBEDTLS_DECLARE_PRIVATE_IDENTIFIERS
 #include "encryption.h"
-#include "mbedtls/aes.h"
-#include "mbedtls/cmac.h"
+#include "mbedtls/private/aes.h"
+#include "mbedtls/private/cmac.h"
 
 namespace crypto {
 

@@ -1,7 +1,7 @@
 // uiTask (core 1, prio 1): the only task that touches the OLED (I2C), the button and the LED.
 // The button is polled every 20 ms (debounce, long press); the display is refreshed every 100 ms
 // (50 ms while the menu is open).
-#include "ble_log.h"
+#include "blelog.h"
 #include <Arduino.h>
 #include <string.h>
 #include <strings.h>
@@ -215,7 +215,7 @@ void handleSerialLine(char* line) {
       // controller and the poll make; the result appears as "[can] ... request" and "TX ACKed/FAILED".
       heater::HeaterRequest r;
       r.kind = wh::CmdKind::Wake;
-      r.src = heater::Source::Serial;
+      r.src = heater::Source::SerialPort;
       Serial.println(heater::instance().submit(r) ? "[can] wake requested" : "[can] wake: heater busy");
     } else {
       printCan();

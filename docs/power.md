@@ -106,17 +106,17 @@ Each state change is logged with the wake reason (`lora= button= cmd= ble= canRx
 
 ## WiFi connect and recovery
 
-Framework: arduino-esp32 2.0.17 (PlatformIO `framework-arduinoespressif32` 3.20017, platform espressif32 6.12.0) on ESP-IDF 4.4.7. Code: `lib/common/wifi_manager.cpp`; pure logic and tests in `lib/webasto_core/wifi_select.h` and `test/test_wifi_select/`. At most 3 networks are known; index 0 is the WPA2-Enterprise (PEAP) network.
+Framework: arduino-esp32 4.0.0 on ESP-IDF 6.1.1 (pioarduino platform 61.4.0). Code: `lib/common/wifi_manager.cpp`; pure logic and tests in `lib/webasto_core/wifi_select.h` and `test/test_wifi_select/`. At most 3 networks are known; index 0 is the WPA2-Enterprise (PEAP) network.
 
 Connection behavior:
 
 - `WiFi.status()` is a latched value set from the last disconnect event (`WiFiGeneric.cpp`: reasons 202 and 203 give `WL_CONNECT_FAILED`, 201 gives `WL_NO_SSID_AVAIL`). `WiFi.begin()` does not reset it. An attempt therefore ends only on a disconnect event of that attempt or on the timeout (PEAP 20 s, PSK 12 s). Reason 0 in a log line means no disconnect event has arrived yet.
-- `esp_wifi_sta_wpa2_ent_enable()` stays on after a PEAP attempt and makes the driver skip PSK access points in the connect scan ("AKM mismatch", reason 201 although the scan sees the AP). The manager calls `esp_wifi_sta_wpa2_ent_disable()` before every PSK attempt.
-- After every failed attempt the manager calls `esp_wifi_disconnect()`, `esp_wifi_sta_wpa2_ent_disable()` and `esp_wifi_stop()`, waits at least 500 ms in a separate state (`kResetSettleMs`, no `delay()`) and until the next attempt is due, then `esp_wifi_start()`. STA_STOP and STA_START reset the latched status to `WL_DISCONNECTED`.
+- `esp_wifi_sta_enterprise_enable()` stays on after a PEAP attempt and makes the driver skip PSK access points in the connect scan ("AKM mismatch", reason 201 although the scan sees the AP). The manager calls `esp_wifi_sta_enterprise_disable()` before every PSK attempt.
+- After every failed attempt the manager calls `esp_wifi_disconnect()`, `esp_wifi_sta_enterprise_disable()` and `esp_wifi_stop()`, waits at least 500 ms in a separate state (`kResetSettleMs`, no `delay()`) and until the next attempt is due, then `esp_wifi_start()`. STA_STOP and STA_START reset the latched status to `WL_DISCONNECTED`.
 - After every failed attempt and after a scan without a known network the station stays stopped (`esp_wifi_stop()`, radio off) until the next attempt is due. A started station that is not connected keeps its receiver on and blocks light sleep (Espressif: modem sleep needs an association), about 100 mA (datasheet, not measured here).
 - `WiFi.mode(WIFI_OFF)` and `WiFi.disconnect(true)` are not used: in this core mode(OFF) calls `esp_wifi_deinit()`, which produced "wifi:timeout when WiFi un-init". `WiFi.persistent(false)` keeps the driver config in RAM, so `WiFi.begin()` does not write SSID and password to NVS each time.
 
-Reason codes ([ESP-IDF 4.4 Wi-Fi guide](https://docs.espressif.com/projects/esp-idf/en/v4.4.8/esp32/api-guides/wifi.html)):
+Reason codes ([ESP-IDF 6.1 Wi-Fi guide](https://docs.espressif.com/projects/esp-idf/en/v6.1.1/esp32/api-guides/wifi.html)):
 
 | Code | Name | Meaning with PEAP |
 | --- | --- | --- |
@@ -153,7 +153,7 @@ WiFi in Sleep: the receiver stays associated because automatic light sleep keeps
 
 ## BLE in Sleep
 
-BLE is off in Sleep and Passive. A test build with `bleWanted` kept on in Sleep (CP2102 suspended) drew 135 to 142 mA with no step at the Active to Sleep transition. The BT controller holds the PM lock, so the CPU stays at 240 MHz (`mean CPU 240.0 MHz` in Sleep). The board has no 32 kHz crystal (README, "Pinout defaults"; `CONFIG_ESP32_RTC_CLK_SRC_INT_RC=y`), and BLE and automatic light sleep exclude each other on this build (measured). Espressif's table explains it: it gives 14.1 mA for BLE modem sleep on the main crystal against 1.9 mA with a 32 kHz crystal. The test ran with `CONFIG_BTDM_CTRL_MODEM_SLEEP=n`, which `sdkconfig.defaults` sets because with it on about 1 in 4 quick laptop reconnects failed (ATT 0x0E "Unlikely Error" during the handshake).
+BLE is off in Sleep and Passive. A test build with `bleWanted` kept on in Sleep (CP2102 suspended) drew 135 to 142 mA with no step at the Active to Sleep transition. The BT controller holds the PM lock, so the CPU stays at 240 MHz (`mean CPU 240.0 MHz` in Sleep). The board has no 32 kHz crystal (README, "Pinout defaults"; `CONFIG_RTC_CLK_SRC_INT_RC=y`), and BLE and automatic light sleep exclude each other on this build (measured). Espressif's table explains it: it gives 14.1 mA for BLE modem sleep on the main crystal against 1.9 mA with a 32 kHz crystal. The test ran with `CONFIG_BTDM_CTRL_MODEM_SLEEP=n`, which `sdkconfig.defaults` sets because with it on about 1 in 4 quick laptop reconnects failed (ATT 0x0E "Unlikely Error" during the handshake).
 
 With a Victron key stored ([ble-pwa.md](ble-pwa.md), Victron SmartSolar) a passive window starts BLE for the scan in its listen phase (`PowerOutputs::scanOn`, `bleWanted`). The scan runs for the whole listen phase (`listenMs`, 6 s), so a record that arrives within those 6 s is in the published state and a later one is not. The window does not wait longer for a record. No record is no failure: the window publishes without it and the failure counter stays at 0. BLE stops again when the listen phase ends, before the publish. A peek never scans. Draw and window length with the scan are not measured; BLE and light sleep exclude each other, so the window stays at the Active level (about 140 mA) until the publish.
 
@@ -168,7 +168,7 @@ The OLED is on only in Active, and only until `RX_OLED_IDLE_MS` (10 min) after t
 ## Hardware facts that matter for power
 
 - The board (TTGO LoRa32 SX1276 OLED) has no 32 kHz crystal, so the RTC clock source is the internal RC. BLE and automatic light sleep exclude each other on this build (see "BLE in Sleep"). Pins and board: [hw/README.md](hw/README.md).
-- The XTAL is 26 MHz and detected automatically (`CONFIG_ESP32_XTAL_FREQ_AUTO=y`); a fixed 40 MHz runs every clock at 65 % and gives UART garbage and no WiFi or BLE.
+- The XTAL is 26 MHz and detected automatically (`CONFIG_XTAL_FREQ_AUTO=y`); a fixed 40 MHz runs every clock at 65 % and gives UART garbage and no WiFi or BLE.
 - SX1276 in continuous RX draws about 11 mA at 3.3 V (datasheet); the ESP32 draws about 0.8 mA in light sleep and 0.01 mA in deep sleep (datasheet).
 - DIO0 is wired to GPIO26 (`LORA_DIO0`). GPIO26, GPIO33 (CAN RX) and GPIO25 (Rs) are RTC capable. See "Rs pin wiring" for the CAN transceiver.
 
@@ -308,20 +308,17 @@ A board with an AMS1117 regulator draws about 5 mA in deep sleep (general figure
 
 ## ESP-IDF build
 
-Sender and receiver are ESP-IDF builds (`framework = arduino, espidf`, Arduino 2.0.17 on IDF 4.4.7, platform pinned to espressif32 6.12.0 for all environments). A clean build takes 2 to 9 min. Items beyond a plain Arduino build:
+Sender and receiver are ESP-IDF builds (`framework = arduino, espidf`, Arduino 4.0.0 on IDF 6.1.1, pioarduino platform 61.4.0 for all environments except `loratest`). A clean build takes about 5 min per environment, about 2 min with ccache (`brew install ccache`, `IDF_CCACHE_ENABLE=1`). Build sender and receiver in one `pio run` call: two parallel calls in one worktree collide in `managed_components/`. Items beyond a plain Arduino build:
 
 | Item | Why |
 | --- | --- |
-| `sdkconfig.defaults` | `CONFIG_PM_ENABLE` and tickless idle (`CONFIG_FREERTOS_USE_TICKLESS_IDLE`, `CONFIG_FREERTOS_IDLE_TIME_BEFORE_SLEEP=3`); BT with NimBLE as peripheral plus observer (Victron scan; IDF 4.4.7 needs the central role compiled in for `ble_gap_disc()`, the firmware never connects as central), `CONFIG_BT_NIMBLE_MAX_CONNECTIONS=2`; `CONFIG_BTDM_CTRL_MODEM_SLEEP=n`; `CONFIG_TWAI_ISR_IN_IRAM=y` (the CAN receive interrupt keeps running while flash writes switch the cache off; `HeaterCan::install` passes `ESP_INTR_FLAG_IRAM`); `CONFIG_ARDUINO_VARIANT="ttgo-lora32-v1"` (IDF ignores the board variant, `LED_BUILTIN` was missing); WiFi IRAM optimisations off and FreeRTOS functions in flash (IRAM overflowed by 7 KB); `CONFIG_PM_PROFILING` and run-time statistics for `RX_POWER_STATS`; CPU default 160 MHz (sender fixed, receiver boot clock); XTAL auto; mbedTLS as TLS client only without self test, error strings, renegotiation, session cache, CRL parsing, CFB/OFB/XTS and the secp521r1, secp256k1 and Brainpool curves, WPA3-SAE off (WPA2-PSK and PEAP only), together about 29 KB less flash per firmware |
+| `sdkconfig.defaults` | `CONFIG_PM_ENABLE` and tickless idle (`CONFIG_FREERTOS_USE_TICKLESS_IDLE`, `CONFIG_FREERTOS_IDLE_TIME_BEFORE_SLEEP=3`); BT with NimBLE as peripheral plus observer (Victron scan; the observer needs the central role compiled in for `ble_gap_disc()`, the firmware never connects as central), `CONFIG_BT_NIMBLE_MAX_CONNECTIONS=2`; `CONFIG_BTDM_CTRL_MODEM_SLEEP=n`; `CONFIG_TWAI_ISR_IN_IRAM=y` (the CAN receive interrupt keeps running while flash writes switch the cache off; `HeaterCan::install` passes `ESP_INTR_FLAG_IRAM`); `CONFIG_ARDUINO_VARIANT="ttgo-lora32-v1"` (IDF ignores the board variant, `LED_BUILTIN` was missing); WiFi IRAM optimisations off (IRAM overflowed by 7 KB on IDF 4.4); Arduino selective compilation without the Arduino BLE library (esp-nimble-cpp replaces it); `CONFIG_PM_PROFILING` and run-time statistics for `RX_POWER_STATS`; CPU default 160 MHz (sender fixed, receiver boot clock); XTAL auto; mbedTLS as TLS client only without self test, error strings, renegotiation, session cache, CRL parsing, CFB/OFB/XTS and the secp521r1, secp256k1 and Brainpool curves, WPA3 (SAE, OWE) and GMAC off (WPA2-PSK and PEAP only), together about 29 KB less flash per firmware |
 | `CMakeLists.txt`, `src/CMakeLists.txt` | IDF project files; the sources come from there (role from the build directory name), `build_src_filter` is ignored by IDF; `-Wno-error=switch` for `mqtt_client.cpp` |
 | `partitions_16mb.csv` in the repo root | the IDF build looks for the partition table in the project. 16 MB flash: nvs 20 KB at 0x9000 and otadata at 0xE000 (same offsets as the former 4 MB table, so a USB flash keeps the NVS), app0 and app1 3 MB each, `history` 9.9 MB (raw data, subtype 0x40, the bucket log of the receiver, see firmware.md). A board that was updated over the air from a 4 MB table has no such partition and runs with tier 1 only, coredump 64 KB. `CONFIG_ESPTOOLPY_FLASHSIZE_16MB` in `sdkconfig.defaults`. |
 | esp-nimble-cpp 2.6.0 instead of NimBLE-Arduino (`lib_ignore`) | NimBLE-Arduino brings its own NimBLE host, which clashes with the IDF one at link time; same C++ API, so `lib/ble_gatt` is unchanged |
-| `tools/nimble_cpp_filter.py` | drops `NimBLEStream.cpp` (needs the NimBLE port of IDF 5 or later; unused here) and builds `NimBLEScan.cpp` from a patched copy in `.pio/build/<env>/patched/` (`ble_npl_callout_init()` returns void in the IDF 4.4 port) |
-| `-D CONFIG_NIMBLE_CPP_IDF=1` | esp-nimble-cpp as a PIO library does not see its Kconfig default |
-| `-D CONFIG_BT_NIMBLE_LEGACY_VHCI_ENABLE=1` | IDF 4.4 allocates the NimBLE msys and HCI buffers in `esp_nimble_hci_init()`; esp-nimble-cpp 2.6.0 calls it only under this option, without it `nimble_port_init()` asserts in `os_msys_init_once` (boot loop) |
 | `-Wno-int-in-bool-context`, `-Wno-error=int-in-bool-context` | `BLE_HS_HCI_ERR` trips this warning as an error |
 
-Generated and ignored by git: `sdkconfig.receiver`, `sdkconfig.sender`, `managed_components/`, `dependencies.lock`. In the generated sdkconfig `CONFIG_ESP32_RTC_CLK_SRC_INT_RC=y`. PlatformIO does not read `sdkconfig.defaults` again once `sdkconfig.<env>` exists: after a change to `sdkconfig.defaults`, delete the generated file of that environment.
+Generated and ignored by git: `sdkconfig.receiver`, `sdkconfig.sender`, `managed_components/`, `dependencies.lock`. In the generated sdkconfig `CONFIG_RTC_CLK_SRC_INT_RC=y`. PlatformIO does not read `sdkconfig.defaults` again once `sdkconfig.<env>` exists: after a change to `sdkconfig.defaults`, delete the generated file of that environment.
 
 ## Decisions
 
@@ -345,7 +342,6 @@ Generated and ignored by git: `sdkconfig.receiver`, `sdkconfig.sender`, `managed
 | An 80 MHz CPU clock saves power | tried as a build option | stretches PBKDF2 at BLE start and the PEAP handshake and adds timing risk; with automatic light sleep the power manager lowers the clock in idle itself, so the CPU stays at 240 MHz |
 | BLE can stay on in Sleep at 30 to 35 mA | test build with `bleWanted` kept on in Sleep, CP2102 suspended | 135 to 142 mA, CPU stays at 240 MHz, no step at the Active to Sleep transition |
 | A ULP program can watch the wake pins for powerTask | cost estimate | powerTask costs about 14 ms per second in Sleep including the statistics print; the ULP (8 KB RTC memory, no WiFi or SPI access) could only watch GPIO or ADC levels, and the real wake sources are already level or interrupt wakes; it pays only in deep sleep, which the receiver cannot use while WiFi and MQTT stay associated |
-| PEAP session resumption or PMK caching shortens reconnects | IDF 4.4 API check | IDF 4.4 has no API to switch enterprise PMK caching (`esp_supplicant_disable_pmk_caching()` exists only in IDF 5), and a PMKSA would not survive a reboot; the fast path with cached BSSID and channel already connects in about 1.2 s |
-| The latest platform (Arduino 3.x, IDF 5.5.5) builds the project | build | does not build (`rt::Source::Serial0` conflict) |
+| PEAP session resumption or PMK caching shortens reconnects | IDF 6 header check | `esp_supplicant_disable_pmk_caching()` exists in IDF 6 but is not tried, a PMKSA would not survive a reboot; the fast path with cached BSSID and channel already connects in about 1.2 s |
 
 Open items: see [ideas](ideas.md).

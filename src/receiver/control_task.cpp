@@ -1,7 +1,7 @@
 // ctrlTask (core 1, prio 3, 100 ms): the only task that touches OneWire (DS18B20) and NVS.
 // It owns the climate controller and the command router, reads the heater snapshot and writes
 // the SystemSnapshot that every other task reads.
-#include "ble_log.h"
+#include "blelog.h"
 #include <Arduino.h>
 #include <Preferences.h>
 

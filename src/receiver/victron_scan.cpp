@@ -1,10 +1,11 @@
+#define MBEDTLS_DECLARE_PRIVATE_IDENTIFIERS
 #include "victron_scan.h"
 
 #if defined(ENABLE_BLE) && ENABLE_BLE
 
 #include <Arduino.h>
 #include <NimBLEDevice.h>
-#include <mbedtls/aes.h>
+#include <mbedtls/private/aes.h>
 
 #include <atomic>
 #include <string.h>

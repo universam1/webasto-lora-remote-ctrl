@@ -4,7 +4,7 @@
 //    driver holds a PM lock: TWAI (suspended in Sleep), BLE (stopped in Sleep, no 32 kHz crystal).
 //  - Sleep: all LoopTimers wait at least kSleepFloorMs, so the idle task gets long gaps.
 //  - Wake sources: DIO0 high (LoRa RxDone/TxDone), button low, the timer of the next passive window.
-#include "ble_log.h"
+#include "blelog.h"
 #include "receiver_ctx.h"
 
 #include <Arduino.h>
