@@ -1,14 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Only the Room database goes into the backup. The key file is in noBackupFilesDir and never leaves the phone. -->
+<!-- Only the Room database goes into the backup: an include rule leaves out every other path. The key and the uplink credentials are in noBackupFilesDir and never leave the phone. -->
 <data-extraction-rules>
     <cloud-backup>
         <include domain="database" path="." />
-        <exclude domain="sharedpref" path="." />
-        <exclude domain="file" path="." />
     </cloud-backup>
     <device-transfer>
         <include domain="database" path="." />
-        <exclude domain="sharedpref" path="." />
-        <exclude domain="file" path="." />
     </device-transfer>
 </data-extraction-rules>

@@ -33,14 +33,18 @@ class MainActivity : ComponentActivity() {
     )
 
     private lateinit var keyFile: KeyFile
+    private lateinit var uplinkStore: UplinkStore
     private val dao by lazy { AppDb.get(this).log() }
 
     private var ui by mutableStateOf(SetupState())
+    private var forwarding by mutableStateOf(ForwardingForm())
     private var assocHandled = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         keyFile = KeyFile.forApp(noBackupFilesDir)
+        uplinkStore = UplinkStore(SealedFile.forUplink(noBackupFilesDir))
+        forwarding = ForwardingForm.of(uplinkStore.load())
         setContent {
             val chooser = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
                 val info = if (r.resultCode == RESULT_OK)
@@ -60,6 +64,9 @@ class MainActivity : ComponentActivity() {
                 onPermissions = { perms.launch(permissions) },
                 onAssociate = { associate { chooser.launch(IntentSenderRequest.Builder(it).build()) } },
                 onExport = ::exportCsv,
+                forwarding = forwarding,
+                onSaveForwarding = ::saveForwarding,
+                onSendNow = ::sendNow,
             )
         }
     }
@@ -100,6 +107,51 @@ class MainActivity : ComponentActivity() {
             runOnUiThread {
                 ui = ui.copy(busy = false, message = if (result.isSuccess) Texts.KEY_STORED else result.exceptionOrNull()?.message ?: "Fehler")
                 refresh()
+            }
+        }
+    }
+
+    // A Nextcloud target that is new or changed starts without the old journeys, unless sendOld is set: the table
+    // already holds what the Home Assistant logbook wrote. The marks are set before the config is saved.
+    private fun saveForwarding(form: ForwardingForm, sendOld: Boolean) {
+        val cfg = form.toConfig()
+        if (cfg == null) {
+            ui = ui.copy(forwardingMessage = Texts.FORWARDING_INVALID)
+            return
+        }
+        val before = uplinkStore.load().nextcloud
+        val now = cfg.nextcloud
+        val isNew = now != null && (before == null || before.root != now.root || before.tableId != now.tableId)
+        ui = ui.copy(busy = true)
+        thread(name = "forwarding") {
+            val result = runCatching {
+                // The records of the old target go, and the existing journeys are marked as sent unless the box is set.
+                if (isNew) {
+                    dao.clearUploads("nextcloud")
+                    if (!sendOld) {
+                        val store = RoomUploadStore(dao)
+                        dao.receivers().forEach { markAllSent(store, "nextcloud", it, System.currentTimeMillis()) }
+                    }
+                }
+                uplinkStore.save(cfg)
+            }
+            runOnUiThread {
+                forwarding = ForwardingForm.of(cfg)
+                ui = ui.copy(busy = false, forwardingMessage = if (result.isSuccess) Texts.FORWARDING_SAVED else result.exceptionOrNull()?.message ?: "Fehler")
+            }
+        }
+    }
+
+    // Sends the journeys that are still open, outside a visit (there is no status then, so MQTT stays quiet).
+    private fun sendNow() {
+        ui = ui.copy(busy = true, forwardingMessage = Texts.SENDING)
+        thread(name = "send") {
+            val text = runCatching {
+                val run = UplinkRunner(uplinkStore.load(), RoomUploadStore(dao), System::currentTimeMillis) { AppLog.add(this, it) }
+                dao.receivers().map { run.run(it, null) }.filter { it.isNotEmpty() }.joinToString("; ")
+            }
+            runOnUiThread {
+                ui = ui.copy(busy = false, forwardingMessage = text.getOrNull()?.ifEmpty { Texts.NOTHING_TO_SEND } ?: text.exceptionOrNull()?.message)
             }
         }
     }

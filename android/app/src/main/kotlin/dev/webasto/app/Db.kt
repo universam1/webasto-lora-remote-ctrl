@@ -11,6 +11,8 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 import webasto.logbook.TripMerge
 import webasto.protocol.Trip
@@ -44,6 +46,10 @@ data class VisitEntity(
     val ok: Boolean,
     val message: String,
 )
+
+// A journey that was delivered to a target ("nextcloud"), so it is not sent twice.
+@Entity(tableName = "uploads", primaryKeys = ["receiver", "target", "journeyId"])
+data class UploadEntity(val receiver: String, val target: String, val journeyId: Long)
 
 fun Trip.toEntity(receiver: String) = TripEntity(
     receiver = receiver, tripId = id, startMs = startMs ?: NO_START, endMs = endMs,
@@ -84,6 +90,18 @@ abstract class LogDao {
         return merged.size
     }
 
+    @Query("SELECT DISTINCT receiver FROM trips")
+    abstract fun receivers(): List<String>
+
+    @Query("SELECT journeyId FROM uploads WHERE receiver = :receiver AND target = :target")
+    abstract fun uploaded(receiver: String, target: String): List<Long>
+
+    @Query("DELETE FROM uploads WHERE target = :target")
+    abstract fun clearUploads(target: String)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    abstract fun markUploaded(upload: UploadEntity)
+
     @Query("SELECT * FROM visits ORDER BY timeMs DESC, id DESC LIMIT 1")
     abstract fun lastVisit(): Flow<VisitEntity?>
 
@@ -95,15 +113,25 @@ abstract class LogDao {
     abstract fun currentTrips(): Flow<List<TripEntity>>
 }
 
-@Database(entities = [TripEntity::class, VisitEntity::class], version = 1, exportSchema = false)
+@Database(entities = [TripEntity::class, VisitEntity::class, UploadEntity::class], version = 2, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun log(): LogDao
 
     companion object {
         @Volatile private var instance: AppDb? = null
 
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `uploads` (`receiver` TEXT NOT NULL, `target` TEXT NOT NULL, " +
+                        "`journeyId` INTEGER NOT NULL, PRIMARY KEY(`receiver`, `target`, `journeyId`))",
+                )
+            }
+        }
+
         fun get(ctx: Context): AppDb = instance ?: synchronized(this) {
-            instance ?: Room.databaseBuilder(ctx.applicationContext, AppDb::class.java, "logbook.db").build().also { instance = it }
+            instance ?: Room.databaseBuilder(ctx.applicationContext, AppDb::class.java, "logbook.db")
+                .addMigrations(MIGRATION_1_2).build().also { instance = it }
         }
     }
 }

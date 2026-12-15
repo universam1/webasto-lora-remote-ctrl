@@ -27,6 +27,8 @@ The receiver build publishes its state to an MQTT broker and accepts commands fr
 
 ### Topics published by the receiver
 
+The Android app publishes `state`, `mode/state`, `temperature/state` and `power/state` to the same topics after each visit (retained), built from the BLE Status, so the entities keep working while the receiver has no WiFi. It sends no discovery and no `availability`. Setup: `android/app/README.md`.
+
 | Topic | Payload | Retained | When |
 | --- | --- | --- | --- |
 | `availability` | `online` or `offline` | yes | connect, last will |

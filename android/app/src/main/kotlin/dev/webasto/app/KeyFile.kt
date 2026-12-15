@@ -50,19 +50,19 @@ class KeyFile(private val file: File, private val secretKey: () -> SecretKey) {
         private const val TAG_LEN = 16
         private const val ALIAS = "webasto-ble-k"
 
-        fun forApp(dir: File): KeyFile = KeyFile(File(dir, "ble.key")) { keystoreKey() }
-
-        // Generated on first use. No user authentication is required, so the service can open it in the background.
-        private fun keystoreKey(): SecretKey {
-            val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-            (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }
-            val spec = KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setKeySize(256)
-                .build()
-            return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-                .apply { init(spec) }.generateKey()
-        }
+        fun forApp(dir: File): KeyFile = KeyFile(File(dir, "ble.key")) { keystoreAesKey(ALIAS) }
     }
+}
+
+// Generated on first use. No user authentication is required, so the service can open it in the background.
+fun keystoreAesKey(alias: String): SecretKey {
+    val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+    (ks.getKey(alias, null) as? SecretKey)?.let { return it }
+    val spec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+        .setKeySize(256)
+        .build()
+    return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        .apply { init(spec) }.generateKey()
 }

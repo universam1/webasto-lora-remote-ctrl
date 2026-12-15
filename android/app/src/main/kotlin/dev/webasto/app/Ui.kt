@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -27,6 +29,8 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import webasto.protocol.Trip
@@ -37,6 +41,7 @@ data class SetupState(
     val receiver: String? = null,
     val busy: Boolean = false,
     val message: String? = null,
+    val forwardingMessage: String? = null,
 )
 
 @Composable
@@ -48,6 +53,9 @@ fun AppScreen(
     onPermissions: () -> Unit,
     onAssociate: () -> Unit,
     onExport: (List<Trip>) -> Unit,
+    forwarding: ForwardingForm,
+    onSaveForwarding: (ForwardingForm, Boolean) -> Unit,
+    onSendNow: () -> Unit,
 ) {
     val ctx = LocalContext.current
     val dark = isSystemInDarkTheme()
@@ -62,6 +70,7 @@ fun AppScreen(
             ) {
                 item { SetupCard(setup, visit, fmt, onSaveKey, onPermissions, onAssociate) }
                 item { StatusCard(visit, fmt) }
+                item { ForwardingCard(setup, forwarding, onSaveForwarding, onSendNow) }
                 item {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Column {
@@ -135,5 +144,45 @@ private fun TripRow(t: Trip, fmt: TripFormat) {
             Text(fmt.distance(t), style = MaterialTheme.typography.bodyLarge)
         }
         Text(fmt.detail(t), style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun ForwardingCard(s: SetupState, initial: ForwardingForm, onSave: (ForwardingForm, Boolean) -> Unit, onSendNow: () -> Unit) {
+    var f by remember(initial) { mutableStateOf(initial) }
+    var sendOld by remember { mutableStateOf(false) }
+    @Composable
+    fun field(label: String, value: String, secret: Boolean = false, number: Boolean = false, set: (String) -> Unit) = OutlinedTextField(
+        value = value, onValueChange = set, label = { Text(label) }, singleLine = true,
+        visualTransformation = if (secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+        keyboardOptions = KeyboardOptions(keyboardType = if (number) KeyboardType.Number else if (secret) KeyboardType.Password else KeyboardType.Uri),
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(Texts.FORWARDING, style = MaterialTheme.typography.titleMedium)
+            Text(Texts.NEXTCLOUD, style = MaterialTheme.typography.titleSmall)
+            field(Texts.NC_URL, f.ncUrl) { v -> f = ForwardingForm(v, f.ncUser, f.ncPassword, f.ncTable, f.mqttHost, f.mqttPort, f.mqttTls, f.mqttUser, f.mqttPassword, f.mqttBase) }
+            field(Texts.NC_USER, f.ncUser) { v -> f = ForwardingForm(f.ncUrl, v, f.ncPassword, f.ncTable, f.mqttHost, f.mqttPort, f.mqttTls, f.mqttUser, f.mqttPassword, f.mqttBase) }
+            field(Texts.NC_PASSWORD, f.ncPassword, secret = true) { v -> f = ForwardingForm(f.ncUrl, f.ncUser, v, f.ncTable, f.mqttHost, f.mqttPort, f.mqttTls, f.mqttUser, f.mqttPassword, f.mqttBase) }
+            field(Texts.NC_TABLE, f.ncTable, number = true) { v -> f = ForwardingForm(f.ncUrl, f.ncUser, f.ncPassword, v, f.mqttHost, f.mqttPort, f.mqttTls, f.mqttUser, f.mqttPassword, f.mqttBase) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = sendOld, onCheckedChange = { sendOld = it })
+                Text(Texts.NC_SEND_OLD)
+            }
+            Text(Texts.MQTT, style = MaterialTheme.typography.titleSmall)
+            field(Texts.MQTT_HOST, f.mqttHost) { v -> f = ForwardingForm(f.ncUrl, f.ncUser, f.ncPassword, f.ncTable, v, f.mqttPort, f.mqttTls, f.mqttUser, f.mqttPassword, f.mqttBase) }
+            field(Texts.MQTT_PORT, f.mqttPort, number = true) { v -> f = ForwardingForm(f.ncUrl, f.ncUser, f.ncPassword, f.ncTable, f.mqttHost, v, f.mqttTls, f.mqttUser, f.mqttPassword, f.mqttBase) }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Switch(checked = f.mqttTls, onCheckedChange = { v -> f = ForwardingForm(f.ncUrl, f.ncUser, f.ncPassword, f.ncTable, f.mqttHost, f.mqttPort, v, f.mqttUser, f.mqttPassword, f.mqttBase) })
+                Text(Texts.MQTT_TLS)
+            }
+            field(Texts.MQTT_USER, f.mqttUser) { v -> f = ForwardingForm(f.ncUrl, f.ncUser, f.ncPassword, f.ncTable, f.mqttHost, f.mqttPort, f.mqttTls, v, f.mqttPassword, f.mqttBase) }
+            field(Texts.MQTT_PASSWORD, f.mqttPassword, secret = true) { v -> f = ForwardingForm(f.ncUrl, f.ncUser, f.ncPassword, f.ncTable, f.mqttHost, f.mqttPort, f.mqttTls, f.mqttUser, v, f.mqttBase) }
+            field(Texts.MQTT_BASE, f.mqttBase) { v -> f = ForwardingForm(f.ncUrl, f.ncUser, f.ncPassword, f.ncTable, f.mqttHost, f.mqttPort, f.mqttTls, f.mqttUser, f.mqttPassword, v) }
+            Button(enabled = !s.busy, onClick = { onSave(f, sendOld) }) { Text(Texts.FORWARDING_SAVE) }
+            Button(enabled = !s.busy, onClick = onSendNow) { Text(Texts.SEND_NOW) }
+            s.forwardingMessage?.let { Text(it) }
+        }
     }
 }

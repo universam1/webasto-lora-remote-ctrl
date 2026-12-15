@@ -37,11 +37,15 @@ class VisitService : Service() {
     }
 
     private fun visit(address: String) {
-        val store = RoomStore(AppDb.get(this).log())
+        val dao = AppDb.get(this).log()
+        val store = RoomStore(dao)
+        val uplink = UplinkRunner(UplinkStore(SealedFile.forUplink(noBackupFilesDir)).load(), RoomUploadStore(dao), System::currentTimeMillis) { AppLog.add(this, it) }
+        val notify = { text: String -> getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(text)) }
         val runner = VisitRunner(
             store, System::currentTimeMillis,
-            progress = { text -> getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(text)) },
+            progress = notify,
             log = { AppLog.add(this, it) },
+            uplink = { receiver, status -> notify(Texts.SENDING); uplink.run(receiver, status) },
         )
         val key = KeyFile.forApp(noBackupFilesDir).load()
         val now = System.currentTimeMillis()

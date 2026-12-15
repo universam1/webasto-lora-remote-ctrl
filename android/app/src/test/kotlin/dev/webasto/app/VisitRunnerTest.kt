@@ -63,6 +63,37 @@ class VisitRunnerTest {
     }
 
     @Test
+    fun uplinkRunsAfterTheLinkClosedAndExtendsTheMessage() {
+        val link = FakeLink(events, trips = listOf(trip(1)))
+        val seen = mutableListOf<Pair<String, Int?>>()
+        val v = VisitRunner(store, { 0L }, uplink = { r, st -> events.add("uplink"); seen.add(r to st?.odometerKm?.toInt()); "MQTT ok" })
+            .run(link, "AA:BB:CC:DD:EE:FF")
+        assertEquals(listOf("open", "setTime", "getTrips", "merge", "close", "uplink", "visit"), events)
+        assertEquals(listOf<Pair<String, Int?>>("AA:BB:CC:DD:EE:FF" to 123_456), seen)
+        assertEquals(Texts.visitOk(1, 6) + "; MQTT ok", v.message)
+        assertTrue(v.ok)
+        assertEquals(v.message, store.visits.single().message)
+    }
+
+    @Test
+    fun uplinkStillRunsAfterAFailedLinkWithoutStatus() {
+        val link = FakeLink(events, failAt = "open")
+        var gotStatus = true
+        val v = VisitRunner(store, { 0L }, uplink = { _, st -> gotStatus = st != null; "Nextcloud: 1 gesendet" }).run(link, "A")
+        assertEquals(false, gotStatus)
+        assertFalse(v.ok)
+        assertTrue(v.message.endsWith("; Nextcloud: 1 gesendet"), v.message)
+    }
+
+    @Test
+    fun aThrowingUplinkDoesNotLoseTheVisit() {
+        val link = FakeLink(events)
+        val v = VisitRunner(store, { 0L }, uplink = { _, _ -> throw IllegalStateException("boom") }).run(link, "A")
+        assertTrue(v.ok)
+        assertEquals(1, store.visits.size)
+    }
+
+    @Test
     fun aFailureEndsTheVisitWithoutRetryOrMerge() {
         val link = FakeLink(events, failAt = "getTrips")
         val v = VisitRunner(store, { 0L }).run(link, "AA:BB:CC:DD:EE:FF")

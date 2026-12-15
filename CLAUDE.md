@@ -25,6 +25,7 @@ The code and `docs/` are the only sources of facts. This file holds rules and po
 - Firmware: `pio run -e sender -e receiver`. Other environments are listed in `platformio.ini`.
 - Host unit tests, no hardware: `tools/run_native_tests.sh` (optionally `-f test_name`).
 - PWA tests: `node --test pwa/test/`.
+- Android app: `android/build.sh` (protocol and logbook tests), `android/build-app.sh` (app tests and APK), both in Docker; see `android/app/README.md`.
 - MCP tools for the serial port and the CAN bus: see `mcp-serial-debug/README.md` and `mcp-can-capture/README.md`.
 
 ## Rules

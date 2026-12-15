@@ -1,13 +1,21 @@
 # Webasto app (Android)
 
-Package `dev.webasto.app`, minSdk 33, targetSdk 36. It replaces the wake spike (`android/spike`). Concept and measurements: "Native Android app as the vehicle link" in `docs/ideas.md`. Nothing here has run on a device yet.
+Package `dev.webasto.app`, minSdk 33, targetSdk 36. It replaces the wake spike (`android/spike`). Concept and measurements: "Native Android app as the vehicle link" in `docs/ideas.md`.
 
 ## What it does
 
 - The phone is associated once with the receiver through the Companion Device Manager (one chooser tap, filter on the receiver service UUID). The system then reports the receiver's advertisement to `PresenceService`, also with the app process dead.
 - `VisitPolicy` (`:logbook`) turns the repeated reports into visits. The first report of a visit starts `VisitService`, a foreground service of type `connectedDevice` (allowed from the background by the association, no battery optimization setting needed).
 - The visit: connect GATT, MTU 247, handshake, first Status (odometer, ignition), `TimeSet` with the phone clock, `TripsGet`, merge into the stored trips of that receiver (`TripMerge`), visit row, disconnect, stop. `TimeSet` goes out on every visit because the Status carries no time-valid flag (the PWA does the same before each history download); NotAdopted is normal when the receiver has NTP time. The whole visit has a hard budget of 25 s. A failure is logged and shown in the status block, and is not retried.
+- After the link is closed the visit forwards data (`UplinkRunner`, see Forwarding). The result is appended to the visit message.
 - The screen has the setup block, the status of the last visit (time, odometer, ignition, result), the trip list newest first and the CSV export through the share sheet (`fahrten.csv`, same content as the PWA export).
+
+## Forwarding
+
+Both targets are optional and set on the screen (card "Weiterleitung"). The values are sealed like the key (`SealedFile`, AES-GCM with an Android Keystore key, file `uplink.cfg` in `noBackupFilesDir`) and are not part of the backup. The two targets are independent: a failure of one does not stop the other, and nothing is retried inside the visit. The next visit, or the button "Jetzt senden", tries again.
+
+- Nextcloud Tables: `JourneyUploader` merges the stored trips into journeys (`Journeys`: a pause below 30 min joins, a trip that arrives or departs at home splits; open, undated and arrival-less trips are left out) and sends every journey that is final and not yet sent, oldest first, as a row of the table (API v1, `POST /index.php/apps/tables/api/1/tables/<id>/rows`, app password as basic auth). A journey is final when it ends at home or its last arrival is 30 min old, and no open trip started within 30 min after it (that trip would join it when it closes). One upload run at a time per process. The row uses the column ids of the former Home Assistant logbook (`JourneyRow`): 1 start in epoch seconds, 2 and 3 start and end as `yyyy-MM-dd HH:mm` in the phone's time zone, 4 and 5 odometer at start and end, 6 km, 7 and 8 start and arrival at home as `true` or `false`, 9 constant `false`. A sent journey is recorded in table `uploads` only after the server answered 200 or 201. The API has no idempotency key, so a lost answer after a stored row gives a duplicate on the retry. A new or changed Nextcloud target (other address or table) forgets the records of the old one and starts without the existing journeys, because the table already holds them; the box "Vorhandene Fahrten auch senden" sends them instead. Redirects are not followed, so a redirect counts as a failure.
+- MQTT: after a visit with a Status, `MqttRelay` publishes `state`, `mode/state`, `temperature/state` and `power/state` below the topic base (default `webasto/receiver`), retained, QoS 1, with the same JSON fields as the receiver (`StateJson`, docs/mqtt-ha.md). Discovery stays with the receiver firmware, so the Home Assistant entities exist once the receiver has published them. The client is `MqttSession` (MQTT 3.1.1, CONNECT, PUBLISH, DISCONNECT over a plain or TLS socket with host name check, 8 s timeouts); it has no will and no availability topic.
 
 ## Build
 
@@ -17,7 +25,11 @@ Needs Docker (Colima) and no JDK on the host:
 android/build-app.sh
 ```
 
-It runs `:app:testDebugUnitTest` and `:app:assembleDebug` in `mingc/android-build-box` and copies the APK to `android/app/build/app-debug.apk`. The Docker volumes are those of `build-spike.sh`, so the debug signing key stays the same and a new APK installs over the old one. `-Pandroid.useAndroidX=true` is passed on the command line because the project has no `gradle.properties`. `:app` is only part of the Gradle build when `ANDROID_HOME` is set, so `android/build.sh` (protocol and logbook tests) does not need the SDK.
+It runs `:app:testDebugUnitTest` and `:app:assembleDebug` in `mingc/android-build-box` and copies the APK to `android/app/build/app-debug.apk`. Other Gradle tasks can be passed as arguments (`android/build-app.sh :app:assembleRelease`). The version comes from the git tag like `FW_VERSION` (`-PappVersion`, `versionCode` = major * 1000000 + minor * 1000 + patch). The Docker volumes are those of `build-spike.sh`, so the debug signing key stays the same and a new APK installs over the old one. `-Pandroid.useAndroidX=true` is passed on the command line because the project has no `gradle.properties`. `:app` is only part of the Gradle build when `ANDROID_HOME` is set, so `android/build.sh` (protocol and logbook tests) does not need the SDK.
+
+## Release
+
+A tag `vX.Y.Z` makes `.github/workflows/release.yml` build the firmware and, in the job `android`, the signed APK `webasto-app.apk` (with `SHA256SUMS-app`) on the same GitHub release. The signing key lives in four repository secrets (`ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`); `android/release-key.sh <directory>` creates the key and sets them. Without the key variables `assembleRelease` gives an unsigned APK. The release APK is signed with another key than the debug APK, so a phone with the debug build must uninstall it first (the logbook is then restored from the Android backup or lost). `.github/workflows/android.yml` runs the tests and the debug build on every change below `android/`.
 
 ## First start
 
@@ -31,7 +43,7 @@ It runs `:app:testDebugUnitTest` and `:app:assembleDebug` in `mingc/android-buil
 
 `allowBackup` is on. `data_extraction_rules.xml` and `backup_rules.xml` include only the Room database (`logbook.db`, trips and visits) and exclude shared preferences and files. The key file is in `noBackupFilesDir` and never leaves the phone; the association id and receiver address are in shared preferences and are not backed up either.
 
-After a restore or a move to a new phone the logbook is back, but the CDM association does not exist any more and there is no key. Set the passphrase again and associate the receiver again (steps 2 to 4). The trip list shows the trips of the receiver of the newest visit, so it is visible before the new association.
+After a restore or a move to a new phone the logbook is back, including the record of the journeys already sent, but the CDM association does not exist any more, and there is no key and no forwarding setup. Set the passphrase again, associate the receiver again (steps 2 to 4) and enter the forwarding values again. The trip list shows the trips of the receiver of the newest visit, so it is visible before the new association.
 
 ## Known limits
 
@@ -41,5 +53,7 @@ After a restore or a move to a new phone the logbook is back, but the CDM associ
 - No home flag logic on the phone; the flags come from the receiver.
 - Presence observing is registered again each time the app is opened. Whether it survives a reboot or a Bluetooth restart without opening the app is not tested.
 - API 33 to 35 use the deprecated `startObservingDevicePresence(String)` and `onDeviceAppeared`, API 36 the `ObservingDevicePresenceRequest`; in the spike only the API 36 path ran, on one phone with Android 17; the other paths are untested.
-- No MQTT relay, no OTA, no provisioning (stay in the PWA).
+- No OTA, no provisioning (stay in the PWA).
+- No retry between visits except the next visit and the button. A journey that ends while the phone has no network goes out with the next visit.
+- The release build is not minified and has not been installed on a phone.
 - Log: logcat tag `WEBASTO` and `files/app.log` (64 KB, `adb shell run-as dev.webasto.app cat files/app.log`).

@@ -12,6 +12,12 @@ repositories {
     mavenCentral()
 }
 
+// The version comes from the git tag vX.Y.Z, like FW_VERSION (tools/fw_version.py): -PappVersion=2.3.0 or 2.3.0-4-gabc1234.
+// versionCode is major * 1000000 + minor * 1000 + patch of the leading triple.
+val appVersion = (findProperty("appVersion") as String?)?.takeIf { it.isNotBlank() } ?: "0.0.0-dev"
+val appVersionCode = Regex("^(\\d+)\\.(\\d+)\\.(\\d+)").find(appVersion)
+    ?.destructured?.let { (a, b, c) -> a.toInt() * 1_000_000 + b.toInt() * 1_000 + c.toInt() } ?: 1
+
 android {
     namespace = "dev.webasto.app"
     compileSdk = 36
@@ -20,8 +26,26 @@ android {
         applicationId = "dev.webasto.app"
         minSdk = 33
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = appVersionCode
+        versionName = appVersion
+    }
+
+    // Release signing comes from the environment (CI secrets); without a keystore the release APK stays unsigned.
+    val keystore = System.getenv("ANDROID_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
+    signingConfigs {
+        if (keystore != null) {
+            create("release") {
+                storeFile = file(keystore)
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            if (keystore != null) signingConfig = signingConfigs.getByName("release")
+        }
     }
 
     buildFeatures { compose = true }

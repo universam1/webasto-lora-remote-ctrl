@@ -43,21 +43,25 @@ interface VisitStore {
     fun addVisit(visit: Visit)
 }
 
-// The visit in a fixed order: first Status, TimeSet, TripsGet, merge, visit row. A failure ends the visit; nothing is retried.
+// The visit in a fixed order: first Status, TimeSet, TripsGet, merge, uplink, visit row. A failure ends the visit; nothing is retried.
 class VisitRunner(
     private val store: VisitStore,
     private val clockMs: () -> Long,
     private val progress: (String) -> Unit = {},
     private val log: (String) -> Unit = {},
+    // Runs after the link is closed, with the first Status when there was one; returns text for the visit message.
+    private val uplink: (String, Status?) -> String = { _, _ -> "" },
 ) {
     fun run(link: ReceiverLink, receiver: String): Visit {
         val startMs = clockMs()
         var odometer: Long? = null
         var ignition: Boolean? = null
-        val visit = try {
+        var status: Status? = null
+        var visit = try {
             link.use {
                 progress(Texts.CONNECTING)
                 val st = it.open()
+                status = st
                 odometer = st.odometerKm
                 ignition = st.ignitionOn
                 log("STATUS odo=${st.odometerKm ?: "?"} ignition=${st.ignitionOn}")
@@ -76,6 +80,8 @@ class VisitRunner(
             log("FAIL ${e.javaClass.simpleName}: ${e.message}")
             Visit(receiver, startMs, odometer, ignition, false, e.message ?: e.javaClass.simpleName)
         }
+        val sent = runCatching { uplink(receiver, status) }.onFailure { log("FAIL uplink ${it.message}") }.getOrDefault("")
+        if (sent.isNotEmpty()) visit = Visit(receiver, startMs, odometer, ignition, visit.ok, visit.message + "; " + sent)
         runCatching { store.addVisit(visit) }.onFailure { log("FAIL store ${it.message}") }
         return visit
     }
