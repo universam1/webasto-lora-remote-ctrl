@@ -27,6 +27,12 @@ jobs:
         with:
           path: ~/.platformio
           key: pio-idf-${{ hashFiles('platformio.ini', 'sdkconfig.defaults') }}
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/ccache
+          key: ccache-idf-${{ runner.os }}-${{ github.sha }}
+          restore-keys: ccache-idf-${{ runner.os }}-
+      - run: sudo apt-get install -y ccache
       - run: pip install platformio
       - name: Version
         id: ver
@@ -39,6 +45,8 @@ jobs:
             exit 1
           fi
       - run: pio run -e sender -e receiver
+        env:
+          IDF_CCACHE_ENABLE: "1"
       - name: Collect
         run: |
           mkdir out
