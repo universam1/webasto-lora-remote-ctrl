@@ -1,6 +1,6 @@
 # W-BUS interface
 
-The receiver talks to the heater over CAN by default (`docs/can/webasto.md`). The W-BUS transport is the build `pio run -e receiver_wbus` (`HEATER_TRANSPORT_WBUS=1`, `lib/heater/heater_wbus.*`, `lib/common/wbus_simple.*`). It is not built or run since the move to ESP-IDF, and no run against a real heater is documented. The only documented runs are against the bench simulator. Everything below is read from the code.
+The receiver talks to the heater over CAN by default (`docs/can/webasto.md`). The W-BUS transport is the build `pio run -e receiver_wbus` (`HEATER_TRANSPORT_WBUS=1`, `lib/heater/heater_wbus.*`, `lib/common/wbus_simple.*`). It builds on IDF 6.1.1 (CI), but no run against a real heater since the move to ESP-IDF is documented. The only documented runs are against the bench simulator. Everything below is read from the code.
 
 ## Current facts
 

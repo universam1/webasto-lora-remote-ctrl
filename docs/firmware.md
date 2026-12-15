@@ -10,7 +10,7 @@ What the firmware decides on its own: which builds exist, how the receiver and s
 |---|---|---|
 | `sender` | TTGO LoRa32 | Handheld unit. Sends commands over LoRa, shows the last received status, optional BLE bridge. Extends `[env:receiver]` (libraries, partitions, scripts) with its own `build_flags` (`DEVICE_ROLE_SENDER`, `ENABLE_BLE`, no MQTT). |
 | `receiver` | TTGO LoRa32 | Vehicle unit. Talks to the heater over CAN (TWAI, 100 kbit/s), reads the DS18B20, runs the climate controller, serves LoRa, BLE and MQTT. |
-| `receiver_wbus` | TTGO LoRa32 | Receiver with `HEATER_TRANSPORT_WBUS=1`: W-BUS on `Serial2` (TX 17, RX 25) instead of CAN. `platformio.ini` marks it as not built or run since the move to ESP-IDF. See [wbus.md](wbus.md). |
+| `receiver_wbus` | TTGO LoRa32 | Receiver with `HEATER_TRANSPORT_WBUS=1`: W-BUS on `Serial2` (TX 17, RX 25) instead of CAN. It builds on IDF 6.1.1 (CI) but has not run since the move to ESP-IDF. See [wbus.md](wbus.md). |
 | `simulator` | ESP32 DevKit | Bench emulation of a heater on W-BUS for the W-BUS receiver, a plain Arduino build of `src/simulator`. See [wbus.md](wbus.md). |
 | `wbustest_receiver`, `wbustest_simulator` | TTGO, DevKit | Exchange the text `HELLO` over the W-BUS UART pins (`src/wbustest`). |
 | `loratest` | TTGO LoRa32 | Standalone LoRa link test without protocol or encryption (`src/loratest`). See [radio.md](radio.md). |

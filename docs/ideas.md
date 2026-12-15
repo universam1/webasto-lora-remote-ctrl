@@ -115,7 +115,6 @@ Text in the MFA+ now works in the car over the audio page 0x66C, without a clust
 - Not available on this board in IDF 6.1.1: `CONFIG_PM_POWER_DOWN_CPU_IN_LIGHT_SLEEP` and `CONFIG_PM_POWER_DOWN_PERIPHERAL_IN_LIGHT_SLEEP` (both depend on SoC support the ESP32 lacks), the BT low-power clock without a 32 kHz crystal (the BT controller keeps the light-sleep lock, documented as intended), TWT, and the LP core. The SPI and I2C PM-lock changes of the new drivers do not reach the project: the Arduino HAL writes the SPI registers directly and uses the legacy I2C driver.
 - The legacy TWAI driver is deprecated in IDF 6. The node API holds a PM lock while it is enabled and the controller stops in sleep. The receiver already uninstalls the driver in Sleep, so the lock does not matter there. Whether TWAI can wake light sleep is not confirmed.
 - Still to check in `sdkconfig.defaults`: whether the observer still needs `CONFIG_BT_NIMBLE_ROLE_CENTRAL=y` and whether the IRAM options (`CONFIG_ESP_WIFI_IRAM_OPT=n`, `CONFIG_ESP_WIFI_RX_IRAM_OPT=n`) are still needed on IDF 6.1.1 (both were set for IDF 4.4).
-- The `receiver_wbus` build and the W-BUS transport (`HEATER_TRANSPORT_WBUS`) are not built since the move to ESP-IDF. Decide whether to keep or remove them.
 - History in flash, open checks (FW 2.2.0, not measured on hardware):
   - A sector erase stalls both cores for about 30 to 50 ms (flash cache off), once per 226 buckets (about every 7.5 h). Check that the CAN controller's receive buffer covers it on a busy bus (`CONFIG_TWAI_ISR_IN_IRAM`).
   - Time of the boot scan of all sector headers (`[hist] flash log ... opened in N ms`).
@@ -133,7 +132,7 @@ Text in the MFA+ now works in the car over the audio page 0x66C, without a clust
 ## W-BUS ([wbus.md](wbus.md))
 
 - QueryStatus over W-BUS does not poll the bus. `CommandRouter::route` (`src/receiver/command_router.cpp`) only forces a LoRa status and reports Ok. To make Query useful in the `receiver_wbus` build, submit a heater request that triggers one `pollOnce` and opens a short poll window, so the answer reflects the heater and not the last poll.
-- The W-BUS build has not been built or run since the move to ESP-IDF (`[env:receiver_wbus]`). Build it, fix what broke, run it against the bench simulator, then against a real heater.
+- The W-BUS build (`[env:receiver_wbus]`) compiles on IDF 6.1.1 but has not run since the move to ESP-IDF. Run it against the bench simulator, then against a real heater.
 - Keep-alive (`0x44`) and renewal are implemented in `WBusSimple` (`needsKeepAlive` every 10 s, `needsRenewal` under 30 s remaining) but `HeaterWBus` never calls them. Decide whether a heater needs them for runs longer than its own timeout, test on hardware, then wire them into `wbusTask` or delete the code.
 - Ventilation (`0x22`) is implemented in `WBusSimple::startVentilation` and handled in `HeaterWBus`, but no command source produces `CmdKind::Vent` (`rt::CmdType` has no ventilation entry). Add the command path (LoRa, BLE, MQTT, menu) or remove the code.
 - Map more of the status to the snapshot: heating power (TLV ID `0x11`, scale unknown), flame, fuel, error codes, and the page `0x03`, `0x04`, `0x06` readers that exist but are not called. Needs captures from a real heater to fix the scales.

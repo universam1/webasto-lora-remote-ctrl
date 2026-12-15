@@ -71,6 +71,6 @@ jobs:
           restore-keys: ccache-idf-${{ runner.os }}-
       - run: sudo apt-get install -y ccache
       - run: pip install platformio
-      - run: pio run -e sender -e receiver
+      - run: pio run -e sender -e receiver -e receiver_wbus
         env:
           IDF_CCACHE_ENABLE: "1"
