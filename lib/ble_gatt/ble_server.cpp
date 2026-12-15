@@ -9,6 +9,9 @@
 #include "../webasto_core/heater_types.h"
 #include "ble_crypto.h"
 
+// Arduino 4.0 frees the BLE controller memory in initArduino() unless this returns true; esp-nimble-cpp does not set it.
+extern "C" bool bleInUse(void) { return true; }
+
 namespace {
 
 using namespace ble::auth;
