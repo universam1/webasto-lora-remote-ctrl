@@ -5,15 +5,15 @@ description = "MCP server for debugging the Webasto ESP32 boards over USB serial
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
-    "mcp>=1.2,<2",
+    "mcp>=1.30,<2",
     "pyserial>=3.5",
-    "bleak>=1.0",
-    "cryptography>=41",
+    "bleak>=3.1",
+    "cryptography>=51",
 ]
 
 [project.optional-dependencies]
 dev = [
-    "pytest>=7.0.0",
+    "pytest>=9.2",
 ]
 
 [project.scripts]

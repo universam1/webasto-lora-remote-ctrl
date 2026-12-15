@@ -5,13 +5,13 @@ description = "MCP server for recording and analysing CAN traffic via an ESP32 G
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
-    "mcp>=1.2,<2",
+    "mcp>=1.30,<2",
     "pyserial>=3.5",
 ]
 
 [project.optional-dependencies]
 dev = [
-    "pytest>=7.0.0",
+    "pytest>=9.2",
 ]
 
 [project.scripts]
