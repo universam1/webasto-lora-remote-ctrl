@@ -10,7 +10,7 @@ What runs in each state:
 | --- | --- | --- | --- |
 | CPU | automatic light sleep whenever all tasks wait and no driver holds a PM lock; frequency between 26 MHz (the crystal) and `RX_CPU_MAX_MHZ` (160) | awake (CAN driver installed, tasks at normal periods; measured 87 mA at 240 MHz) | `RX_CPU_MAX_MHZ` (160), no light sleep (measured mean CPU 240.0 MHz with the former maximum of 240) |
 | LoRa SX1276 | CAD scan once per 500 ms with the radio in sleep mode in between (`RX_LORA_CAD`, default 1); a hit switches to continuous RX and DIO0 wakes the CPU. With `RX_LORA_CAD=0`: continuous RX | continuous RX | continuous RX |
-| BLE | off (`NimBLEDevice::deinit`) | off | on, advertising every 1.0 s, see [ble-pwa.md](ble-pwa.md) |
+| BLE | off (`NimBLEDevice::deinit`) | off | on, advertising every 1.0 s (receiver: 0.1 s for the first 60 s or until a connection), see [ble-pwa.md](ble-pwa.md) |
 | WiFi and MQTT | a connection that exists stays, modem sleep `WIFI_PS_MAX_MODEM`; no scan and no connect attempt, the radio is off while not connected | searches at once, publishes once; no search in a peek | associated; searches at once on entry, no search while `vehicleOn` (see "WiFi search") |
 | CAN (TWAI) | driver uninstalled, TX (GPIO32) held recessive, Rs high (standby, see "Rs pin wiring") | listen-only, one wake frame after MQTT is up | as in Passive, normal mode only while sending |
 | Task periods | at least 500 ms each (`kSleepFloorMs`, `rt::setLoopFloorMs`), canTask 100 ms while suspended | normal (2 to 100 ms) | normal |

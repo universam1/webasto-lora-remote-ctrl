@@ -20,6 +20,7 @@
 
 #include <atomic>
 
+#include "../webasto_core/adv_burst.h"
 #include "../webasto_core/ble_profile.h"
 #include "../webasto_core/ble_session.h"
 #include "../rt/command_queue.h"
@@ -177,6 +178,7 @@ class BleServer {
   const char* name_ = nullptr;  // caller's buffer, must outlive the server
   size_t infoLen_ = 0;
 
+  ble::AdvBurst burst_;  // owner task
   std::atomic<uint8_t> connCount_{0};
   std::atomic<uint32_t> lastActivity_{0};
   ConnSlot slots_[kMaxConn];

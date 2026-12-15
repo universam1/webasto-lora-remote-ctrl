@@ -8,6 +8,7 @@
 
 #include "../webasto_core/heater_types.h"
 #include "ble_crypto.h"
+#include "../webasto_core/adv_burst.h"
 
 // Arduino 4.0 frees the BLE controller memory in initArduino() unless this returns true; esp-nimble-cpp does not set it.
 extern "C" bool bleInUse(void) { return true; }
@@ -17,9 +18,6 @@ namespace {
 using namespace ble::auth;
 
 constexpr uint16_t kMtu = 247;
-// Advertising interval in 0.625 ms units: 1600 = 1 s.
-constexpr uint16_t kAdvMin = 1600;
-constexpr uint16_t kAdvMax = 1680;
 // Connection interval in 1.25 ms units: 24 = 30 ms, 40 = 50 ms. Timeout in 10 ms units.
 constexpr uint16_t kConnMin = 24;
 constexpr uint16_t kConnMax = 40;
@@ -194,8 +192,10 @@ bool BleServer::startStack() {
   sr.setName(deviceName);
   adv->setAdvertisementData(ad);
   adv->setScanResponseData(sr);
-  adv->setMinInterval(kAdvMin);
-  adv->setMaxInterval(kAdvMax);
+  const bool burst = info_[1] == ble::RoleReceiver;  // receiver only: burst until the first connection, see adv_burst.h
+  adv->setMinInterval(burst ? ble::kAdvFastMin : ble::kAdvSlowMin);
+  adv->setMaxInterval(burst ? ble::kAdvFastMax : ble::kAdvSlowMax);
+  if (burst) burst_.begin(millis());
   if (!adv->start()) return false;
   chrStatus_ = status;
   return true;
@@ -690,6 +690,13 @@ void BleServer::service(uint32_t now) {
   serviceHistory(now);
   serviceLog();
   serviceStatus(now);
+  if (burst_.tick(now, connected())) {
+    NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
+    adv->stop();
+    adv->setMinInterval(ble::kAdvSlowMin);
+    adv->setMaxInterval(ble::kAdvSlowMax);
+    if (!server_ || server_->getConnectedCount() < CONFIG_BT_NIMBLE_MAX_CONNECTIONS) adv->start();
+  }
 }
 
 #endif  // ENABLE_BLE

@@ -32,7 +32,7 @@ Service `7e5a0001-4b1d-4c5e-9a3f-2f6d0c1b8a10`. The characteristic UUIDs differ 
 | `7e5a0007-...` | Auth | write, notify, plain | handshake |
 | `7e5a0008-...` | Log | notify, sealed (AAD 8) | log lines of the receiver (section Log and console) |
 
-The service UUID is in the advertisement, the name in the scan response. ATT MTU is 247. Advertising interval is 1600..1680 units of 0.625 ms (1.00 to 1.05 s). Connection interval is 30 to 50 ms, supervision timeout 4 s. UUIDs are fixed; changing them needs a change in `pwa/ble.js`.
+The service UUID is in the advertisement, the name in the scan response. ATT MTU is 247. Advertising interval is 1600..1680 units of 0.625 ms (1.00 to 1.05 s). The receiver starts with 160..176 units (100 to 110 ms) each time BLE starts and keeps it until the first connection or 60 s, so a phone scanning at a low duty cycle finds it within one scan window (`lib/webasto_core/adv_burst.h`); the sender always uses the slow interval. Connection interval is 30 to 50 ms, supervision timeout 4 s. UUIDs are fixed; changing them needs a change in `pwa/ble.js`.
 
 Info (sealed, inside OK): `[ver u8 = 1][role u8: 0 receiver, 1 sender][transport u8: 0 CAN, 1 W-BUS, 2 none][fw: ASCII, up to 16 bytes]`.
 
