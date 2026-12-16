@@ -13,10 +13,10 @@ repositories {
 }
 
 // The version comes from the git tag vX.Y.Z, like FW_VERSION (tools/fw_version.py): -PappVersion=2.3.0 or 2.3.0-4-gabc1234.
-// versionCode is major * 1000000 + minor * 1000 + patch of the leading triple.
+// versionCode is major * 1000000 + minor * 1000 + patch of the leading triple, at least 1.
 val appVersion = (findProperty("appVersion") as String?)?.takeIf { it.isNotBlank() } ?: "0.0.0-dev"
 val appVersionCode = Regex("^(\\d+)\\.(\\d+)\\.(\\d+)").find(appVersion)
-    ?.destructured?.let { (a, b, c) -> a.toInt() * 1_000_000 + b.toInt() * 1_000 + c.toInt() } ?: 1
+    ?.destructured?.let { (a, b, c) -> (a.toInt() * 1_000_000 + b.toInt() * 1_000 + c.toInt()).coerceAtLeast(1) } ?: 1
 
 android {
     namespace = "dev.webasto.app"
