@@ -125,6 +125,6 @@ class BulkRequest(val matrix: String)
 // adb shell am start -n dev.webasto.app/.MainActivity --ez bulktest true --es bulkmatrix quick|full.
 // Debug builds only, like the demo extras: the activity is exported.
 internal fun bulkRequest(debuggable: Boolean, hasFlag: Boolean, flag: Boolean, matrix: String?): BulkRequest? =
-    if (debuggable && hasFlag && flag) BulkRequest(if (matrix == "full") "full" else "quick") else null
+    if (debuggable && hasFlag && flag) BulkRequest(if (matrix == "full" || matrix == "tune") matrix else "quick") else null
 
 internal fun matrixOf(r: BulkRequest): List<BulkParams> = BulkMatrix.of(r.matrix)

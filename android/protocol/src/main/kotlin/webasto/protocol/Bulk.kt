@@ -161,7 +161,18 @@ object BulkMatrix {
         return out
     }
 
-    fun of(name: String?): List<BulkParams> = if (name == "full") full() else quick()
+    // Android negotiates 517 for any request, so the link stays: window x priority x flash write at frame 240.
+    fun tune(): List<BulkParams> = listOf(Bulk.MODE_SINK, Bulk.MODE_FLASH).flatMap { mode ->
+        listOf(8192, 16384, 32768).flatMap { w ->
+            listOf(true, false).map { high -> BulkParams(247, 240, w, high, mode) }
+        }
+    }
+
+    fun of(name: String?): List<BulkParams> = when (name) {
+        "full" -> full()
+        "tune" -> tune()
+        else -> quick()
+    }
 }
 
 // The sender of one transfer as a state machine without I/O. The caller asks for frames (nextFrame), writes them one at

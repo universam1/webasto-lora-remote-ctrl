@@ -594,7 +594,8 @@ class GattSession(
         val wantMtu = if (p.requestsMtu) p.mtu else 0
         var changed = false
         try {
-            if (wantMtu != connMtu) {
+            // A link that already negotiated at least the wanted MTU (Android gives 517 to the 247 request) stays.
+            if (wantMtu != connMtu && !(wantMtu != 0 && transport.mtu >= wantMtu)) {
                 changed = true
                 if (!reconnectWithMtu(wantMtu)) return BulkResult.failed(p, BulkFailure.DISCONNECTED, "reconnect failed")
                 if (!awaitIdle()) return BulkResult.failed(p, BulkFailure.BUSY, Texts.COMMAND_RUNNING)

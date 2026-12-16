@@ -245,6 +245,7 @@ Device rules:
 - A transfer and a WLAN firmware update exclude each other: both want the inactive OTA slot, so the update answers Busy while a transfer is open (`lib/common/transfer_guard.h`).
 - A connected client keeps the receiver out of Sleep ([power](power.md)). The transfer ends silently when the link drops or the stack stops. When a transfer closes (end, abort, link not authenticated any more) the connection gets its normal parameters back: 30 to 50 ms interval, latency 0, 4 s supervision timeout.
 - Mode 1 overwrites the inactive OTA slot, which then holds no valid image until the next update.
+- Measured (2026-12-16, one phone against `receiver_dummy`, 262144 bytes, adb matrices `quick` and `tune`): 50 to 66 kB/s with no NAK and a matching CRC in every run. Android negotiates ATT MTU 517 whatever the app requests (247 or 512), so the MTU rows do not differ. A window of 4096 bytes gives 50 to 59 kB/s, 8192 to 32768 bytes give 60 to 66 kB/s, priority high or balanced makes no difference. Frames of 240 bytes were as fast as 505 bytes. Mode 1 (flash into the slot) is as fast as the sink: the 4 KB sector writes overlap with reception and only the last flush shows, `flashMs` about 1.1 s per 256 KB. A 1.63 MB image takes about 26 s at 63 kB/s. Not measured: a real receiver or sender, a second phone, the car environment, a requested MTU of 23.
 
 ## Threading
 
