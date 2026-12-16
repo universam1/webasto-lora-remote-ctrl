@@ -57,6 +57,20 @@ object Commands {
     // Firmware update from the newest GitHub release, normal connection, no args.
     fun update(cmdId: Int): ByteArray = frame(Proto.OP_UPDATE, cmdId)
 
+    // Bulk transfer test: [sub 1][mode u8][total u32 LE][window u16 LE]. Mode 0 sink, 1 flash. Throws for values the
+    // device would not take.
+    fun bulkTest(cmdId: Int, mode: Int, total: Long, window: Int): ByteArray {
+        checkId(cmdId)
+        require(mode == Bulk.MODE_SINK || mode == Bulk.MODE_FLASH) { "invalid bulk mode $mode" }
+        require(total in 1..0xFFFFFFFFL) { "invalid bulk total $total" }
+        require(window in 1..Bulk.MAX_WINDOW) { "invalid bulk window $window" }
+        return byteArrayOf(Proto.OP_BULK.toByte(), cmdId.toByte(), Bulk.SUB_TEST.toByte(), mode.toByte()) +
+            ByteArray(4) { (total ushr (8 * it)).toByte() } + byteArrayOf(window.toByte(), (window shr 8).toByte())
+    }
+
+    // Closes the open bulk transfer; no args.
+    fun bulkAbort(cmdId: Int): ByteArray = frame(Proto.OP_BULK, cmdId, Bulk.SUB_ABORT)
+
     // Console line of the allow list (see normalizeConsole). The output arrives on the Log characteristic.
     // Throws for a line the firmware would refuse.
     fun console(cmdId: Int, text: String): ByteArray {

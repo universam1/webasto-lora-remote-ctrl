@@ -12,6 +12,7 @@ import android.content.Context
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
@@ -38,6 +39,7 @@ class GattLink(
         @Volatile var readValue: ByteArray? = null
         val disconnected = CompletableDeferred<Unit>()
         var chrs = emptyMap<UUID, BluetoothGattCharacteristic>()
+        @Volatile var mtu = 23
 
         private fun done(kind: Kind, status: Int) {
             pending?.takeIf { it.first == kind }?.second?.complete(status)
@@ -59,6 +61,7 @@ class GattLink(
 
             override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
                 log("MTU $mtu")
+                if (status == BluetoothGatt.GATT_SUCCESS) this@Link.mtu = mtu
                 done(Kind.MTU, status)
             }
 
@@ -78,6 +81,12 @@ class GattLink(
             }
         }
     }
+
+    @Volatile private var mtuRequest = DEFAULT_MTU
+
+    override val mtu: Int get() = link?.mtu ?: 23
+
+    override fun requestMtuOnConnect(mtu: Int) { mtuRequest = mtu }
 
     private val opLock = Mutex()
     @Volatile private var link: Link? = null
@@ -111,7 +120,7 @@ class GattLink(
             l.gatt != null
         }
         log("CONNECTED")
-        op(l, "MTU", Kind.MTU) { l.gatt!!.requestMtu(247) }
+        if (mtuRequest > 0) op(l, "MTU", Kind.MTU) { l.gatt!!.requestMtu(mtuRequest) }
         op(l, "Dienste", Kind.SERVICES) { l.gatt!!.discoverServices() }
         val svc = l.gatt!!.getService(UUID.fromString(Proto.SERVICE_UUID)) ?: throw LinkException("Receiver-Dienst nicht gefunden")
         l.chrs = svc.characteristics.associateBy { it.uuid }
@@ -133,6 +142,21 @@ class GattLink(
         op(l, "Schreiben", Kind.WRITE) {
             l.gatt!!.writeCharacteristic(c, bytes, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) == BluetoothStatusCodes.SUCCESS
         }
+    }
+
+    override suspend fun writeNoResponse(uuid: String, bytes: ByteArray) {
+        val l = current()
+        val c = chr(l, uuid)
+        op(l, "Schreiben", Kind.WRITE) {
+            l.gatt!!.writeCharacteristic(c, bytes, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE) == BluetoothStatusCodes.SUCCESS
+        }
+    }
+
+    // There is no callback for the new interval; the controller takes a moment to apply it.
+    override suspend fun setHighPriority(high: Boolean) {
+        val l = current()
+        l.gatt!!.requestConnectionPriority(if (high) BluetoothGatt.CONNECTION_PRIORITY_HIGH else BluetoothGatt.CONNECTION_PRIORITY_BALANCED)
+        delay(PRIORITY_SETTLE_MS)
     }
 
     private suspend fun setNotify(uuid: String, enable: Boolean) {
@@ -160,6 +184,8 @@ class GattLink(
 
     private companion object {
         val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+        const val DEFAULT_MTU = 247
+        const val PRIORITY_SETTLE_MS = 600L
         const val OP_TIMEOUT_MS = 8_000L
         const val CONNECT_TIMEOUT_MS = 12_000L
         const val DISCONNECT_WAIT_MS = 1_500L

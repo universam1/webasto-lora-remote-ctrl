@@ -297,5 +297,15 @@
     <string name="settings_display_sum">%1$s · Language %2$s</string>
     <string name="settings_theme_hint">Night light is dimmed, amber on black. Auto follows the phone (light or dark).</string>
     <string name="settings_about">About the app</string>
+    <string name="settings_bulk">Transfer test</string>
+    <string name="settings_bulk_sum">Debug: BLE throughput to the unit</string>
+    <string name="bulk_idle">Ready</string>
+    <string name="bulk_running">Run %1$d of %2$d</string>
+    <string name="bulk_no_session">No connected unit or connection lost</string>
+    <string name="bulk_quick">Quick (%1$d runs)</string>
+    <string name="bulk_full">Full (%1$d runs)</string>
+    <string name="bulk_stop">Stop</string>
+    <string name="bulk_results">Results</string>
+    <string name="bulk_hint">Sends 262144 bytes per run to the selected unit. Columns: MTU requested, negotiated, payload per frame, window, priority (B/H), mode, kB/s, device times, NAKs, CRC. Without the screen via adb: --ez bulktest true --es bulkmatrix quick|full.</string>
 
 </resources>

@@ -19,7 +19,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -198,12 +201,22 @@ internal fun DisplayPage(c: SettingsController, theme: ThemeChoice, onTheme: (Th
 private const val REPOSITORY = "https://github.com/universam1/webasto-lora-remote-ctrl"
 
 @Composable
-internal fun AboutPage(onBack: () -> Unit) = SettingsDetail(stringResource(R.string.settings_about), onBack) {
+internal fun AboutPage(c: SettingsController, onBack: () -> Unit) {
     val ctx = LocalContext.current
-    WebastoCard {
-        InfoRow(stringResource(R.string.settings_app_version), appVersion())
-        SecondaryButton(stringResource(R.string.settings_app_repository), full) {
-            runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(REPOSITORY)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    var bulk by remember { mutableStateOf(false) }
+    if (bulk) {
+        BulkTestPage(c) { bulk = false }
+        return
+    }
+    SettingsDetail(stringResource(R.string.settings_about), onBack) {
+        WebastoCard {
+            InfoRow(stringResource(R.string.settings_app_version), appVersion())
+            SecondaryButton(stringResource(R.string.settings_app_repository), full) {
+                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(REPOSITORY)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            }
+        }
+        if (remember { ctx.isDebuggable() }) SettingsGroup(null) {
+            row { SettingsRow(WebastoIcons.Flask, stringResource(R.string.settings_bulk), stringResource(R.string.settings_bulk_sum)) { bulk = true } }
         }
     }
 }

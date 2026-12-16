@@ -5,6 +5,7 @@ import kotlin.coroutines.ContinuationInterceptor
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
@@ -18,10 +19,18 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import webasto.protocol.Bulk
+import webasto.protocol.BulkCrc
+import webasto.protocol.BulkFailure
+import webasto.protocol.BulkNote
+import webasto.protocol.BulkParams
+import webasto.protocol.BulkResult
+import webasto.protocol.BulkSender
 import webasto.protocol.CmdResult
 import webasto.protocol.CommandResult
 import webasto.protocol.Commands
@@ -37,6 +46,7 @@ import webasto.protocol.TripFeed
 import webasto.protocol.TripReader
 import webasto.protocol.Info
 import webasto.protocol.isCompatibleProfile
+import webasto.protocol.parseBulkNote
 import webasto.protocol.parseResult
 import webasto.protocol.parseStatus
 
@@ -114,6 +124,12 @@ class GattSession(
     @Volatile private var conn: Conn? = null
     @Volatile private var pending: Pending? = null
     @Volatile private var histSink: Channel<ByteArray>? = null
+    // Notifications of the BULK characteristic while a transfer test runs.
+    @Volatile private var bulkSink: Channel<ByteArray>? = null
+    // The MTU the next connect asks for (0 = none); a bulk test with another MTU sets it and reconnects.
+    @Volatile private var nextMtu = DEFAULT_MTU
+    // The MTU the live connection asked for.
+    @Volatile private var connMtu = DEFAULT_MTU
     // A download stream is open: other commands get Busy so that they do not interleave with its frames.
     @Volatile private var downloading = false
     private var cmdId = 0
@@ -225,6 +241,8 @@ class GattSession(
     private suspend fun openOnce(c: Conn) {
         val k = key ?: throw LinkException(Texts.KEY_MISSING, FailReason.WRONG_PASSPHRASE)
         _state.value = ConnState.Connecting
+        transport.requestMtuOnConnect(nextMtu)
+        connMtu = nextMtu
         if (withTimeoutOrNull(CONNECT_TIMEOUT_MS) { transport.connect(); true } == null) {
             throw LinkException(Texts.TIMEOUT, FailReason.TIMEOUT)
         }
@@ -296,6 +314,10 @@ class GattSession(
     }
 
     private fun handleFrame(c: Conn, m: Rx.Frame) {
+        if (m.uuid == Proto.BULK_UUID) {
+            bulkSink?.trySend(m.bytes)
+            return
+        }
         val n = chrOf(m.uuid)
         if (n < 0) return
         val pt = c.session?.open(n, m.bytes)
@@ -528,7 +550,187 @@ class GattSession(
         }
     }
 
+    // ---- bulk transfer test ----
+
+    override suspend fun bulkTest(p: BulkParams): BulkResult = withContext(dispatcher) {
+        try {
+            bulkOnce(p)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            BulkResult.failed(p, BulkFailure.PROTOCOL, e.javaClass.simpleName)
+        }
+    }
+
+    private fun bulkFailure(o: CommandOutcome): BulkFailure = when {
+        o.result?.result == CmdResult.UNSUPPORTED -> BulkFailure.UNSUPPORTED
+        o.result?.result == CmdResult.BUSY -> BulkFailure.BUSY
+        o.result?.result == CmdResult.TIMEOUT -> BulkFailure.TIMEOUT
+        o.failure == CommandFailure.DEVICE -> BulkFailure.DEVICE
+        o.failure == CommandFailure.TIMEOUT -> BulkFailure.TIMEOUT
+        o.failure == CommandFailure.BUSY -> BulkFailure.BUSY
+        o.failure == CommandFailure.NOT_CONNECTED -> BulkFailure.NOT_CONNECTED
+        o.failure == CommandFailure.SEND_FAILED -> BulkFailure.SEND_FAILED
+        else -> BulkFailure.DISCONNECTED
+    }
+
+    // The MTU is fixed per connection, so another request needs a new connection: the run loop is told the link is lost
+    // and reconnects after its first back-off step.
+    private suspend fun reconnectWithMtu(mtu: Int): Boolean {
+        val old = conn ?: return false
+        nextMtu = mtu
+        start(retry = true)
+        old.lostSignal.complete("Neuverbindung für MTU")
+        return withTimeoutOrNull(RECONNECT_WAIT_MS) { _state.first { it is ConnState.Ready && conn !== old } } != null
+    }
+
+    private suspend fun bulkOnce(p: BulkParams): BulkResult {
+        if (!isReady() || conn == null) return BulkResult.failed(p, BulkFailure.NOT_CONNECTED, Texts.NOT_CONNECTED)
+        if (provisioning || !transport.hasCharacteristic(Proto.BULK_UUID)) return BulkResult.failed(p, BulkFailure.UNSUPPORTED, "no BULK characteristic")
+        if (pending != null || downloading || bulkSink != null) return BulkResult.failed(p, BulkFailure.BUSY, Texts.COMMAND_RUNNING)
+        val wantMtu = if (p.requestsMtu) p.mtu else 0
+        var changed = false
+        try {
+            if (wantMtu != connMtu) {
+                changed = true
+                if (!reconnectWithMtu(wantMtu)) return BulkResult.failed(p, BulkFailure.DISCONNECTED, "reconnect failed")
+            }
+            return bulkRun(p)
+        } finally {
+            // Later reconnects take the normal MTU again; the live link keeps what it has.
+            if (changed) nextMtu = DEFAULT_MTU
+        }
+    }
+
+    private suspend fun bulkRun(p: BulkParams): BulkResult {
+        val negotiated = transport.mtu
+        val frame = minOf(p.frame, Bulk.MAX_FRAME, Bulk.maxPayload(negotiated))
+        if (frame < 1) return BulkResult.failed(p, BulkFailure.PROTOCOL, "frame size", negotiated)
+        val sink = Channel<ByteArray>(Channel.UNLIMITED)
+        try {
+            transport.setHighPriority(p.highPriority)
+            transport.subscribe(Proto.BULK_UUID)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return BulkResult.failed(p, BulkFailure.SEND_FAILED, e.message, negotiated)
+        }
+        bulkSink = sink
+        val sender = BulkSender(Bulk.payload(p.total, image = p.mode == Bulk.MODE_FLASH), p.window, frame)
+        var t0 = clock()
+        var t1 = t0
+        var aborted = false
+        try {
+            coroutineScope {
+                val queued = CompletableDeferred<Unit>()
+                val cmd = async {
+                    sendFrame(
+                        { id -> runCatching { Cmd.bulkTest(p.mode, p.total, p.window, p.timeoutMs).encode(id) }.getOrNull() },
+                        null, p.timeoutMs + BULK_CMD_SLACK_MS, ofDownload = true,
+                    ) { if (it.queued) queued.complete(Unit) }
+                }
+                var outcome: CommandOutcome? = null
+                val ready = withTimeoutOrNull(BULK_READY_MS) {
+                    select<Boolean> {
+                        queued.onAwait { true }
+                        cmd.onAwait { outcome = it; false }
+                    }
+                }
+                if (ready != true) {
+                    val o = outcome
+                    if (o != null) sender.fail(bulkFailure(o), "test refused (${o.result?.result})") else sender.fail(BulkFailure.TIMEOUT, "no QUEUED")
+                } else {
+                    t0 = clock()
+                    withTimeoutOrNull(p.timeoutMs) { bulkPump(sender, sink, cmd) { outcome = it } }
+                    if (!sender.finished && sender.failure == null) sender.fail(BulkFailure.TIMEOUT, "no DONE in ${p.timeoutMs} ms")
+                    t1 = clock()
+                    // The final ACK (CRC of everything) may follow the DONE.
+                    if (sender.finished && sender.crc == BulkCrc.NONE) withTimeoutOrNull(BULK_ACK_GRACE_MS) {
+                        while (sender.crc == BulkCrc.NONE && sender.failure == null) parseBulkNote(sink.receive())?.let { sender.onNote(it) }
+                    }
+                }
+                if (sender.failure != null || !sender.finished) {
+                    cmd.cancel()
+                    cmd.join()
+                    // The unit has the transfer open unless it ended it itself (its own FAILED or DONE).
+                    if (outcome?.result == null && sender.failure != BulkFailure.DISCONNECTED && sender.failure != BulkFailure.NOT_CONNECTED) {
+                        aborted = true
+                        sendFrame({ id -> Commands.bulkAbort(id) }, null, 5_000) {}
+                    }
+                } else {
+                    withTimeoutOrNull(BULK_ACK_GRACE_MS) { cmd.join() }
+                    cmd.cancel()
+                }
+            }
+        } finally {
+            bulkSink = null
+            sink.close()
+            if (isReady()) {
+                runCatching { transport.unsubscribe(Proto.BULK_UUID) }
+                runCatching { transport.setHighPriority(false) }
+            }
+        }
+        val d = sender.done
+        log("BULK ${if (sender.failure == null) "ok" else sender.failure} frame=$frame mtu=$negotiated naks=${sender.naks}${if (aborted) " aborted" else ""}")
+        return BulkResult(
+            p, frame, negotiated, if (sender.finished) p.total else sender.acked, t1 - t0,
+            d?.rxMs ?: 0, d?.flashMs ?: 0, sender.naks, sender.crc, sender.failure, sender.failureDetail,
+        )
+    }
+
+    // Writes frames while the window allows, feeds the notifications to the sender. Returns when the run is finished or
+    // failed (also when the command ended with a failure or the link dropped).
+    private suspend fun bulkPump(sender: BulkSender, sink: Channel<ByteArray>, cmd: Deferred<CommandOutcome>, onOutcome: (CommandOutcome) -> Unit) {
+        var seen = false
+        fun outcome(o: CommandOutcome) {
+            seen = true
+            onOutcome(o)
+            if (!o.ok) sender.fail(bulkFailure(o), "command ${o.failure} ${o.result?.result ?: ""}".trim())
+        }
+        while (sender.failure == null && !sender.finished) {
+            while (true) {
+                val b = sink.tryReceive().getOrNull() ?: break
+                parseBulkNote(b)?.let(sender::onNote)
+            }
+            if (!seen && cmd.isCompleted) outcome(cmd.await())
+            if (sender.failure != null || sender.finished) break
+            val f = sender.nextFrame()
+            if (f != null) {
+                try {
+                    transport.writeNoResponse(Proto.BULK_UUID, f)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // A dropped link shows in the state a moment after the failed write.
+                    val lost = withTimeoutOrNull(LOST_WAIT_MS) { _state.first { it !is ConnState.Ready } } != null
+                    sender.fail(if (lost) BulkFailure.DISCONNECTED else BulkFailure.SEND_FAILED, e.message)
+                }
+                continue
+            }
+            // Window full or everything sent: wait for the device.
+            val got = withTimeoutOrNull(STALL_MS) {
+                if (seen) {
+                    parseBulkNote(sink.receive())?.let(sender::onNote)
+                } else {
+                    select<Unit> {
+                        sink.onReceive { b -> parseBulkNote(b)?.let(sender::onNote) }
+                        cmd.onAwait { outcome(it) }
+                    }
+                }
+                true
+            }
+            if (got == null && sender.failure == null && !sender.finished) sender.restart()
+        }
+    }
+
     private companion object {
+        const val DEFAULT_MTU = 247
+        const val RECONNECT_WAIT_MS = 30_000L
+        const val BULK_READY_MS = 10_000L
+        const val STALL_MS = 2_000L
+        const val LOST_WAIT_MS = 1_000L
+        const val BULK_CMD_SLACK_MS = 5_000L
+        const val BULK_ACK_GRACE_MS = 500L
         const val CONNECT_TIMEOUT_MS = 15_000L
         const val DISCONNECT_WAIT_MS = 3_000L
         const val DOWNLOAD_CAP_MS = 180_000L

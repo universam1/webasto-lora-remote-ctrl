@@ -105,7 +105,7 @@ fun SettingsScreen(
         SettingsPage.Firmware -> FirmwarePage(c, info, session, back)
         SettingsPage.Forwarding -> ForwardingPage(setup, draft, onSaveForwarding, onSendNow, back)
         SettingsPage.Display -> DisplayPage(c, theme, onTheme, back)
-        SettingsPage.About -> AboutPage(back)
+        SettingsPage.About -> AboutPage(c, back)
     }
 }
 
