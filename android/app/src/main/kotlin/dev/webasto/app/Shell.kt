@@ -46,7 +46,8 @@ enum class AppTab(@StringRes val label: Int, val icon: ImageVector) {
     Settings(R.string.tab_settings, WebastoIcons.Gear),
 }
 
-// Shell: title, the active tab and the bottom tab bar. The tab is plain state, no navigation library.
+// Shell: title, the active tab and the bottom tab bar. The tab is plain state, no navigation library. The draft of
+// the settings lives in AppViewModel, so a rotation keeps it.
 @Composable
 fun AppScreen(
     setup: SetupState,
@@ -56,7 +57,7 @@ fun AppScreen(
     onPermissions: () -> Unit,
     onAssociate: () -> Unit,
     onExport: (List<Trip>) -> Unit,
-    forwarding: ForwardingForm,
+    draft: SettingsDraft,
     onSaveForwarding: (ForwardingForm, Boolean) -> Unit,
     onSendNow: () -> Unit,
     theme: ThemeChoice = ThemeChoice.System,
@@ -65,10 +66,6 @@ fun AppScreen(
     val fmt = remember { TripFormat() }
     var tab by rememberSaveable { mutableStateOf(AppTab.Overview) }
     val lists = AppTab.entries.associateWith { rememberLazyListState() }
-    var passphrase by remember { mutableStateOf("") }
-    var form by remember(forwarding) { mutableStateOf(forwarding) }
-    var sendOld by remember { mutableStateOf(false) }
-    val draft = SettingsDraft(passphrase, { passphrase = it }, form, { form = it }, sendOld, { sendOld = it })
 
     WebastoTheme(theme) {
         Scaffold(

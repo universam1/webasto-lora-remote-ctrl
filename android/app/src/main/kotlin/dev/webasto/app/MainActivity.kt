@@ -5,6 +5,7 @@ import android.companion.AssociationInfo
 import android.companion.CompanionDeviceManager
 import android.content.Intent
 import android.content.IntentSender
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -12,14 +13,20 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import java.io.File
-import kotlin.concurrent.thread
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 import webasto.logbook.TripCsv
 import webasto.protocol.Trip
 import webasto.protocol.deriveKey
@@ -36,8 +43,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var uplinkStore: UplinkStore
     private val dao by lazy { AppDb.get(this).log() }
 
-    private var ui by mutableStateOf(SetupState())
-    private var forwarding by mutableStateOf(ForwardingForm())
+    private val vm: AppViewModel by viewModels()
     private var assocHandled = false
     private lateinit var themeStore: ThemeStore
     private var theme by mutableStateOf(ThemeChoice.System)
@@ -46,11 +52,17 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         themeStore = ThemeStore.of(this)
         theme = themeStore.load()
-        // adb shell am start -n dev.webasto.app/.MainActivity --ez demo true --es scn heat (like ?demo=1&scn= of the PWA)
-        if (intent.hasExtra("demo")) DemoStore.of(this).set(intent.getBooleanExtra("demo", false), DemoScenario.of(intent.getStringExtra("scn")))
+        // Only the first start takes the extras; a recreation must not replay them over the user's choice.
+        if (savedInstanceState == null) demoRequest(debuggable(), intent)?.let { DemoStore.of(this).set(it.enabled, it.scenario) }
         keyFile = KeyFile.forApp(noBackupFilesDir)
         uplinkStore = UplinkStore(SealedFile.forUplink(noBackupFilesDir))
-        forwarding = ForwardingForm.of(uplinkStore.load())
+        vm.loadForm { ForwardingForm.of(uplinkStore.load()) }
+        // A key stored in the background connects only while the screen is started; onStart covers the rest.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                snapshotFlow { vm.keyRev }.drop(1).collect { refresh(); attachLink() }
+            }
+        }
         setContent {
             val chooser = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
                 val info = if (r.resultCode == RESULT_OK)
@@ -58,19 +70,19 @@ class MainActivity : ComponentActivity() {
                 // RESULT_OK without the extra: onAssociationCreated delivers the association.
                 if (info != null) onAssociated(info) else if (r.resultCode != RESULT_OK) message(getString(R.string.settings_associate_failed))
             }
-            val perms = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh(); attachLink() }
+            val perms = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh(); attachIfStarted() }
             // Room returns a new Flow per call; collecting a new one on every recomposition would loop.
             val visit by remember { dao.lastVisit() }.collectAsState(null)
             val trips by remember { dao.currentTrips() }.collectAsState(emptyList())
             AppScreen(
-                setup = ui,
+                setup = vm.ui,
                 visit = visit,
                 trips = trips.map { it.toTrip() },
                 onSaveKey = ::saveKey,
                 onPermissions = { perms.launch(permissions) },
                 onAssociate = { associate { chooser.launch(IntentSenderRequest.Builder(it).build()) } },
                 onExport = ::exportCsv,
-                forwarding = forwarding,
+                draft = vm.draft(),
                 onSaveForwarding = ::saveForwarding,
                 onSendNow = ::sendNow,
                 theme = theme,
@@ -89,6 +101,22 @@ class MainActivity : ComponentActivity() {
         HistorySync.of(this).pause()
         Links.of(this).releaseAll()
         super.onStop()
+    }
+
+    // adb shell am start on a running debug build: the activity is on top already.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val request = demoRequest(debuggable(), intent) ?: return
+        if (shouldAttach(lifecycle.currentState)) SettingsController.of(this).setDemo(request.enabled, request.scenario)
+        else DemoStore.of(this).set(request.enabled, request.scenario)
+    }
+
+    private fun debuggable() = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+
+    // A callback that arrives after onStop or onDestroy must not take a hold nothing releases.
+    private fun attachIfStarted() {
+        if (shouldAttach(lifecycle.currentState)) attachLink()
     }
 
     private fun attachLink() {
@@ -113,17 +141,15 @@ class MainActivity : ComponentActivity() {
         runCatching { Pairing.current(this)?.let { Pairing.observe(this, it) } }
     }
 
-    private fun message(text: String) {
-        ui = ui.copy(message = text)
-    }
+    private fun message(text: String) = vm.message(text)
 
     private fun refresh() {
         val assoc = runCatching { Pairing.current(this) }.getOrNull()
-        ui = ui.copy(
+        vm.update { it.copy(
             keyStored = keyFile.exists(),
             permissionsGranted = permissions.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED },
             receiver = assoc?.let { Pairing.address(it) },
-        )
+        ) }
     }
 
     // The passphrase is trimmed like in setPassphrase() of pwa/ble.js; only K is kept.
@@ -133,19 +159,17 @@ class MainActivity : ComponentActivity() {
             message(getString(R.string.settings_min_chars, MIN_PASSPHRASE))
             return
         }
-        ui = ui.copy(busy = true)
-        thread(name = "derive") {
-            val result = runCatching {
-                val k = deriveKey(p)
-                try { keyFile.save(k) } finally { k.fill(0) }
-                LoraKeyStore.of(this).savePassphrase(p)
-                Links.of(this).resetAll()
-            }
-            runOnUiThread {
-                ui = ui.copy(busy = false, message = if (result.isSuccess) getString(R.string.settings_key_stored) else result.exceptionOrNull()?.message ?: getString(R.string.shell_error))
-                refresh()
-                if (result.isSuccess) attachLink()
-            }
+        // The job and its result touch the app context and the ViewModel only: the activity may be gone by then.
+        val app = applicationContext
+        val file = keyFile
+        vm.runBusy({
+            val k = deriveKey(p)
+            try { file.save(k) } finally { k.fill(0) }
+            LoraKeyStore.of(app).savePassphrase(p)
+            Links.of(app).resetAll()
+        }) { r ->
+            vm.message(if (r.isSuccess) app.getString(R.string.settings_key_stored) else r.exceptionOrNull()?.message ?: app.getString(R.string.shell_error))
+            if (r.isSuccess) vm.keyChanged()
         }
     }
 
@@ -154,43 +178,42 @@ class MainActivity : ComponentActivity() {
     private fun saveForwarding(form: ForwardingForm, sendOld: Boolean) {
         val cfg = form.toConfig()
         if (cfg == null) {
-            ui = ui.copy(forwardingMessage = getString(R.string.settings_forwarding_invalid))
+            vm.update { it.copy(forwardingMessage = getString(R.string.settings_forwarding_invalid)) }
             return
         }
         val before = uplinkStore.load().nextcloud
         val now = cfg.nextcloud
         val isNew = now != null && (before == null || before.root != now.root || before.tableId != now.tableId)
-        ui = ui.copy(busy = true)
-        thread(name = "forwarding") {
-            val result = runCatching {
-                // The records of the old target go, and the existing journeys are marked as sent unless the box is set.
-                if (isNew) {
-                    dao.clearUploads("nextcloud")
-                    if (!sendOld) {
-                        val store = RoomUploadStore(dao)
-                        dao.receivers().forEach { markAllSent(store, "nextcloud", it, System.currentTimeMillis()) }
-                    }
+        val app = applicationContext
+        val db = dao
+        val store = uplinkStore
+        vm.runBusy({
+            // The records of the old target go, and the existing journeys are marked as sent unless the box is set.
+            if (isNew) {
+                db.clearUploads("nextcloud")
+                if (!sendOld) {
+                    val uploads = RoomUploadStore(db)
+                    db.receivers().forEach { markAllSent(uploads, "nextcloud", it, System.currentTimeMillis()) }
                 }
-                uplinkStore.save(cfg)
             }
-            runOnUiThread {
-                forwarding = ForwardingForm.of(cfg)
-                ui = ui.copy(busy = false, forwardingMessage = if (result.isSuccess) getString(R.string.settings_forwarding_saved) else result.exceptionOrNull()?.message ?: getString(R.string.shell_error))
-            }
+            store.save(cfg)
+        }) { r ->
+            if (r.isSuccess) vm.saved(form, cfg)
+            vm.update { it.copy(forwardingMessage = if (r.isSuccess) app.getString(R.string.settings_forwarding_saved) else r.exceptionOrNull()?.message ?: app.getString(R.string.shell_error)) }
         }
     }
 
     // Sends the journeys that are still open, outside a visit (there is no status then, so MQTT stays quiet).
     private fun sendNow() {
-        ui = ui.copy(busy = true, forwardingMessage = getString(R.string.settings_sending))
-        thread(name = "send") {
-            val text = runCatching {
-                val run = UplinkRunner(uplinkStore.load(), RoomUploadStore(dao), System::currentTimeMillis) { AppLog.add(this, it) }
-                dao.receivers().map { run.run(it, null) }.filter { it.isNotEmpty() }.joinToString("; ")
-            }
-            runOnUiThread {
-                ui = ui.copy(busy = false, forwardingMessage = text.getOrNull()?.ifEmpty { getString(R.string.settings_nothing_to_send) } ?: text.exceptionOrNull()?.message)
-            }
+        val app = applicationContext
+        val db = dao
+        val store = uplinkStore
+        vm.update { it.copy(forwardingMessage = getString(R.string.settings_sending)) }
+        vm.runBusy({
+            val run = UplinkRunner(store.load(), RoomUploadStore(db), System::currentTimeMillis) { AppLog.add(app, it) }
+            db.receivers().map { run.run(it, null) }.filter { it.isNotEmpty() }.joinToString("; ")
+        }) { r ->
+            vm.update { it.copy(forwardingMessage = r.getOrNull()?.ifEmpty { app.getString(R.string.settings_nothing_to_send) } ?: r.exceptionOrNull()?.message) }
         }
     }
 
@@ -212,9 +235,12 @@ class MainActivity : ComponentActivity() {
     private fun onAssociated(info: AssociationInfo) {
         if (assocHandled) return
         assocHandled = true
+        val old = Assoc.address(this)
         // The old association goes only now, so cancelling the chooser keeps the working one.
         runCatching { Pairing.associations(this).filter { it.id != info.id }.forEach { Pairing.forget(this, it) } }
         Pairing.store(this, info)
+        // Another receiver: the hold on the old address ends; attachLink() below moves the history to the new one.
+        if (old != null && old != Assoc.address(this)) Links.of(this).release(old)
         AppLog.add(this, "ASSOCIATED id=${info.id} addr=${Pairing.address(info)}")
         try {
             Pairing.observe(this, info)
@@ -222,7 +248,9 @@ class MainActivity : ComponentActivity() {
             AppLog.add(this, "OBSERVE_FAIL ${e.javaClass.simpleName}: ${e.message}")
             message(getString(R.string.settings_associate_failed_why, e.message))
         }
+        SettingsController.of(this).associationChanged()
         refresh()
+        attachIfStarted()
     }
 
     // trips: newest first, as shown. The file is oldest first like the PWA export.
@@ -246,3 +274,16 @@ class MainActivity : ComponentActivity() {
         private const val MIN_PASSPHRASE = webasto.protocol.Proto.MIN_PASSPHRASE
     }
 }
+
+// The screen takes its link hold only while it is started; before that onStart does it, after that nothing should.
+internal fun shouldAttach(state: Lifecycle.State) = state.isAtLeast(Lifecycle.State.STARTED)
+
+class DemoRequest(val enabled: Boolean, val scenario: DemoScenario)
+
+// adb shell am start -n dev.webasto.app/.MainActivity --ez demo true --es scn heat (like ?demo=1&scn= of the PWA).
+// Debug builds only: the activity is exported, and fake heater data must not be switchable from another app.
+internal fun demoRequest(debuggable: Boolean, hasDemo: Boolean, demo: Boolean, scn: String?): DemoRequest? =
+    if (debuggable && hasDemo) DemoRequest(demo, DemoScenario.of(scn)) else null
+
+private fun demoRequest(debuggable: Boolean, intent: Intent?): DemoRequest? =
+    intent?.let { demoRequest(debuggable, it.hasExtra("demo"), it.getBooleanExtra("demo", false), it.getStringExtra("scn")) }

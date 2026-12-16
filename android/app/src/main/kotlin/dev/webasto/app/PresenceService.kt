@@ -4,11 +4,13 @@ import android.companion.AssociationInfo
 import android.companion.CompanionDeviceService
 import android.companion.DevicePresenceEvent
 import android.content.Intent
+import androidx.annotation.RequiresApi
 import kotlin.concurrent.thread
 
 // The system binds this service on a presence event of the associated receiver, also with the app process dead.
 // The first sighting of a visit starts VisitService; the later ones only extend the visit in VisitPolicy.
 class PresenceService : CompanionDeviceService() {
+    @RequiresApi(36)
     override fun onDevicePresenceEvent(event: DevicePresenceEvent) {
         if (event.event == DevicePresenceEvent.EVENT_BLE_APPEARED) {
             sighting()

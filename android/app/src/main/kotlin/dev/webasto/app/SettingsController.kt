@@ -77,6 +77,9 @@ class SettingsController private constructor(private val app: Context) {
     var keyRev by mutableIntStateOf(0)
         private set
 
+    // The receiver was paired again (MainActivity): the screen follows the new address.
+    fun associationChanged() = refreshUnits()
+
     fun keyState() = KeyState(keyFile.exists(), loraStore.exists())
 
     private fun refreshUnits() {
@@ -238,8 +241,9 @@ class SettingsController private constructor(private val app: Context) {
         setupBusy = true
         setupLine = Line.of(say(Msg.CONNECTING))
         scope.launch {
-            val f = form(true)
+            var f: SetupForm? = null
             val res = try {
+                f = form(true)
                 // The normal link ends before the setup connection opens (stop() returns when it is closed): two clients
                 // of one LE link, and the firmware would see a connection that authenticated with K before the window.
                 owner.current(address)?.stop()?.join()
@@ -251,11 +255,11 @@ class SettingsController private constructor(private val app: Context) {
             } catch (e: Exception) {
                 FlowResult(false, listOf(say(Msg.PLAIN, e.message ?: e.javaClass.simpleName)))
             } finally {
-                wipe(f)
+                f?.let(::wipe)
                 // Only while the screen still holds the link; after onStop the entry is gone and nothing restarts.
                 owner.current(address)?.takeIf { owner.holds(address) > 0 }?.start(retry = true)
+                setupBusy = false
             }
-            setupBusy = false
             finish(res)
         }
     }

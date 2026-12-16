@@ -401,7 +401,7 @@ private fun shareHistoryCsv(ctx: Context, samples: List<HistorySample>, english:
         samples, decimal = if (english) '.' else ',', phaseText = if (english) PHASE_EN else PHASE_DE,
         header = if (english) CSV_HEADER_EN else HISTORY_CSV_HEADER,
     )
-    file.writeText("﻿" + text, Charsets.UTF_8)
+    file.writeText("\uFEFF" + text, Charsets.UTF_8)
     val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", file)
     val send = Intent(Intent.ACTION_SEND).setType("text/csv").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     ctx.startActivity(Intent.createChooser(send, file.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
