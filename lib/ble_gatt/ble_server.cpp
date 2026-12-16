@@ -517,7 +517,8 @@ void BleServer::handleCommand(ConnSlot& s, const uint8_t* d, size_t n) {
   }
 }
 
-// OP_BULK: [0x38][cmdId][sub][args]. Sub 0 ABORT, sub 1 TEST [mode u8][total u32][window u16].
+// OP_BULK: [0x38][cmdId][sub][args]. Sub 0 ABORT, sub 1 TEST [mode u8][total u32][window u16], sub 2 OTA START
+// (wh::ota::kStartArgsLen bytes), sub 3 OTA FINISH.
 void BleServer::handleBulk(ConnSlot& s, const uint8_t* pt, size_t len) {
   rt::CmdEvent ev{};
   ev.src = rt::Source::Ble;
@@ -525,10 +526,10 @@ void BleServer::handleBulk(ConnSlot& s, const uint8_t* pt, size_t len) {
   ev.stage = ble::STAGE_FAILED;
   ev.result = (uint8_t)wh::CmdResult::Unsupported;
   const uint8_t sub = len >= 3 ? pt[2] : 0xFF;
+  const int32_t owner = bulkHandle_.load();
   if (!bulk_ || s.prov || !chrBulk_) {
-    // sender or setup connection: Unsupported
+    // setup connection or no sink: Unsupported
   } else if (sub == ble::BULK_ABORT && len == 3) {
-    const int32_t owner = bulkHandle_.load();
     if (owner >= 0 && owner != (int32_t)s.seen) {
       ev.result = (uint8_t)wh::CmdResult::Busy;  // another connection owns the transfer
     } else {
@@ -542,16 +543,33 @@ void BleServer::handleBulk(ConnSlot& s, const uint8_t* pt, size_t len) {
     const uint16_t window = (uint16_t)(pt[8] | (pt[9] << 8));
     if (mode > ble::BULK_MODE_FLASH || total == 0 || window == 0) {
       // Unsupported
-    } else if (bulkHandle_.load() >= 0) {
+    } else if (owner >= 0) {
       ev.result = (uint8_t)wh::CmdResult::Busy;
     } else {
       const uint8_t r = bulk_->start(mode, total, window);
+      if (r == (uint8_t)wh::CmdResult::Ok) bulkOpened(s, pt[1], ev);
+      else ev.result = r;
+    }
+  } else if (sub == ble::BULK_OTA_START && len == 3 + wh::ota::kStartArgsLen) {
+    wh::ota::Start p;
+    if (wh::ota::parseStart(pt + 3, len - 3, wh::ota::ownRole(info_[1]), p) != (uint8_t)wh::CmdResult::Ok) {
+      // Unsupported: wrong role, flags or sizes
+    } else if (owner >= 0) {
+      ev.result = (uint8_t)wh::CmdResult::Busy;
+    } else {
+      const uint8_t r = bulk_->startOta(p);
+      if (r == (uint8_t)wh::CmdResult::Ok) bulkOpened(s, pt[1], ev);
+      else ev.result = r;
+    }
+  } else if (sub == ble::BULK_OTA_FINISH && len == 3) {
+    if (owner < 0) {
+      // no transfer open: Unsupported
+    } else if (owner != (int32_t)s.seen) {
+      ev.result = (uint8_t)wh::CmdResult::Busy;
+    } else {
+      const uint8_t r = bulk_->finishOta();
       if (r == (uint8_t)wh::CmdResult::Ok) {
-        bulkTag_ = pt[1];
-        bulkPendLen_ = 0;
-        bulkHandle_.store(s.seen);
-        if (server_) server_->updateConnParams((uint16_t)s.seen, kBulkConnMin, kBulkConnMax, kConnLatency, kBulkTimeout);
-        logBulkLink("");
+        bulkTag_ = pt[1];  // the result of the update now answers this command
         ev.stage = ble::STAGE_QUEUED;
         ev.result = (uint8_t)wh::CmdResult::Pending;
       } else {
@@ -560,6 +578,17 @@ void BleServer::handleBulk(ConnSlot& s, const uint8_t* pt, size_t len) {
     }
   }
   notifyResult(ev);
+}
+
+// The sink accepted a TEST or OTA START from this connection: it owns the transfer, the link speeds up.
+void BleServer::bulkOpened(ConnSlot& s, uint8_t tag, rt::CmdEvent& ev) {
+  bulkTag_ = tag;
+  bulkPendLen_ = 0;
+  bulkHandle_.store(s.seen);
+  if (server_) server_->updateConnParams((uint16_t)s.seen, kBulkConnMin, kBulkConnMax, kConnLatency, kBulkTimeout);
+  logBulkLink("");
+  ev.stage = ble::STAGE_QUEUED;
+  ev.result = (uint8_t)wh::CmdResult::Pending;
 }
 
 // One line with what the link has now (the parameter update asked at TEST start takes a few connection events).
@@ -597,7 +626,17 @@ void BleServer::serviceBulk() {
     if (bulkPendLen_ == 0) bulkPendLen_ = bulk_->nextNotification(bulkPend_, sizeof bulkPend_);
     if (bulkPendLen_ == 0) break;
     if (!notifyTo(chrBulk_, (uint16_t)h, bulkPend_, bulkPendLen_)) return;  // retry next tick
-    if (bulkPend_[0] == ble::BULK_DONE) bulk_->doneDelivered();
+    if (bulkPend_[0] == ble::BULK_DONE) {
+      bulk_->doneDelivered();
+      if (bulk_->keepOpen()) {  // an update: the data is in, the transfer stays open for OtaFinish
+        rt::CmdEvent d{};
+        d.src = rt::Source::Ble;
+        d.tag = bulkTag_;
+        d.stage = ble::STAGE_DONE;
+        d.result = (uint8_t)wh::CmdResult::Ok;
+        notifyResult(d);
+      }
+    }
     bulkPendLen_ = 0;
   }
   uint8_t r;

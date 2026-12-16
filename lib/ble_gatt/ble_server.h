@@ -24,6 +24,7 @@
 #include "../webasto_core/ble_profile.h"
 #include "../webasto_core/ble_session.h"
 #include "../webasto_core/bulk_rx.h"
+#include "../webasto_core/ota_xfer.h"
 #include "../rt/command_queue.h"
 #include "../rt/commands.h"
 #include "../webasto_core/history_download.h"
@@ -42,8 +43,8 @@ class NimBLECharacteristic;
 
 class BleServer {
  public:
-  // Bulk transfer (OP_BULK, docs/ble.md). The role installs one sink; without it OP_BULK is answered Unsupported
-  // (sender). Threads as in the header comment: onFrame() runs in the NimBLE host task and only copies; everything
+  // Bulk transfer (OP_BULK, docs/ble.md). The role installs one sink; without it OP_BULK is answered Unsupported.
+  // Threads as in the header comment: onFrame() runs in the NimBLE host task and only copies; everything
   // else runs in the owner task and must not block.
   class BulkSink {
    public:
@@ -63,6 +64,13 @@ class BleServer {
     virtual bool endForced() const = 0;
     // The DONE notification went out.
     virtual void doneDelivered() = 0;
+    // OtaStart (sub 2), arguments already checked (role, flags, sizes). Returns a wh::CmdResult value, Ok = ready.
+    virtual uint8_t startOta(const wh::ota::Start&) { return (uint8_t)wh::CmdResult::Unsupported; }
+    // OtaFinish (sub 3): Ok when the update waits for it (the work runs in the sink's task, the result arrives
+    // through takeEnd()), Busy while data is still coming, Unsupported when no update is open.
+    virtual uint8_t finishOta() { return (uint8_t)wh::CmdResult::Unsupported; }
+    // True while the transfer stays open after a takeEnd() with Ok (an update waiting for OtaFinish).
+    virtual bool keepOpen() const { return false; }
   };
   void setBulkSink(BulkSink* s) { bulk_ = s; }
   // True while a transfer is open: the owner task should call service() every few ms instead of every 100 ms.
@@ -178,6 +186,7 @@ class BleServer {
   void drop(ConnSlot& s);
   void serviceStatus(uint32_t now);
   void handleBulk(ConnSlot& s, const uint8_t* pt, size_t len);
+  void bulkOpened(ConnSlot& s, uint8_t tag, rt::CmdEvent& ev);
   void serviceBulk();
   void closeBulk();
   void logBulkLink(const char* what);
@@ -224,7 +233,7 @@ class BleServer {
   // Bulk transfer. bulkHandle_: connection that opened it (-1 none), written by the owner task, read by the host task.
   BulkSink* bulk_ = nullptr;
   std::atomic<int32_t> bulkHandle_{-1};
-  uint8_t bulkTag_ = 0;       // cmdId of the TEST
+  uint8_t bulkTag_ = 0;       // cmdId of the TEST, OtaStart, or after OtaFinish its cmdId
   uint8_t bulkPend_[wh::bulk::kNotifMax];    // notification the stack could not take, retried next tick
   size_t bulkPendLen_ = 0;
 
