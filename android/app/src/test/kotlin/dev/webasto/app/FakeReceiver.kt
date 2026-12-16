@@ -1,6 +1,8 @@
 package dev.webasto.app
 
 import java.security.SecureRandom
+import java.util.zip.CRC32
+import kotlinx.coroutines.yield
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import webasto.protocol.Proto
@@ -19,6 +21,7 @@ class FakeReceiver(
     var hasHistory: Boolean = role == Role.RECEIVER,
     var hasLog: Boolean = role == Role.RECEIVER,
     var hasAuth: Boolean = true,
+    var hasBulk: Boolean = true,
 ) : GattTransport {
     override var listener: GattTransport.Listener? = null
 
@@ -60,12 +63,14 @@ class FakeReceiver(
         }
         connected = true
         server = null
+        negotiatedMtu = if (mtuRequest > 23) minOf(mtuRequest, grantedMtu) else 23
     }
 
     override fun hasCharacteristic(uuid: String): Boolean = when (uuid) {
         Proto.AUTH_UUID -> hasAuth
         Proto.HISTORY_UUID -> hasHistory
         Proto.LOG_UUID -> hasLog
+        Proto.BULK_UUID -> hasBulk
         Proto.INFO_UUID, Proto.STATUS_UUID, Proto.COMMAND_UUID, Proto.RESULT_UUID -> true
         else -> false
     }
@@ -91,6 +96,109 @@ class FakeReceiver(
             Proto.AUTH_UUID -> auth(bytes)
             Proto.COMMAND_UUID -> command(bytes)
             else -> error("write to $uuid")
+        }
+    }
+
+    // ---- bulk transfer (the device end of the spec) ----
+
+    // The MTU the stack grants a request, what connect() asked for, and the result.
+    var grantedMtu = 517
+    val mtuRequests = mutableListOf<Int>()
+    private var mtuRequest = 0
+    private var negotiatedMtu = 23
+    override val mtu: Int get() = negotiatedMtu
+
+    override fun requestMtuOnConnect(mtu: Int) {
+        mtuRequests.add(mtu)
+        mtuRequest = mtu
+    }
+
+    val priorities = mutableListOf<Boolean>()
+
+    override suspend fun setHighPriority(high: Boolean) { priorities.add(high) }
+
+    // Result code of FAILED for a TEST command (null: accept it), arrival numbers of frames that get lost, a wrong CRC
+    // in the ACKs, a device that takes no frames, and a hook after every accepted frame.
+    var bulkRefuse: Int? = null
+    var bulkDrop = emptySet<Int>()
+    var bulkBadCrc = false
+    var bulkDeaf = false
+    var onBulkFrame: (FakeReceiver) -> Unit = {}
+    val bulkData = java.io.ByteArrayOutputStream()
+    var bulkOpen: Boolean = false
+        private set
+    val bulkWrites = mutableListOf<Int>()
+    private var bulk: BulkDev? = null
+
+    private class BulkDev(val id: Int, val total: Long, val window: Int) {
+        val crc = CRC32()
+        var expected = 0L
+        var sinceAck = 0
+        var lastNak = -1L
+        var arrivals = 0
+    }
+
+    override suspend fun writeNoResponse(uuid: String, bytes: ByteArray) {
+        check(connected) { "not connected" }
+        check(uuid == Proto.BULK_UUID) { "write to $uuid" }
+        yield()
+        bulkFrame(bytes)
+    }
+
+    private fun u32(x: Long) = ByteArray(4) { (x ushr (8 * it)).toByte() }
+
+    private fun bulkFrame(f: ByteArray) {
+        val b = bulk ?: return
+        if (bulkDeaf) return
+        bulkWrites.add(f.size)
+        if (b.arrivals++ in bulkDrop) return
+        val offset = (0 until 4).sumOf { (f[it].toLong() and 0xFF) shl (8 * it) }
+        if (offset != b.expected) {
+            if (b.lastNak != b.expected) {
+                b.lastNak = b.expected
+                notifyRaw(Proto.BULK_UUID, byteArrayOf(2) + u32(b.expected))
+            }
+            return
+        }
+        val n = f.size - 4
+        bulkData.write(f, 4, n)
+        b.crc.update(f, 4, n)
+        b.expected += n
+        b.sinceAck += n
+        if (b.sinceAck >= b.window / 2 || b.expected == b.total) {
+            b.sinceAck = 0
+            notifyRaw(Proto.BULK_UUID, byteArrayOf(1) + u32(b.expected) + u32(if (bulkBadCrc) b.crc.value xor 1 else b.crc.value))
+        }
+        if (b.expected == b.total) {
+            notifyRaw(Proto.BULK_UUID, byteArrayOf(3) + u32(b.total) + u32(1234) + u32(56))
+            bulk = null
+            bulkOpen = false
+            result(b.id, 3, 1)
+        }
+        onBulkFrame(this)
+    }
+
+    private fun bulkCommand(id: Int, args: ByteArray) {
+        when (args.firstOrNull()?.toInt()) {
+            0 -> {
+                bulk = null
+                bulkOpen = false
+                result(id, 3, 1)
+            }
+            1 -> {
+                val refuse = bulkRefuse
+                if (refuse != null) {
+                    result(id, 4, refuse)
+                    return
+                }
+                bulkData.reset()
+                val total = (0 until 4).sumOf { (args[2 + it].toLong() and 0xFF) shl (8 * it) }
+                val window = (args[6].toInt() and 0xFF) or ((args[7].toInt() and 0xFF) shl 8)
+                bulk = BulkDev(id, total, window)
+                bulkOpen = true
+                result(id, 0)
+            }
+            else -> result(id, 4, 4)
         }
     }
 
@@ -156,6 +264,7 @@ class FakeReceiver(
         if (op in silentOps) return
         if (handler?.invoke(op, id, args) == true) return
         when (op) {
+            Proto.OP_BULK -> bulkCommand(id, args)
             Proto.OP_HISTORY_GET -> {
                 result(id, 0)
                 historyFrames(id).forEach { notifySealed(Proto.CHR_HISTORY, Proto.HISTORY_UUID, it) }

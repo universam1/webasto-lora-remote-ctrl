@@ -11,6 +11,11 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
+import webasto.protocol.Bulk
+import webasto.protocol.BulkCrc
+import webasto.protocol.BulkFailure
+import webasto.protocol.BulkParams
+import webasto.protocol.BulkResult
 import webasto.protocol.CommandResult
 import webasto.protocol.Info
 import webasto.protocol.LogStream
@@ -166,6 +171,17 @@ class FakeSession(
     }
 
     override suspend fun logStop() { logging = false }
+
+    // Canned result: about 8 kB/s, no NAKs. A sender answers Unsupported like the real one.
+    override suspend fun bulkTest(p: BulkParams): BulkResult {
+        if (_state.value !is ConnState.Ready || model == null) return BulkResult.failed(p, BulkFailure.NOT_CONNECTED, Texts.NOT_CONNECTED)
+        if (sender) return BulkResult.failed(p, BulkFailure.UNSUPPORTED)
+        delay(stageMs)
+        val mtu = if (p.requestsMtu) p.mtu else 23
+        val elapsed = (p.total / 8L).coerceAtLeast(1)
+        val flash = if (p.mode == Bulk.MODE_FLASH) elapsed / 4 else 0
+        return BulkResult(p, minOf(p.frame, Bulk.maxPayload(mtu)), mtu, p.total, elapsed, elapsed - 40, flash, 0, BulkCrc.OK, null)
+    }
 
     override suspend fun setup(frames: List<ByteArray>): SetupOutcome = SetupOutcome(frames.map { SetupVerdict.OK }, frames.size)
 }

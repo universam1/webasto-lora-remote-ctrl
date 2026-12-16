@@ -297,5 +297,15 @@
     <string name="settings_display_sum">%1$s · Sprache %2$s</string>
     <string name="settings_theme_hint">Nachtlicht ist gedimmt, bernsteinfarben auf Schwarz. Auto folgt dem Telefon (Hell oder Dunkel).</string>
     <string name="settings_about">Über die App</string>
+    <string name="settings_bulk">Übertragungstest</string>
+    <string name="settings_bulk_sum">Debug: BLE-Durchsatz zum Gerät</string>
+    <string name="bulk_idle">Bereit</string>
+    <string name="bulk_running">Lauf %1$d von %2$d</string>
+    <string name="bulk_no_session">Keine verbundene Einheit oder Verbindung verloren</string>
+    <string name="bulk_quick">Schnell (%1$d Läufe)</string>
+    <string name="bulk_full">Voll (%1$d Läufe)</string>
+    <string name="bulk_stop">Abbrechen</string>
+    <string name="bulk_results">Ergebnisse</string>
+    <string name="bulk_hint">Schickt je Lauf 262144 Byte an die gewählte Einheit. Zeilen: MTU angefragt, ausgehandelt, Nutzdaten je Frame, Fenster, Priorität (B/H), Modus, kB/s, Zeiten des Geräts, NAKs, CRC. Ohne Bildschirm per adb: --ez bulktest true --es bulkmatrix quick|full.</string>
 
 </resources>

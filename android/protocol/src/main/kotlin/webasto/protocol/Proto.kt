@@ -10,6 +10,7 @@ object Proto {
     const val HISTORY_UUID = "7e5a0006-4b1d-4c5e-9a3f-2f6d0c1b8a10"
     const val AUTH_UUID = "7e5a0007-4b1d-4c5e-9a3f-2f6d0c1b8a10"
     const val LOG_UUID = "7e5a0008-4b1d-4c5e-9a3f-2f6d0c1b8a10"
+    const val BULK_UUID = "7e5a0009-4b1d-4c5e-9a3f-2f6d0c1b8a10"
 
     const val KEY_LEN = 32
     const val SK_LEN = 16
@@ -60,6 +61,7 @@ object Proto {
     const val OP_NET_COMMIT = 0x35
     const val OP_VICTRON_SET = 0x36
     const val OP_CONSOLE = 0x37
+    const val OP_BULK = 0x38
 
     // Provisioning (lib/webasto_core/prov.h)
     const val PROV_SALT = "webasto-prov-v1"

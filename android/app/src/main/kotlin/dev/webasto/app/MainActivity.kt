@@ -54,6 +54,7 @@ class MainActivity : ComponentActivity() {
         theme = themeStore.load()
         // Only the first start takes the extras; a recreation must not replay them over the user's choice.
         if (savedInstanceState == null) demoRequest(debuggable(), intent)?.let { DemoStore.of(this).set(it.enabled, it.scenario) }
+        if (savedInstanceState == null) bulkRequest(debuggable(), intent)?.let(::startBulk)
         keyFile = KeyFile.forApp(noBackupFilesDir)
         uplinkStore = UplinkStore(SealedFile.forUplink(noBackupFilesDir))
         vm.loadForm { ForwardingForm.of(uplinkStore.load()) }
@@ -107,9 +108,19 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        bulkRequest(debuggable(), intent)?.let(::startBulk)
         val request = demoRequest(debuggable(), intent) ?: return
         if (shouldAttach(lifecycle.currentState)) SettingsController.of(this).setDemo(request.enabled, request.scenario)
         else DemoStore.of(this).set(request.enabled, request.scenario)
+    }
+
+    // The transfer test of the adb intent runs on the selected unit; the link of the screen is connecting meanwhile.
+    private fun startBulk(r: BulkRequest) {
+        val app = applicationContext
+        val role = SettingsController.of(this).unit.value
+        BulkRunner.of(app).start(matrixOf(r)) {
+            BulkRunner.connected { Links.of(app).current(Assoc.addressOf(app, role)) }
+        }
     }
 
     private fun debuggable() = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
@@ -287,3 +298,6 @@ internal fun demoRequest(debuggable: Boolean, hasDemo: Boolean, demo: Boolean, s
 
 private fun demoRequest(debuggable: Boolean, intent: Intent?): DemoRequest? =
     intent?.let { demoRequest(debuggable, it.hasExtra("demo"), it.getBooleanExtra("demo", false), it.getStringExtra("scn")) }
+
+private fun bulkRequest(debuggable: Boolean, intent: Intent?): BulkRequest? =
+    intent?.let { bulkRequest(debuggable, it.hasExtra("bulktest"), it.getBooleanExtra("bulktest", false), it.getStringExtra("bulkmatrix")) }

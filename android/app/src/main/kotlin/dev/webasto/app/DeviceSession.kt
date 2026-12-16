@@ -5,6 +5,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import webasto.protocol.BulkParams
+import webasto.protocol.BulkResult
 import webasto.protocol.CmdResult
 import webasto.protocol.CommandResult
 import webasto.protocol.Commands
@@ -49,6 +51,9 @@ class Cmd(
         fun timeSet(epochS: Long) = Cmd(Proto.OP_TIME_SET) { Commands.timeSet(it, epochS) }
         fun update() = Cmd(Proto.OP_UPDATE, timeoutMs = webasto.protocol.Timing.UPDATE_TIMEOUT_MS) { Commands.update(it) }
         fun console(text: String) = Cmd(Proto.OP_CONSOLE) { Commands.console(it, text) }
+        fun bulkTest(mode: Int, total: Int, window: Int, timeoutMs: Long) =
+            Cmd(Proto.OP_BULK, mode, window, timeoutMs) { Commands.bulkTest(it, mode, total.toLong(), window) }
+        fun bulkAbort() = Cmd(Proto.OP_BULK, timeoutMs = 5_000) { Commands.bulkAbort(it) }
     }
 }
 
@@ -154,6 +159,10 @@ interface DeviceSession {
     // Subscribes the log characteristic; it keeps the receiver awake, so use it only while a log view is open.
     suspend fun logStart(): Boolean
     suspend fun logStop()
+
+    // Debug transfer test (bulk transfer v0): one run with the parameters, never throws. Reconnects first when the
+    // requested MTU differs from the one of the link.
+    suspend fun bulkTest(p: BulkParams): BulkResult
 
     // Sends ready frames (Setup.setupFrames, netFrames, clearFrames or a single command) one at a time.
     suspend fun setup(frames: List<ByteArray>): SetupOutcome
