@@ -125,7 +125,7 @@ class HistoryReader {
 // gap: first sample after a connection gap or after a stretch the receiver could not sample.
 // weight: number of slots behind it (more than 1 in a flash bucket). periodMs: sample period of its tier, 0 for an own
 // sample; the line-break rule allows 2.5 times the period. remote: delivered by the receiver.
-class HistorySample(
+data class HistorySample(
     val tMs: Long,
     val phase: Int? = null, val powerW: Int? = null, val fuelUsedMl: Int? = null,
     val coolant: Double? = null, val interior: Double? = null, val outside: Double? = null,
