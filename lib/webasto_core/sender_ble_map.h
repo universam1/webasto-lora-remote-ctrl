@@ -33,7 +33,7 @@ inline bool bleCommandToPayload(const rt::Command& c, uint16_t defaultRunMinutes
       p.kind = proto::CommandKind::Stop;
       break;
     case rt::CmdType::Query:
-      p.kind = proto::CommandKind::QueryWake;  // the PWA button: a person asked, wake the bus
+      p.kind = proto::CommandKind::QueryWake;  // the app button: a person asked, wake the bus
       break;
     case rt::CmdType::ClimateSet:
       if (c.targetC < kBleClimateMinC || c.targetC > kBleClimateMaxC) return false;

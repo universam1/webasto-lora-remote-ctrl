@@ -4,18 +4,16 @@
 
 Start and stop the Webasto parking heater of a VW T5.2 from a phone or from a handheld remote. A TTGO LoRa32 board in the van talks to the heater over the vehicle's CAN bus. A second board is the pocket remote with a one-button menu, linked to the van over LoRa. The phone app talks to either board over Bluetooth.
 
-<img src="docs/img/pwa-demo.png" alt="PWA overview while heating, day theme" width="300"> <img src="docs/img/pwa-demo-night.png" alt="PWA overview while heating, Nachtlicht theme" width="300">
+<!-- App screenshots go here -->
 
-The overview tab while the heater runs, in the day theme (left) and the Nachtlicht theme (right). Both screenshots come from demo mode, so the values are sample data.
-
-Open the app: https://universam1.github.io/webasto-lora-remote-ctrl/ (Chrome on Android, then "Add to Home screen"). Setup is in [docs/ble-pwa.md](docs/ble-pwa.md).
+Install the Android app from `webasto-app.apk` on the latest GitHub release. Build, first start and limits are in [android/app/README.md](android/app/README.md), the board setup in [docs/ble.md](docs/ble.md).
 
 ## What it does
 
-- Heat on and heat off from the sender, the PWA, the receiver's button menu or Home Assistant. Over CAN the heater's roof unit chooses the run time.
+- Heat on and heat off from the sender, the app, the receiver's button menu or Home Assistant. Over CAN the heater's roof unit chooses the run time.
 - Climate sessions: set a target of 10 to 24 °C and a duration of up to 8 h, and the controller starts the heater whenever the interior temperature falls below the target. It keeps a minimum pause of 2 min, backs off after failed starts and stops below a voltage limit.
 - Live status over LoRa, BLE and MQTT: heater phase, power, fuel rate, coolant, interior and outside temperature, starter battery and board battery voltage and error code. BLE and MQTT also carry the vehicle values read from the CAN bus, such as engine speed, vehicle speed, pedals, doors and fuel level.
-- A phone app with history charts, a climate dial and a demo mode that works without hardware. It follows the browser language (German or English).
+- The Android app with history charts, a trip logbook, a climate dial and a demo mode that works without hardware. It follows the phone language (German or English).
 - Home Assistant autodiscovery and a ready-made dashboard ([homeassistant/](homeassistant/README.md)).
 - AES-128-CTR encryption on every LoRa packet. BLE has no pairing; the app authenticates with a passphrase and every frame is sealed with AES-GCM.
 - Ventilation is not available over CAN. The `receiver_wbus` environment builds the older W-BUS transport.
@@ -40,13 +38,13 @@ Pins and schematics are in [docs/hw/](docs/hw/README.md). The board has no 32 kH
 
    Both are ESP-IDF builds (Arduino as a component). A clean build takes 2 to 9 min. Flash both boards whenever the LoRa packet layout changes (protocol v7, see [docs/protocol.md](docs/protocol.md)).
 
-3. Set up both boards from the PWA ([docs/ble-pwa.md](docs/ble-pwa.md), section Provisioning). Enter one passphrase under Einstellungen, Zugang. On each board open the menu item Einrichten, then in the PWA "Gerät einrichten" type the 10 character code from the display and send the keys, the WLAN and, for the receiver, MQTT. Both boards get the same LoRa key and BLE key from the passphrase. A board that is not set up uses random keys and reaches nothing.
+3. Set up both boards from the app ([docs/ble.md](docs/ble.md), section Provisioning). Enter one passphrase under Einstellungen, Zugang. On each board open the menu item Einrichten, then in the app card "Gerät einrichten" (the board selected at the top of Einstellungen, associated first) type the 10 character code from the display and send the keys, the WLAN and, for the receiver, MQTT. Both boards get the same LoRa key and BLE key from the passphrase. A board that is not set up uses random keys and reaches nothing.
 
 4. For a first test on the vehicle, add `-D CAN_ALLOW_TX=0` to the receiver build flags. The receiver then listens only and transmits nothing on the bus.
 
 Other build options: `-D UI_LANG_EN` for English OLED texts, `-D ENABLE_BLE=1` in `[env:sender]` for BLE on the sender (remove it to build without BLE), and the environments listed in `platformio.ini` for the sniffer, the W-BUS build and the bench simulator.
 
-Host unit tests need no hardware: `tools/run_native_tests.sh`. The app tests run with `node --test pwa/test/`.
+Host unit tests need no hardware: `tools/run_native_tests.sh`. The Android tests run in Docker: `android/build.sh` for the protocol and logbook modules, `android/build-app.sh` for the app.
 
 ## Documentation
 
@@ -59,7 +57,7 @@ Host unit tests need no hardware: `tools/run_native_tests.sh`. The app tests run
 | Heater control over CAN | [docs/can/webasto.md](docs/can/webasto.md) |
 | Vehicle signals, overrun, BAP | [docs/can/komfort.md](docs/can/komfort.md) |
 | W-BUS transport and bench simulator | [docs/wbus.md](docs/wbus.md) |
-| BLE service, authentication, PWA | [docs/ble-pwa.md](docs/ble-pwa.md) |
+| BLE service, authentication, Android app | [docs/ble.md](docs/ble.md) |
 | MQTT topics and Home Assistant discovery | [docs/mqtt-ha.md](docs/mqtt-ha.md) |
 | Pins, board, CAN module, dashboard case | [docs/hw/](docs/hw/README.md) |
 | Planned work and open questions | [docs/ideas.md](docs/ideas.md) |

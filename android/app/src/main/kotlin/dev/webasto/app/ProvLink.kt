@@ -12,7 +12,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import webasto.protocol.deriveProvKey
 
-// The provisioning connection of a setup (pwa/ble.js connectProv): its own GattSession with Kp from the setup code, no
+// The provisioning connection of a setup: its own GattSession with Kp from the setup code, no
 // reconnect, outside LinkOwner. Nothing is stored; the session and its scope end with close().
 object ProvLink {
     private const val READY_TIMEOUT_MS = 20_000L

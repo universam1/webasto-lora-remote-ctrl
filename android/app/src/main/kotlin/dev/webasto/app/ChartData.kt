@@ -14,10 +14,10 @@ import webasto.protocol.bucketize
 import webasto.protocol.fuelRuns
 import webasto.protocol.heatingBands
 
-// The series of the five charts from the samples of a time window (pwa/app.js renderCharts).
+// The series of the five charts from the samples of a time window.
 
 object RangeChoice {
-    // Minutes; the PWA chips 30 min, 2 h, 12 h, 24 h, 7 d, 30 d.
+    // Minutes; the range chips 30 min, 2 h, 12 h, 24 h, 7 d, 30 d.
     val MINUTES = listOf(30, 120, 720, 1440, 10080, 43200)
     const val DEFAULT = 120
     fun of(min: Int): Int = if (min in MINUTES) min else DEFAULT
@@ -75,7 +75,7 @@ fun buildBundle(samples: List<HistorySample>, t0: Long, t1: Long, widthDp: Doubl
     )
 }
 
-// Number and time text of the charts. hour12 gives "2:05 PM" like the PWA setting.
+// Number and time text of the charts. hour12 gives "2:05 PM".
 class ChartFormat(
     val locale: Locale = Locale.getDefault(),
     val zone: ZoneId = ZoneId.systemDefault(),

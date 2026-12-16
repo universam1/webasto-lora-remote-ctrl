@@ -66,7 +66,7 @@ struct CommandPayload {
 };
 
 // Status v5, 19 bytes, little endian. Field encoding and the golden vectors live in
-// lib/webasto_core/status_codec.h and pwa/test/vectors.json.
+// lib/webasto_core/status_codec.h and android/protocol/src/test/resources/vectors.json.
 struct StatusPayload {
   uint8_t flags;         // b0-2 phase, b3 bus awake, b4 climate active, b5 interior valid, b6 transport healthy, b7 ignition on
   uint8_t errClimate;    // b0-3 error code (0..6 heater, 8 not adopted, 9 unsupported, 10 no bus), b4 error stored, b5 state assumed,

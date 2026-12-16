@@ -6,8 +6,8 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
-// Mirrors tripCsvFile() in pwa/app.js and tripsCsv() in pwa/util.js: BOM, German header, semicolon, CRLF, no final
-// line break, ISO 8601 UTC times with milliseconds, empty cell = unknown. The PWA header is German in every language,
+// The trip CSV file: BOM, German header, semicolon, CRLF, no final
+// line break, ISO 8601 UTC times with milliseconds, empty cell = unknown. The header is German in every language,
 // has no decimal values and no local time, so zone and german do not change the output.
 object TripCsv {
     private val HEADER = listOf("Abfahrt", "Ankunft", "km_Start", "km_Ende", "km", "Start_Zuhause", "Ziel_Zuhause")

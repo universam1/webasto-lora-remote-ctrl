@@ -111,7 +111,7 @@ void test_encode_result() {
   TEST_ASSERT_EQUAL_UINT8(0, o[3]);
 }
 
-// pwa/test/vectors.json "commands": same hex strings as the PWA encoder emits.
+// android/protocol/src/test/resources/vectors.json "commands": same hex strings as the app encoder emits.
 void test_vectors() {
   struct V { const char* hex; rt::CmdType t; uint8_t id; uint8_t target; uint16_t min; };
   const V v[] = {

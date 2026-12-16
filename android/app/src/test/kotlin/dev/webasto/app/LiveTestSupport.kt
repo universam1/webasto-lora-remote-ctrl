@@ -6,7 +6,7 @@ import javax.xml.parsers.DocumentBuilderFactory
 import webasto.protocol.Status
 import webasto.protocol.parseStatus
 
-// Phrases in words, from the real string files: the tests assert the German texts of the PWA and the English ones.
+// Phrases in words, from the real string files: the tests assert the German and the English texts.
 object Words {
     private val res = listOf(File("src/main/res"), File("app/src/main/res")).first { it.isDirectory }
     private val nameById: Map<Int, String> = R.string::class.java.fields.filter { it.type == Int::class.javaPrimitiveType }.associate { it.getInt(null) to it.name }

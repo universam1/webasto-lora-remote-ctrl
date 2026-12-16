@@ -9,7 +9,7 @@ void setUp() {}
 void tearDown() {}
 
 // Toy primitives: deterministic and key dependent, enough to test the protocol logic. The real
-// HMAC / GCM come from mbedtls (firmware) and WebCrypto (PWA, checked against vectors there).
+// HMAC / GCM come from mbedtls (firmware) and the Android app (checked against the same vectors).
 static void fakeHmac(const uint8_t* key, size_t keyLen, const uint8_t* a, size_t aLen, const uint8_t* b,
                      size_t bLen, const uint8_t* c, size_t cLen, uint8_t out[32]) {
   uint32_t h = 2166136261u;

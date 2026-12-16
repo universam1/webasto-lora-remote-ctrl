@@ -13,11 +13,11 @@
 // newest slot has a time (millis() of its due time). The age of every slot follows from that, see ageMs().
 // All time differences use uint32 arithmetic and survive the 49 day wrap of millis().
 //
-// Aggregation rules (mirror pwa/history.js merge()): interior, outside, power, both voltages and the PV power
+// Aggregation rules (mirrored in android/protocol/src/main/kotlin/webasto/protocol/History.kt): interior, outside, power, both voltages and the PV power
 // are weighted means over the valid slots with a known value, the fuel counter and the solar yield are the
 // maximum, the phase is Heating if any slot
 // heated (a heating bucket stays a heating bucket), otherwise the most frequent phase (ties: the latest).
-// A bucket without any valid slot is invalid (the PWA breaks the line there).
+// A bucket without any valid slot is invalid (the app breaks the line there).
 //
 // Marker records (flags b5 set, never valid) structure the flash log across restarts:
 //   RunStart: a new run began (boot or resync); the time before it is unknown.

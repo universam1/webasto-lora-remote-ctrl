@@ -8,7 +8,7 @@ import webasto.protocol.Role
 import webasto.protocol.Session
 import webasto.protocol.Transport
 
-// A receiver (or sender) at the other end of a GattTransport. It speaks the handshake of docs/ble-pwa.md with its own
+// A receiver (or sender) at the other end of a GattTransport. It speaks the handshake of docs/ble.md with its own
 // HMAC code and seals with the protocol module's Session in the server directions. Everything is delivered inline,
 // so a test steps through the exchange on one thread.
 class FakeReceiver(

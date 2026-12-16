@@ -167,7 +167,7 @@ class HistorySyncTest {
         assertFalse(r.sync.persistent)
         assertIs<DownloadState.Done>(r.sync.download.value)
         assertTrue(r.sync.allSamples().isNotEmpty())
-        assertEquals(listOf(5L, 4L, 3L, 2L, 1L), r.sync.trips.value.trips!!.map { it.id }, "newest first, like the list of the PWA")
+        assertEquals(listOf(5L, 4L, 3L, 2L, 1L), r.sync.trips.value.trips!!.map { it.id }, "newest first")
         advanceTimeBy(65_000); runCurrent()
         assertTrue(r.store.rows.isEmpty(), "nothing of the demo goes to the database")
         assertTrue(r.merged.isEmpty())

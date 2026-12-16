@@ -154,7 +154,7 @@ bool BleServer::startStack() {
   if (psa_crypto_init() != PSA_SUCCESS) return false;
   if (!NimBLEDevice::init(deviceName)) return false;
   NimBLEDevice::setMTU(kMtu);
-  NimBLEDevice::setSecurityAuth(false, false, false);  // no pairing: see docs/ble-pwa.md
+  NimBLEDevice::setSecurityAuth(false, false, false);  // no pairing: see docs/ble.md
   NimBLEDevice::setSecurityIOCap(BLE_HS_IO_NO_INPUT_OUTPUT);
 
   server_ = NimBLEDevice::createServer();
@@ -175,7 +175,7 @@ bool BleServer::startStack() {
   if (!info || !chrStatus_ || !cmd || !chrResult_ || !chrHistory_ || !chrAuth_ || !chrLog_) return false;
 
   const uint8_t ver = ble::kInfoVersionAuth;
-  info->setValue(&ver, 1);  // old PWAs read version 1 only and report "Firmware inkompatibel"
+  info->setValue(&ver, 1);  // old clients read version 1 only and report "Firmware inkompatibel"
 
   cmd->setCallbacks(cmdCb);
   chrAuth_->setCallbacks(authCb);

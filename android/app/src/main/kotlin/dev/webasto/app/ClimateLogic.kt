@@ -7,7 +7,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import webasto.protocol.Status
 
-// Dial, presets and ring of the Klima tab (pwa/app.js "climate controls", pwa/util.js PRESETS).
+// Dial, presets and ring of the Klima tab.
 // The firmware accepts a target of 10..24 degC and a duration of 10..480 min; anything else answers Unsupported.
 object ClimateLogic {
     const val MIN_C = 10
@@ -44,7 +44,7 @@ object ClimateLogic {
     // "2 h" for whole hours, else "1 h 30 min" (setDuration).
     fun durationLabel(min: Int, fmt: LiveFormat): Phrase = if (min % 60 != 0) fmt.duration(min) else phrase(R.string.dur_h, min / 60)
 
-    // The dial runs from 150 degrees clockwise over 240 degrees (A0 and SWEEP of the PWA).
+    // The dial runs from 150 degrees clockwise over 240 degrees (A0 and SWEEP).
     const val A0 = 150.0
     const val SWEEP = 240.0
 
@@ -64,7 +64,7 @@ object ClimateLogic {
     }
 }
 
-// Ring and texts of the running session (renderStatus in pwa/app.js).
+// Ring and texts of the running session.
 class ClimateView(
     val active: Boolean,
     val stateText: Phrase,

@@ -122,7 +122,7 @@ void victronBegin() {
     ctx().victronKeySet.store(true);
     Serial.println("[victron] key from NVS");
   } else {
-    Serial.println("[victron] no key (set in the PWA)");
+    Serial.println("[victron] no key (set in the app)");
   }
   memset(k, 0, sizeof k);
 }
@@ -145,7 +145,7 @@ void victronService(uint32_t now, bool bleRunning, bool phoneConnected) {
     }
   }
 
-  (void)phoneConnected;  // the scan runs next to a connected phone, so the PWA sees live solar values
+  (void)phoneConnected;  // the scan runs next to a connected phone, so the app sees live solar values
   const bool want = bleRunning && g_keySet;
   if (!bleRunning) g_scanning = false;  // the stack is gone, victronStop() ran before
   if (g_retryWait && (uint32_t)(now - g_retryAt) >= kRetryMs) g_retryWait = false;

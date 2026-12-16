@@ -9,9 +9,9 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class CommandsTest {
-    // Expected bytes come from pwa/parser.js encodeCommand (node), no vectors exist for these ops.
+    // Expected bytes are fixed by the wire format in docs/ble.md; no vectors exist for these ops.
     @Test
-    fun timeSetMatchesPwaEncoder() {
+    fun timeSetEncodesWireFormat() {
         assertEquals("080100f15365", hex(Commands.timeSet(1, 1700000000L)))
         assertEquals("08ffffffffff", hex(Commands.timeSet(255, 4294967295L)))
         assertEquals("080200000000", hex(Commands.timeSet(2, -5)), "clamped at 0")
@@ -19,7 +19,7 @@ class CommandsTest {
     }
 
     @Test
-    fun tripsGetMatchesPwaEncoder() {
+    fun tripsGetEncodesWireFormat() {
         assertEquals("2009", hex(Commands.tripsGet(9)))
     }
 

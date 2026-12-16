@@ -1,6 +1,6 @@
 # Home Assistant dashboard "Standheizung"
 
-`dashboard-standheizung.yaml` is a Lovelace dashboard for the receiver's MQTT discovery entities. It follows the PWA (`pwa/`) with German text in the PWA's terms: one state sentence, big Heizen and Aus buttons, error help text, grouped values, the climate session and history graphs.
+`dashboard-standheizung.yaml` is a Lovelace dashboard for the receiver's MQTT discovery entities. It uses German text: one state sentence, big Heizen and Aus buttons, error help text, grouped values, the climate session and history graphs.
 
 Only core cards are used (`markdown`, `shortcut`, `tile`, `heading`, `history-graph`, `gauge`), in `sections` views. No custom cards and no card-mod are needed. The `shortcut` card needs Home Assistant 2026.5 or later.
 
@@ -27,7 +27,7 @@ Status abfragen (`button.press` on the query button) wakes a sleeping vehicle bu
 
 A new target temperature over MQTT starts a climate session at once. A tile feature cannot ask for confirmation, so the target control is shown only while a session already runs. A new duration applies at once to a running session; without a session it is kept for the next start.
 
-The PWA presets (Komfort 21 °C / 4 h, Eco 16 °C / 8 h, Frostschutz 10 °C / 8 h) are left out. Each one needs the target and the duration set together, which a dashboard button can only do through a script.
+The presets of the app (Komfort 21 °C / 4 h, Eco 16 °C / 8 h, Frostschutz 10 °C / 8 h) are left out. Each one needs the target and the duration set together, which a dashboard button can only do through a script.
 
 ## Entities
 
@@ -45,12 +45,12 @@ The entity IDs are the ones Home Assistant creates from the discovery device "We
 | `sensor.webasto_thermotop_c_board_voltage` (starter battery, the entity id keeps its old name), `_heating_power`, `_fuel_used`, `_fuel_rate` | heater values |
 | `sensor.webasto_thermotop_c_last_command_source`, `_lora_rssi` | Letzter Befehl, Funk (diagnostic sensors, only with `MQTT_ENABLE_DIAGNOSTIC_SENSORS`) |
 | `binary_sensor.webasto_thermotop_c_bus_awake` | Verbindung zur Heizung, "Bus schläft" |
-| `sensor.webasto_thermotop_c_solar_house_battery`, `_solar_power`, `_solar_yield_today`, `_solar_charge_current`, `_solar_charger_state`, `_solar_charger_error` | Solar view: Victron charger values (BLE, only with a key set in the PWA) |
+| `sensor.webasto_thermotop_c_solar_house_battery`, `_solar_power`, `_solar_yield_today`, `_solar_charge_current`, `_solar_charger_state`, `_solar_charger_error` | Solar view: Victron charger values (BLE, only with a key set in the app) |
 | `binary_sensor.webasto_thermotop_c_auxiliary_heater_engine_running` | "Zuheizer läuft" |
 | `sensor.webasto_thermotop_c_engine_speed`, `_vehicle_speed`, `_engine_coolant_temperature`, `_fuel_level`, `_odometer`, `_gear_derived` | vehicle values (receiver CAN only) |
 | `binary_sensor.webasto_thermotop_c_ignition`, `_engine_running`, `_clutch_pressed`, `_brake_pressed`, `_driver_door_open`, `_low_beam`, `_reverse_gear`, `_cabin_blower` | vehicle values (receiver CAN only) |
 
-Values that are missing show "–". The MQTT state JSON carries `climate` (pause, sensor fault, low board battery, failed start) and `remaining`, but discovery publishes no entities for them, so the dashboard cannot show "Klima pausiert" or "Klima bis …" the way the PWA does. "Klima: Ziel erreicht" is derived from interior temperature ≥ target.
+Values that are missing show "–". The MQTT state JSON carries `climate` (pause, sensor fault, low board battery, failed start) and `remaining`, but discovery publishes no entities for them, so the dashboard cannot show "Klima pausiert" or "Klima bis …" the way the app does. "Klima: Ziel erreicht" is derived from interior temperature ≥ target.
 
 ## Import
 

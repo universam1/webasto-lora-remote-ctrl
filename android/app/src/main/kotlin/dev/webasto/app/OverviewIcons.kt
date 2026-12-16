@@ -8,7 +8,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
 
-// Symbols of pwa/index.html that Icons.kt does not have: filled flame and fan, power, warning, share and bluetooth.
+// Symbols that Icons.kt does not have: filled flame and fan, power, warning, share and bluetooth.
 private fun filled(name: String, vararg paths: Pair<String, Float>): ImageVector {
     val b = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
     for ((d, alpha) in paths) b.addPath(pathData = addPathNodes(d), fill = SolidColor(Color.Black), fillAlpha = alpha)

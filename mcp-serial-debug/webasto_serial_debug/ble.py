@@ -1,7 +1,7 @@
 """BLE side: scan, auth test, read, command, watch for the Webasto GATT profile v2.
 
 There is no BLE pairing. Every connection runs the application-level handshake on the Auth
-characteristic (docs/ble-pwa.md, ble_auth.py); Info, Status, Result and History arrive as
+characteristic (docs/ble.md, ble_auth.py); Info, Status, Result and History arrive as
 sealed notifications and commands are written sealed. All functions run on the server's single
 asyncio loop; BleTool serializes them with a lock and puts a hard timeout on every step.
 """
@@ -137,7 +137,7 @@ def decode_status_safe(b: bytes) -> dict[str, Any]:
 
 def summarize_history(chunks: list[bytes]) -> dict[str, Any]:
     """Check and summarize the opened history chunks (layout lib/webasto_core/history_ble.h,
-    reader pwa/parser.js): header, data records (8 bytes each), end marker."""
+    reader android/protocol/src/main/kotlin/webasto/protocol/History.kt): header, data records (8 bytes each), end marker."""
     out: dict[str, Any] = {"chunks": len(chunks), "header": None, "records": 0, "valid_records": 0,
                            "end": None, "complete": False, "errors": []}
     seq = 0
@@ -313,7 +313,7 @@ class BleTool:
             addr = match_device(cands, query)
         if addr is None:
             raise BleError(f"no BLE device matching {query!r} found (scanned {scan_s:.0f} s); is it powered and "
-                           "advertising? Another central (phone/PWA) connected to it stops its advertising.")
+                           "advertising? Another central (phone/app) connected to it stops its advertising.")
         name = self._seen.get(addr, (None, None))[0]
         dev = await asyncio.wait_for(BleakScanner.find_device_by_address(addr, timeout=scan_s), scan_s + 5)
         if dev is None:

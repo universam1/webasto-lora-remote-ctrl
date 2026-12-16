@@ -175,7 +175,7 @@ def _tool(client, passphrase=PASS):
     return t
 
 
-# ---- crypto against the reference vector (docs/ble-pwa.md, test_ble_session, blecrypto.test.js)
+# ---- crypto against the reference vector (docs/ble.md, test_ble_session, CryptoTest.kt)
 
 CN = bytes(range(1, 17))
 SN = bytes(range(0xA0, 0xB0))

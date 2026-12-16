@@ -5,7 +5,7 @@ name: Release firmware
 # (webasto-app.apk) to the same release; it needs the secrets ANDROID_KEYSTORE_B64, ANDROID_KEYSTORE_PASSWORD,
 # ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD (docs/ideas.md, "Native Android app", Release). FW_VERSION comes from the tag
 # (tools/fw_version.py). The images contain no secrets: a device that was not provisioned has
-# random BLE and LoRa keys until it is set up with the code on its display (docs/ble-pwa.md, section Provisioning).
+# random BLE and LoRa keys until it is set up with the code on its display (docs/ble.md, section Provisioning).
 
 on:
   push:
@@ -66,7 +66,7 @@ jobs:
           else
             gh release create "${GITHUB_REF_NAME}" out/sender.bin out/receiver.bin out/SHA256SUMS \
               --title "${GITHUB_REF_NAME}" \
-              --notes "Firmware ${{ steps.ver.outputs.fw }}. App images only: the first flash of a board needs the bootloader and partition table from a local build (pio run). Unprovisioned boards need the setup code on their display, see docs/ble-pwa.md."
+              --notes "Firmware ${{ steps.ver.outputs.fw }}. App images only: the first flash of a board needs the bootloader and partition table from a local build (pio run). Unprovisioned boards need the setup code on their display, see docs/ble.md."
           fi
       - uses: actions/upload-artifact@v7
         if: github.ref_type != 'tag'

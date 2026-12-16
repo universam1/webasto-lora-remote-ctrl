@@ -77,7 +77,7 @@ internal fun SetupCard(c: SettingsController, unit: UnitRole, info: Info?) {
         PrimaryButton(stringResource(R.string.settings_setup_run), enabled = !off) { c.startSetup(false) }
         PrimaryButton(stringResource(R.string.settings_setup_net_apply), enabled = !off) { if (c.checkNet()) ask = Ask.NET }
         DangerButton(stringResource(R.string.settings_setup_clear), enabled = !off) {
-            // The code and its error check come first, like in the PWA; the confirmation follows.
+            // The code and its error check come first; the confirmation follows.
             if (webasto.protocol.Setup.codeErrors(f.code).isEmpty()) ask = Ask.CLEAR else c.startSetup(true)
         }
         LineText(c.setupLine)

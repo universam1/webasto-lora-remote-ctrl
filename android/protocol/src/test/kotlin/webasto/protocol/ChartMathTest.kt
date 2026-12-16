@@ -8,7 +8,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-// Mirrors the tick and picking cases of pwa/test/charts.test.js; the time zone is pinned.
+// Tick and picking cases; the time zone is pinned.
 class ChartMathTest {
     private val berlin = ZoneId.of("Europe/Berlin")
     private fun at(zone: ZoneId, y: Int, mo: Int, d: Int, h: Int, mi: Int = 0) =

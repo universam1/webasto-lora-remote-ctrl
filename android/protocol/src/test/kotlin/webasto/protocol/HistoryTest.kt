@@ -9,7 +9,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-// Mirrors pwa/test/receiver_history.test.js, the history cases of pwa/test/history.test.js and pwa/test/charts.test.js.
+// Receiver history reader, history samples and chart helpers.
 class HistoryTest {
     private val min = 60000L
     private val t0 = 1767268800000L // 2026-01-01 12:00:00 UTC
@@ -254,7 +254,7 @@ class HistoryTest {
         assertContentEquals(longArrayOf(heat[0].tMs, heat[2].tMs), bands[0])
     }
 
-    // ---- pwa/history.js: fuelRuns, bands, fromStatus ----
+    // ---- history: fuelRuns, bands, fromStatus ----
     private fun series(vararg spec: Pair<Int, Int>) = spec.mapIndexed { i, p -> HistorySample(t0 + i * min, phase = p.first, fuelUsedMl = p.second) }
 
     @Test
@@ -312,7 +312,7 @@ class HistoryTest {
         assertFalse(historySampleOf(statusOf(0), t0).remote)
     }
 
-    // ---- pwa/charts.js ----
+    // ---- charts ----
     @Test
     fun segmentsBreakAtNullGapFlagAndLongGaps() {
         val d = listOf(

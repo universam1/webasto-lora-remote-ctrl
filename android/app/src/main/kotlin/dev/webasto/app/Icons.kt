@@ -8,7 +8,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
 
-// Stroke icons with the path data of the symbols in pwa/index.html (24 x 24, stroke 2).
+// Stroke icons (24 x 24 path data, stroke 2).
 private fun icon(name: String, vararg paths: String): ImageVector {
     val b = ImageVector.Builder(name, 22.dp, 22.dp, 24f, 24f)
     for (p in paths) b.addPath(

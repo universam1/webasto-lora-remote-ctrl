@@ -5,8 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-// Expected strings are ported from the PWA test 'tripsCsv' in pwa/test/util.test.js and the rules of
-// tripsCsv() in pwa/util.js (the PWA output was not run from Kotlin).
+// Expected strings are fixed by the CSV rules of TripCsv: BOM, German header, semicolon, CRLF, ISO 8601 UTC times.
 class TripCsvTest {
     private val bom = "﻿"
     private val head = "Abfahrt;Ankunft;km_Start;km_Ende;km;Start_Zuhause;Ziel_Zuhause"
@@ -39,7 +38,7 @@ class TripCsvTest {
 
     @Test
     fun undatedTrip() {
-        // Same row as the PWA test row 2: t({ startKm: 1024 })
+        // Undated trip with only the start odometer, startKm 1024
         assertEquals(bom + head + "\r\n;;1024;;;0;0", TripCsv.format(listOf(trip(2, null, startKm = 1024))))
     }
 

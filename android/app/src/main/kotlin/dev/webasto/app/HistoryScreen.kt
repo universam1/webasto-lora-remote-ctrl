@@ -254,7 +254,7 @@ fun HistoryScreen(trips: List<Trip>, fmt: TripFormat, onExport: (List<Trip>) -> 
                 ) else Box(Modifier.height(160.dp))
             }
         }
-        // Like the PWA: with a receiver connected, or while there is a list.
+        // Shown with a receiver connected, or while there is a list.
         if (receiver || shownTrips.isNotEmpty()) item {
             WebastoCard {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

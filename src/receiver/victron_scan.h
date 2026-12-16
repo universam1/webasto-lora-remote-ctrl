@@ -1,5 +1,5 @@
 #pragma once
-// Victron SmartSolar MPPT readout: passive BLE scan for the Instant readout advertisement (docs/ble-pwa.md,
+// Victron SmartSolar MPPT readout: passive BLE scan for the Instant readout advertisement (docs/ble.md,
 // "Victron SmartSolar"). Everything here runs in bleTask, except the scan callback (NimBLE host task), which only
 // filters and queues the raw record.
 #include <stddef.h>

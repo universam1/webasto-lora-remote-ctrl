@@ -78,7 +78,7 @@ void CommandRouter::route(const rt::Command& c, uint32_t now) {
       // A LoRa query is answered by its own result event (forceNow); do not send twice.
       if (c.src != rt::Source::Lora) sink_.forceStatus();
       emit(r, (uint8_t)wh::CmdResult::Ok, 3);  // answer first: a wake takes seconds and the sender retries after 5 s
-      // A person asked (menu, PWA, Home Assistant, LoRa QueryWake): wake the bus for fresh values and send them
+      // A person asked (menu, app, Home Assistant, LoRa QueryWake): wake the bus for fresh values and send them
       // as a second status. The sender's keep-alive is a plain QueryStatus and never wakes it. A busy heater means
       // the bus is in use already; nothing is parked.
       if (c.src != rt::Source::Lora || c.targetC == 1) {

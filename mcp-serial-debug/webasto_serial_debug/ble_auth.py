@@ -1,7 +1,7 @@
-"""BLE application-level authentication, profile v2 (docs/ble-pwa.md).
+"""BLE application-level authentication, profile v2 (docs/ble.md).
 
 Pure: no radio, no I/O. Mirrors
-lib/webasto_core/ble_session.h and pwa/blecrypto.js. The passphrase and the keys are never logged.
+lib/webasto_core/ble_session.h and android/protocol/src/main/kotlin/webasto/protocol/Handshake.kt. The passphrase and the keys are never logged.
 """
 
 from __future__ import annotations

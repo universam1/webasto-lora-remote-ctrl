@@ -24,7 +24,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import kotlin.math.roundToInt
 
-// The three themes of pwa/styles.css. Hell and Dunkel follow the system by default, Nachtlicht is amber on black.
+// The three themes. Hell and Dunkel follow the system by default, Nachtlicht is amber on black.
 
 /** The stored choice. System picks Hell or Dunkel from the system setting. */
 enum class ThemeChoice(val key: String) {
@@ -217,7 +217,7 @@ data class WebastoColors(
 
 val LocalWebastoColors = staticCompositionLocalOf { WebastoColors.Light }
 
-/** Sizes of the PWA: cards 16 dp, buttons 14 dp, inputs 12 dp, hero 24 dp, tab bar 62 dp, content 720 dp wide. */
+/** Sizes: cards 16 dp, buttons 14 dp, inputs 12 dp, hero 24 dp, tab bar 62 dp, content 720 dp wide. */
 object WebastoDims {
     val screenPadding = 16.dp
     val cardPadding = 14.dp
@@ -231,7 +231,7 @@ object WebastoDims {
     val contentWidth = 720.dp
 }
 
-/** Text styles of the PWA that Material has no slot for. */
+/** Text styles that Material has no slot for. */
 object WebastoType {
     val hero = TextStyle(fontSize = 80.sp, fontWeight = FontWeight.Light, letterSpacing = (-3).sp)
     val heroUnit = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Normal)

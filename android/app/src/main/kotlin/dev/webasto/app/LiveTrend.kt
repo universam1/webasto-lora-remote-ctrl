@@ -13,7 +13,7 @@ import webasto.protocol.HistorySample
 import webasto.protocol.Status
 import webasto.protocol.historySampleOf
 
-// Decides when a status becomes a sample (createRecorder of pwa/history.js): every intervalMs, and at once when phase,
+// Decides when a status becomes a sample: every intervalMs, and at once when phase,
 // climate status or error change. The first sample after markGap, or after a stretch longer than GAP_MS, starts a line.
 class StatusRecorder(private val intervalMs: Long = 5000) {
     private var lastT: Long? = null

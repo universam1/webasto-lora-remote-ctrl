@@ -241,14 +241,14 @@ async def health(device: str, window_s: float = 60) -> str:
 @mcp.tool()
 async def ble_scan(timeout_s: float = 8) -> str:
     """Scan for Webasto BLE devices (name prefix `Webasto-` or the profile's service UUID). Returns address,
-    name and RSSI. A device stops advertising while a phone/PWA is connected to it."""
+    name and RSSI. A device stops advertising while a phone/app is connected to it."""
     t = max(1.0, min(float(timeout_s), 30.0))
     return _j(await B.guarded(ble_tool.scan(t), t + 20))
 
 
 @mcp.tool()
 async def ble_auth(name_or_address: str, wrong_passphrase: bool = False, passphrase: str | None = None) -> str:
-    """Run only the application-level handshake (HELLO, CHALLENGE, PROOF, OK; docs/ble-pwa.md) and
+    """Run only the application-level handshake (HELLO, CHALLENGE, PROOF, OK; docs/ble.md) and
     report ok, connect and handshake time and the decoded info. There is no BLE pairing.
     `name_or_address`: receiver | sender, a BLE name (Webasto-RX-89CA), a unique part of it, or a MAC.
     Passphrase: parameter, else env WEBASTO_BLE_PASSPHRASE (never logged). wrong_passphrase=True uses a

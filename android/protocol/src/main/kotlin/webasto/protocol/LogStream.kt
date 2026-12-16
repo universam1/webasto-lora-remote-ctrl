@@ -2,7 +2,7 @@ package webasto.protocol
 
 // Log characteristic (receiver only): sealed notifications of whole lines, each ended by '\n', several per
 // notification. A line longer than one notification is split across notifications (lib/webasto_core/log_stream.h).
-// Mirrors logPush and logRender of pwa/app.js. Bytes are decoded per line, so a split multibyte character survives.
+// Bytes are decoded per line, so a split multibyte character survives.
 class LogStream(private val maxLines: Int = LOG_MAX) {
     private val lines = ArrayDeque<String>()
     private var partial = ByteArray(0)

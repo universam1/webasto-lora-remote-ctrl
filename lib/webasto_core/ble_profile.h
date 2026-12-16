@@ -1,7 +1,7 @@
 #pragma once
-// BLE GATT profile shared by sender, receiver and the PWA (pwa/parser.js mirrors these layouts).
+// BLE GATT profile shared by sender, receiver and the app (android/protocol/src/main/kotlin/webasto/protocol/Proto.kt mirrors these layouts).
 // Pure constants and offsets, no includes beyond stdint, so native tests can include it.
-// UUIDs are generated once, do not change them without changing pwa/ble.js.
+// UUIDs are generated once, do not change them without changing android/protocol/src/main/kotlin/webasto/protocol/Proto.kt.
 #include <stdint.h>
 
 namespace ble {
@@ -13,14 +13,14 @@ namespace ble {
 #define BLE_CHR_COMMAND_UUID "7e5a0004-4b1d-4c5e-9a3f-2f6d0c1b8a10" // write with response, sealed
 #define BLE_CHR_RESULT_UUID "7e5a0005-4b1d-4c5e-9a3f-2f6d0c1b8a10"  // notify, sealed
 // History download (receiver only, see OP_HISTORY_GET and history_ble.h): notify, sealed.
-// Design: a separate notify characteristic, so that chunks never mix with the 4-byte results. The PWA
+// Design: a separate notify characteristic, so that chunks never mix with the 4-byte results. The app
 // subscribes first, then writes OP_HISTORY_GET. The result characteristic carries only the usual stages:
 // QUEUED when the download starts, DONE + Ok at the end, FAILED + Busy (a download is running),
 // FAILED + Unsupported (sender: no history), FAILED + LowMemory (heap guard) or FAILED + Timeout (no
 // chunk could be sent for 10 s). Chunks go to the requesting connection only, at most a few per 100 ms
 // service tick, and a chunk the stack cannot take is retried on the next tick (never blocks the host task).
 #define BLE_CHR_HISTORY_UUID "7e5a0006-4b1d-4c5e-9a3f-2f6d0c1b8a10"
-// Handshake (docs/ble-pwa.md): write + notify, plain. There is no BLE pairing; every other
+// Handshake (docs/ble.md): write + notify, plain. There is no BLE pairing; every other
 // characteristic carries frames sealed with the session key (lib/webasto_core/ble_session.h).
 #define BLE_CHR_AUTH_UUID "7e5a0007-4b1d-4c5e-9a3f-2f6d0c1b8a10"
 // Log (receiver): notify, sealed. UTF-8 text, whole lines ended by '\n', several lines per notification, a line
@@ -105,12 +105,12 @@ enum Op : uint8_t {
   OP_CLIMATE_SET = 3,  // [targetC u8][durationMin u16 LE], also enables the session
   OP_CLIMATE_OFF = 4,  // no args
   OP_QUERY = 5,        // no args
-  OP_TX_POWER = 6,     // [dbm u8 2..20, 0 = Auto] LoRa TX power of the device the PWA is connected to (local, not over the air)
+  OP_TX_POWER = 6,     // [dbm u8 2..20, 0 = Auto] LoRa TX power of the device the app is connected to (local, not over the air)
   OP_HISTORY_GET = 7,  // [maxAgeMin u16 LE, 0 = everything] receiver only; the data arrives on BLE_CHR_HISTORY_UUID
   OP_TIME_SET = 8,     // [epoch u32 LE, seconds since 1970 UTC] receiver only: time for the history anchors
   OP_TRIPS_GET = 0x20, // [] receiver only: the trip list (lib/webasto_core/trip_ble.h) arrives on BLE_CHR_HISTORY_UUID
   // 0x21.. reserved: battery control
-  // Provisioning of the secrets (docs/ble-pwa.md, "Provisioning"). Accepted only on a connection that
+  // Provisioning of the secrets (docs/ble.md, "Provisioning"). Accepted only on a connection that
   // authenticated with the code key while the provisioning window is open.
   OP_PROV_SET = 0x30,     // [type u8][payload], see lib/webasto_core/prov.h
   OP_PROV_CLEAR = 0x31,   // no args: erase the stored secrets

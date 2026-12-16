@@ -6,7 +6,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 
-// Axis ticks and picking helpers of the charts (pwa/charts.js niceStep, niceTicks, timeTicks, extent, nearestIndex).
+// Axis ticks and picking helpers of the charts.
 
 class Axis(val min: Double, val max: Double, val step: Double, val ticks: List<Double>)
 
@@ -43,7 +43,7 @@ fun niceTicks(min: Double, max: Double, count: Int = 4): Axis {
 
 class TimeTicks(val ticks: List<Long>, val stepMin: Int)
 
-// Minutes; the day steps keep a 30 day window readable (the PWA stops at 12 h).
+// Minutes; the day steps keep a 30 day window readable.
 val TIME_STEPS_MIN = listOf(1, 2, 5, 10, 15, 30, 60, 120, 180, 360, 720, 1440, 2880, 10080)
 
 private fun localToInstant(localMs: Long, zone: ZoneId): Long =

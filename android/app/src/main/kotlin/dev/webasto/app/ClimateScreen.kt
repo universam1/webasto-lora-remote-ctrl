@@ -24,7 +24,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
-// Target and duration of the next session, kept like the localStorage of the PWA (keys target and duration).
+// Target and duration of the next session, kept in SharedPreferences (keys target and duration).
 class ClimatePrefs(private val ctx: Context) {
     private val p get() = ctx.getSharedPreferences("ui", Context.MODE_PRIVATE)
     fun target(): Int = ClimateLogic.targetOrDefault(p.getInt("target", 0))
@@ -99,7 +99,7 @@ private fun ClimateContent() {
     }
 }
 
-// Duration 10..480 min in steps of 10 (input range of the PWA).
+// Duration 10..480 min in steps of 10 (input range).
 @Composable
 private fun DurationSlider(duration: Int, onChange: (Int) -> Unit) {
     val c = WebastoColors.current

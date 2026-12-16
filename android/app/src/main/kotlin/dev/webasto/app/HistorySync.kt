@@ -54,7 +54,7 @@ class HistoryStats(val size: Int, val remote: Int, val firstMs: Long?)
 
 fun interface TripSink { fun merge(receiver: String, trips: List<Trip>) }
 
-// Keeps the history of the watched unit while the app lives, whichever tab is open (the PWA records in every tab).
+// Keeps the history of the watched unit while the app lives, whichever tab is open.
 // Per connection: the live statuses become samples; after the first fresh status of a receiver the history download
 // fills what the own recording is missing, then the trips are read and merged into the logbook. The history of a
 // receiver is cached in Room; the demo unit stays in memory.
@@ -220,7 +220,7 @@ class HistorySync(
     private suspend fun connection(key: String, session: DeviceSession, downAt: Long) {
         val recorder = HistoryRecorder(options.intervalMs)
         // The request asks for what is missing since the newest sample before this connection; the first live sample
-        // of the connection comes before the download and must not count (the PWA reads it after adding it).
+        // of the connection comes before the download and must not count.
         val lastBefore = synchronized(lock) { logOf(key).last()?.tMs }
         _receiver.value = session.role == Role.RECEIVER
         _connected.value = true

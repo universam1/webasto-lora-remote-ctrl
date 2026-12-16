@@ -90,18 +90,18 @@ Call `detach_all()` (or `detach(device)`) first, then attach again after flashin
 
 `name_or_address` is `receiver`, `sender`, the full BLE name, a unique part of it (`RX`, `89F2`) or a
 MAC. The decoders live in `webasto_serial_debug/profile.py` and mirror `lib/webasto_core/ble_profile.h`
-and `pwa/parser.js`.
+and `android/protocol/src/main/kotlin/webasto/protocol/Status.kt`.
 
 BLE calls run one at a time on the server's asyncio loop. Every step has its own timeout, every call
 has an overall limit, and the connection is always closed at the end. A device that a phone or the
-PWA is connected to stops advertising, so it will not show up in a scan.
+app is connected to stops advertising, so it will not show up in a scan.
 
 ### Authentication
 
-There is no BLE pairing (`docs/ble-pwa.md`). Every call connects, runs HELLO, CHALLENGE, PROOF
+There is no BLE pairing (`docs/ble.md`). Every call connects, runs HELLO, CHALLENGE, PROOF
 and OK on the Auth characteristic and then exchanges only sealed frames (AES-128-GCM, one counter
 per direction, the characteristic number as AAD). `webasto_serial_debug/ble_auth.py` mirrors
-`lib/webasto_core/ble_session.h` and `pwa/blecrypto.js`; it checks the server MAC before it sends the
+`lib/webasto_core/ble_session.h` and `android/protocol/src/main/kotlin/webasto/protocol/Handshake.kt`; it checks the server MAC before it sends the
 proof and drops frames that are forged, replayed or moved to another characteristic.
 
 - Passphrase source, in this order: the `passphrase` parameter, env `WEBASTO_BLE_PASSPHRASE`. Use the

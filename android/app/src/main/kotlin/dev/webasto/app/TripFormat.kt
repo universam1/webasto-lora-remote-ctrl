@@ -7,7 +7,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import webasto.protocol.Trip
 
-// Trip rows as in renderTrips() of pwa/app.js, with "bis" where the PWA has an en dash.
+// Trip rows, with "bis" between the times of a trip.
 class TripFormat(private val zone: ZoneId = ZoneId.systemDefault(), private val locale: Locale = Locale.GERMANY) {
     private val day = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm", locale).withZone(zone)
     private val clock = DateTimeFormatter.ofPattern("HH:mm", locale).withZone(zone)

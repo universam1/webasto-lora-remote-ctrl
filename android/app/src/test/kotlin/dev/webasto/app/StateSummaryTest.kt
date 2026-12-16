@@ -11,7 +11,7 @@ import kotlin.test.assertTrue
 import org.json.JSONObject
 import webasto.protocol.parseStatus
 
-// Mirrors the cases of pwa/test/util.test.js (stateSummary, vehicleText, shareText, roleLabel) and parser.test.js (resultText).
+// Cases of the state summary, vehicle text, share text, role label and result text.
 class StateSummaryTest {
     private val fmt = LiveFormat(Locale.GERMANY, ZoneOffset.UTC, false)
     private val now = LocalDateTime.of(2026, 11, 29, 20, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
@@ -219,10 +219,10 @@ class StateSummaryTest {
         assertTrue(de(linkAgeText(statusOf(rssi = -110))).contains("Empfang schwach"))
     }
 
-    // Real wire data: every status vector of the PWA tests goes through all text functions.
+    // Real wire data: every status vector of tools/gen_vectors.cpp goes through all text functions.
     @Test
     fun everyStatusVectorGivesTexts() {
-        val file = listOf(File("../../pwa/test/vectors.json"), File("pwa/test/vectors.json")).first { it.isFile }
+        val file = listOf(File("../protocol/src/test/resources/vectors.json"), File("protocol/src/test/resources/vectors.json")).first { it.isFile }
         val arr = JSONObject(file.readText()).getJSONArray("bleStatusV1")
         assertTrue(arr.length() >= 4)
         for (i in 0 until arr.length()) {

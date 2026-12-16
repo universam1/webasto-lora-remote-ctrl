@@ -271,7 +271,7 @@ class SettingsController private constructor(private val app: Context) {
         setupLine = res.line()
     }
 
-    // The checks before the confirmation, as in the PWA: connected, nothing running, the form valid.
+    // The checks before the confirmation: connected, nothing running, the form valid.
     fun checkNet(): Boolean {
         if (anyRun) return false
         val s = session.value

@@ -40,7 +40,7 @@ import webasto.protocol.isCompatibleProfile
 import webasto.protocol.parseResult
 import webasto.protocol.parseStatus
 
-// One authenticated connection over a GattTransport, with the semantics of pwa/ble.js: handshake, sealed frames opened in
+// One authenticated connection over a GattTransport, handshake, sealed frames opened in
 // arrival order by one coroutine, one command at a time, reconnect with back-off, no retry after a wrong passphrase or an
 // incompatible firmware. The scope's dispatcher must be serial (limitedParallelism(1)); all state lives on it.
 // The key (K, or Kp for a setup connection) is copied and wiped by close(). Nothing secret is logged.

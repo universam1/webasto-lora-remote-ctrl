@@ -152,7 +152,7 @@ class MainActivity : ComponentActivity() {
         ) }
     }
 
-    // The passphrase is trimmed like in setPassphrase() of pwa/ble.js; only K is kept.
+    // The passphrase is trimmed; only K is kept.
     private fun saveKey(passphrase: String) {
         val p = passphrase.trim()
         if (p.length < MIN_PASSPHRASE) {
@@ -253,7 +253,7 @@ class MainActivity : ComponentActivity() {
         attachIfStarted()
     }
 
-    // trips: newest first, as shown. The file is oldest first like the PWA export.
+    // trips: newest first, as shown. The file is oldest first.
     private fun exportCsv(trips: List<Trip>) {
         try {
             val dir = File(cacheDir, "export").apply { mkdirs() }
@@ -280,7 +280,7 @@ internal fun shouldAttach(state: Lifecycle.State) = state.isAtLeast(Lifecycle.St
 
 class DemoRequest(val enabled: Boolean, val scenario: DemoScenario)
 
-// adb shell am start -n dev.webasto.app/.MainActivity --ez demo true --es scn heat (like ?demo=1&scn= of the PWA).
+// adb shell am start -n dev.webasto.app/.MainActivity --ez demo true --es scn heat.
 // Debug builds only: the activity is exported, and fake heater data must not be switchable from another app.
 internal fun demoRequest(debuggable: Boolean, hasDemo: Boolean, demo: Boolean, scn: String?): DemoRequest? =
     if (debuggable && hasDemo) DemoRequest(demo, DemoScenario.of(scn)) else null

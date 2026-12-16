@@ -1,6 +1,6 @@
 """Pure codec for the Webasto BLE GATT profile (lib/webasto_core/ble_profile.h).
 
-No I/O here, so it can be unit tested without a radio. pwa/parser.js mirrors the same layouts.
+No I/O here, so it can be unit tested without a radio. android/protocol/src/main/kotlin/webasto/protocol/Status.kt mirrors the same layouts.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ COMMAND_UUID = "7e5a0004-4b1d-4c5e-9a3f-2f6d0c1b8a10"
 RESULT_UUID = "7e5a0005-4b1d-4c5e-9a3f-2f6d0c1b8a10"
 HISTORY_UUID = "7e5a0006-4b1d-4c5e-9a3f-2f6d0c1b8a10"  # notify, receiver only (history chunks, see ble.summarize_history)
 LOG_UUID = "7e5a0008-4b1d-4c5e-9a3f-2f6d0c1b8a10"  # notify, receiver only (log lines, firmware 2.15+)
-AUTH_UUID = "7e5a0007-4b1d-4c5e-9a3f-2f6d0c1b8a10"  # write + notify, plain: handshake (docs/ble-pwa.md)
+AUTH_UUID = "7e5a0007-4b1d-4c5e-9a3f-2f6d0c1b8a10"  # write + notify, plain: handshake (docs/ble.md)
 
 STATUS_VERSION = 1
 INFO_VERSION = 1
@@ -50,7 +50,7 @@ CMD_RESULT = {
     0: "pending", 1: "ok", 2: "ok_unconfirmed", 3: "not_adopted", 4: "unsupported",
     5: "busy", 6: "no_bus", 7: "bus_off", 8: "timeout", 9: "low_memory",
 }
-# Heater error code (status byte 2, bits 0-3); 8.. are synthetic codes, see pwa/parser.js
+# Heater error code (status byte 2, bits 0-3); 8.. are synthetic codes, see android/protocol/src/main/kotlin/webasto/protocol/Status.kt
 ERROR = {
     0: "none", 1: "board_battery_low", 2: "low_fuel", 3: "heater_defective", 4: "crash_shutdown",
     5: "other", 6: "overheat", 8: "command_not_adopted", 9: "unsupported", 10: "no_bus",
@@ -59,7 +59,7 @@ STAGE = {0: "queued", 1: "sent", 2: "acked", 3: "done", 4: "failed"}
 STAGE_DONE, STAGE_FAILED = 3, 4
 FINAL_STAGES = (STAGE_DONE, STAGE_FAILED)
 
-# update (0x33): firmware update from the newest GitHub release, no arguments (docs/ble-pwa.md, Firmware update).
+# update (0x33): firmware update from the newest GitHub release, no arguments (docs/ble.md, Firmware update).
 OP = {"heat": 1, "stop": 2, "climate_set": 3, "climate_off": 4, "query": 5, "tx_power": 6, "history_get": 7,
       "update": 0x33, "console": 0x37}
 OP_NAME = {v: k for k, v in OP.items()}

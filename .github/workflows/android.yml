@@ -1,19 +1,16 @@
 name: Android app tests
 
 # Runs the JVM tests of android/protocol and android/logbook and the unit tests of android/app, and builds the debug APK.
-# The protocol tests read pwa/test/vectors.json, so changes there trigger it too.
 
 on:
   push:
     branches: [main]
     paths:
       - 'android/**'
-      - 'pwa/test/vectors.json'
       - '.github/workflows/android.yml'
   pull_request:
     paths:
       - 'android/**'
-      - 'pwa/test/vectors.json'
       - '.github/workflows/android.yml'
   workflow_dispatch:
 

@@ -16,7 +16,7 @@ import kotlinx.coroutines.launch
 // never outlives its use (a connection keeps the receiver Active, docs/power.md).
 //
 // Screen: connect(address) on coming to the foreground, release(address) on leaving; it connects with the back-off of
-// the PWA. Visit: acquireVisit(address) runs its steps on whatever session exists and connects once without retry
+// GattSession. Visit: acquireVisit(address) runs its steps on whatever session exists and connects once without retry
 // when there is none. A visit always uses the real unit; the screen gets the demo session while demo mode is on.
 // The screen lets go after graceMs, so a rotation does not reconnect.
 // real() reads the key file and decrypts it, so it never runs under the lock or on the caller's thread of connect():

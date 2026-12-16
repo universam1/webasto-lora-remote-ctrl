@@ -1,6 +1,6 @@
 package dev.webasto.app
 
-// German texts, worded like pwa/i18n.js where it has one. Visit messages are stored in the database, so they live here
+// German texts. Visit messages are stored in the database, so they live here
 // and not in resources. The texts of the screens are in res/values.
 object Texts {
     const val APP = "Standheizung"
@@ -52,7 +52,7 @@ object Texts {
     fun visitOk(read: Int, total: Int) = "$read Fahrten gelesen, $total gespeichert"
     fun tripsFailed(why: String) = "Fahrten konnten nicht geladen werden: $why"
 
-    // Reasons of TripReader (webasto.protocol) in the wording of pwa/i18n.js.
+    // Reasons of TripReader (webasto.protocol) in German wording.
     fun tripError(reason: String): String = when (reason) {
         "packet too short" -> "Fahrten: Paket zu kurz"
         "packet missing" -> "Fahrten unvollständig (Paket fehlt)"

@@ -60,7 +60,7 @@ import webasto.protocol.Phase
 import webasto.protocol.Role
 import webasto.protocol.Status
 
-// The cards of the overview, in the order of the PWA: connection, hero, error, values, command line.
+// The cards of the overview, in this order: connection, hero, error, values, command line.
 
 @Composable
 fun ConnectionCard(live: Live, view: ConnView, status: Status?, onConnect: () -> Unit, onDisconnect: () -> Unit) {

@@ -17,7 +17,7 @@ import webasto.protocol.ChartPoint
 import webasto.protocol.HistorySample
 import webasto.protocol.chartSegments
 
-// Points of one series for the small curves (pts() of pwa/app.js): the value, the gap flag and the period of the sample.
+// Points of one series for the small curves: the value, the gap flag and the period of the sample.
 fun sparkPoints(samples: List<HistorySample>, value: (HistorySample) -> Double?): List<ChartPoint> =
     samples.map { ChartPoint(it.tMs, value(it), it.gap, it.periodMs) }
 

@@ -7,7 +7,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class TripsTest {
-    // Frames and expected values generated with pwa/parser.js createTripReader (node); the vectors file has none.
+    // Golden frames and expected values for the trip reader, fixed by the wire format in docs/ble.md; the vectors file has none.
     private val data0 = unhex("03002900000000f1536510ff53653ae2014ee2010c2a0000000000000000000000ffffffffffff03")
     private val data1 = unhex("03012b000000a077556594795565c8000064000014")
     private val end = unhex("02020200030000")

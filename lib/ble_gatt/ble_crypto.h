@@ -9,7 +9,7 @@
 namespace ble {
 namespace auth {
 
-// K = PBKDF2-HMAC-SHA256(passphrase, kSalt, kPbkdf2Iter) is computed by the PWA and written to NVS by the
+// K = PBKDF2-HMAC-SHA256(passphrase, kSalt, kPbkdf2Iter) is computed by the app and written to NVS by the
 // setup; the device never runs PBKDF2.
 
 // HMAC-SHA256 and AES-128-GCM through mbedtls.

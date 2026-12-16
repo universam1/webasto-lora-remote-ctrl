@@ -8,7 +8,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-// Mirrors the log cases of pwa/test/history.test.js and pwa/test/receiver_history.test.js (fill, compact, load, recorder, CSV).
+// History log cases: fill, compact, load, recorder, CSV.
 class HistoryLogTest {
     private val min = 60000L
     private val t0 = 1767268800000L // 2026-01-01 12:00:00 UTC

@@ -17,7 +17,7 @@ import webasto.protocol.UpdateOutcome
 import webasto.protocol.VictronKeyInput
 import webasto.protocol.updateOutcome
 
-// The flows of the settings cards as plain Kotlin (pwa/setup.js runSetup, runNetChange, runVictronKey, runClear and the
+// The flows of the settings cards as plain Kotlin (setup, net change, Victron key, clear and the
 // firmware update). They return message ids with arguments, the screen turns them into text. Secrets only pass
 // through; nothing here logs or stores them.
 
@@ -221,7 +221,7 @@ fun stageSay(stage: Int): Say = when (stage) {
     else -> say(Msg.STAGE_UNKNOWN, stage)
 }
 
-// Stage text, and from the final stage on the result text too (pwa/parser.js).
+// Stage text, and from the final stage on the result text too.
 fun commandSay(r: CommandResult): List<Say> =
     if (r.stage >= Stage.DONE) listOf(stageSay(r.stage), resultSay(r.result)) else listOf(stageSay(r.stage))
 
@@ -244,7 +244,7 @@ fun failureSay(o: CommandOutcome): Say = when (o.failure) {
     null -> say(Msg.REASON_FAILED)
 }
 
-// The text of one Result of the firmware update (pwa/parser.js updateText).
+// The text of one Result of the firmware update.
 fun updateSay(r: CommandResult): Say = when (updateOutcome(r)) {
     UpdateOutcome.RUNNING -> say(Msg.FW_RUNNING)
     UpdateOutcome.INSTALLED -> say(Msg.FW_INSTALLED)
@@ -253,7 +253,7 @@ fun updateSay(r: CommandResult): Say = when (updateOutcome(r)) {
     UpdateOutcome.BUSY -> say(Msg.FW_BUSY)
     UpdateOutcome.TIMEOUT -> say(Msg.FW_TIMEOUT)
     UpdateOutcome.FAILED -> say(Msg.FW_FAILED)
-    // Sent and Acked are shown by their stage text only, like the PWA.
+    // Sent and Acked are shown by their stage text only.
     UpdateOutcome.OTHER -> if (r.stage < Stage.DONE) stageSay(r.stage) else say(Msg.FW_OTHER, stageSay(r.stage), resultSay(r.result))
 }
 
@@ -297,7 +297,7 @@ private suspend fun commit(conn: ProvOutcome.Connected, frame: ByteArray, progre
     }
 }
 
-// pwa/setup.js runSetup. The form carries the keys (BLE key K and LoRa key) of the stored passphrase, or null.
+// Device setup. The form carries the keys (BLE key K and LoRa key) of the stored passphrase, or null.
 suspend fun runSetup(form: SetupForm, connect: suspend (code: String) -> ProvOutcome, progress: (Say) -> Unit = {}): FlowResult {
     val f = Setup.cleanForm(form)
     Setup.validate(f).firstOrNull()?.let { return invalid(it) }
@@ -333,7 +333,7 @@ suspend fun runSetup(form: SetupForm, connect: suspend (code: String) -> ProvOut
     return FlowResult(true, text, role = conn.role, sent = plan.steps.map(::stepLabel))
 }
 
-// pwa/setup.js runClear: ProvClear, then ProvCommit.
+// Clear the device: ProvClear, then ProvCommit.
 suspend fun runClear(code: String, connect: suspend (code: String) -> ProvOutcome, progress: (Say) -> Unit = {}): FlowResult {
     Setup.codeErrors(code).firstOrNull()?.let { return invalid(it) }
     progress(say(Msg.CONNECTING))
@@ -352,7 +352,7 @@ suspend fun runClear(code: String, connect: suspend (code: String) -> ProvOutcom
     return FlowResult(true, listOf(say(Msg.CLEAR_DONE)), role = conn.role)
 }
 
-// pwa/setup.js runNetChange: WLAN and MQTT over the normal connection (NetSet, NetCommit). Keys are never sent. After
+// Net change: WLAN and MQTT over the normal connection (NetSet, NetCommit). Keys are never sent. After
 // an Ok commit the device restarts and the link drops; the session reconnects by itself.
 suspend fun runNetChange(form: SetupForm, role: Int, link: FrameLink, progress: (Say) -> Unit = {}): FlowResult {
     val f = Setup.cleanForm(form)
@@ -384,7 +384,7 @@ suspend fun runNetChange(form: SetupForm, role: Int, link: FrameLink, progress: 
     return FlowResult(true, text, role = role, sent = plan.steps.map(::stepLabel))
 }
 
-// pwa/setup.js runVictronKey plus the check of the card: an empty field must not clear by accident, "clear" does.
+// Victron key plus the check of the card: an empty field must not clear by accident, "clear" does.
 suspend fun runVictron(text: String, clear: Boolean, link: FrameLink, progress: (Say) -> Unit = {}): FlowResult {
     if (!clear && text.isBlank()) return FlowResult(false, listOf(say(Msg.VICTRON_MISSING)), invalid = true)
     val key = when (val k = Setup.parseVictronKey(if (clear) "" else text)) {

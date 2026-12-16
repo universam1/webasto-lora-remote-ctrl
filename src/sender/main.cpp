@@ -646,14 +646,14 @@ static void renderOled(uint32_t now)
 
 static void requestTxDbm(int dbm, int16_t bleTag);  // see "LoRa TX power" below
 
-// ---- BLE glue (commands from the PWA, results back) -------------------------------------------
+// ---- BLE glue (commands from the app, results back) -------------------------------------------
 #if defined(ENABLE_BLE) && ENABLE_BLE
 static uint8_t gBleLastCmdId = 0;
 static uint8_t gBleLastCmdResult = 0;
 
 static void bleEmit(uint8_t cmdId, uint8_t stage, uint8_t result)
 {
-  // Push with timeout 0: never blocks the loop. A full queue drops the event (the PWA times out).
+  // Push with timeout 0: never blocks the loop. A full queue drops the event (the app times out).
   sbl::shared().events.push(wh::makeBleJobEvent(cmdId, stage, result));
 }
 
@@ -701,7 +701,7 @@ static void serviceBleCommands()
     }
     bleEmit(c.tag, ble::STAGE_QUEUED, (uint8_t)wh::CmdResult::Pending);
   }
-  // BLE connect/subscribe counts as activity: keeps the receiver sending status while the PWA looks.
+  // BLE connect/subscribe counts as activity: keeps the receiver sending status while the app looks.
   static uint32_t seenActivity = 0;
   const uint32_t act = b.lastActivityMs.load();
   if (act != seenActivity)

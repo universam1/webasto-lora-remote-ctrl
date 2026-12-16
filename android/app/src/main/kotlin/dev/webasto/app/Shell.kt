@@ -94,7 +94,7 @@ fun AppScreen(
     }
 }
 
-// .tabbar of the PWA: card color, border on top, accent bar above the active tab.
+// Tab bar: card color, border on top, accent bar above the active tab.
 @Composable
 private fun TabBar(current: AppTab, onSelect: (AppTab) -> Unit) {
     val c = WebastoColors.current

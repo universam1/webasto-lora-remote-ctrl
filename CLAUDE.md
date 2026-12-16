@@ -1,6 +1,6 @@
 # Webasto LoRa remote
 
-Two TTGO LoRa32 boards (ESP32, SX1276 433 MHz, SSD1306 OLED) control a Webasto heater in a VW T5.2. The sender sends commands over LoRa. The receiver talks to the heater over CAN (default) or W-BUS (`receiver_wbus` environment), reports status back over LoRa, and exposes BLE (PWA) and MQTT (Home Assistant).
+Two TTGO LoRa32 boards (ESP32, SX1276 433 MHz, SSD1306 OLED) control a Webasto heater in a VW T5.2. The sender sends commands over LoRa. The receiver talks to the heater over CAN (default) or W-BUS (`receiver_wbus` environment), reports status back over LoRa, and exposes BLE (Android app) and MQTT (Home Assistant).
 
 ## Where the facts are
 
@@ -15,7 +15,7 @@ The code and `docs/` are the only sources of facts. This file holds rules and po
 | Heater control over CAN, 0x3E5, 0x5D3, bus electricals | `docs/can/webasto.md` |
 | Vehicle signals, overrun, BAP, Zuheizer | `docs/can/komfort.md` |
 | W-BUS frames, commands, status pages | `docs/wbus.md` |
-| BLE service, authentication, PWA | `docs/ble-pwa.md` |
+| BLE service, authentication, Android app | `docs/ble.md` |
 | MQTT topics, Home Assistant discovery | `docs/mqtt-ha.md` |
 | Pins, board, CAN module, case | `docs/hw/README.md` |
 | Planned work and open questions | `docs/ideas.md` |
@@ -24,7 +24,6 @@ The code and `docs/` are the only sources of facts. This file holds rules and po
 
 - Firmware: `pio run -e sender -e receiver`. Other environments are listed in `platformio.ini`.
 - Host unit tests, no hardware: `tools/run_native_tests.sh` (optionally `-f test_name`).
-- PWA tests: `node --test pwa/test/`.
 - Android app: `android/build.sh` (protocol and logbook tests), `android/build-app.sh` (app tests and APK), both in Docker; see `android/app/README.md`.
 - MCP tools for the serial port and the CAN bus: see `mcp-serial-debug/README.md` and `mcp-can-capture/README.md`.
 
@@ -46,4 +45,4 @@ The code and `docs/` are the only sources of facts. This file holds rules and po
 - Plans and open questions go into `docs/ideas.md`, not into reference docs.
 - When a fact changes, edit the sentence that states it. Do not append a correction at the end.
 - Run the `humanizer` skill on prose before finishing a doc change.
-- `README.md` is the showcase. It keeps the images and the PWA link, and sends detail to `docs/`.
+- `README.md` is the showcase. It keeps the images and the app description, and sends detail to `docs/`.

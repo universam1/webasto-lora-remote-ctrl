@@ -29,7 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-// Building blocks of the PWA look: the card of .card, the buttons of .primary, plain and .ghost.
+// Building blocks of the app look: card, primary button, plain button and ghost button.
 
 @Composable
 fun WebastoCard(modifier: Modifier = Modifier, spacing: Dp = 8.dp, content: @Composable ColumnScope.() -> Unit) {
@@ -90,7 +90,7 @@ fun GhostButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = 
     ) { Text(text, style = MaterialTheme.typography.labelLarge) }
 }
 
-/** Switch in the PWA colors: accent track when on, border track and the knob color when off. */
+/** Switch in the app colors: accent track when on, border track and the knob color when off. */
 @Composable
 fun webastoSwitchColors() = WebastoColors.current.let { c ->
     SwitchDefaults.colors(

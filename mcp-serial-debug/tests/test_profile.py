@@ -144,10 +144,10 @@ def test_status_fuel_used_is_not_overwritten_by_the_tank_level():
     assert s["vehicle"]["fuel_l"] is None
 
 
-def test_status_vehicle_block_matches_pwa_vectors():
+def test_status_vehicle_block_matches_golden_vectors():
     import json
     import pathlib
-    vec = json.loads((pathlib.Path(__file__).resolve().parents[2] / "pwa" / "test" / "vectors.json").read_text())
+    vec = json.loads((pathlib.Path(__file__).resolve().parents[2] / "android" / "protocol" / "src" / "test" / "resources" / "vectors.json").read_text())
     s = P.decode_status(bytes.fromhex(vec["bleStatusV1"][1]["hex"]))
     e = vec["bleStatusV1"][1]["expect"]
     assert s["vehicle"]["rpm"] == e["rpm"]
@@ -197,10 +197,10 @@ def test_status_solar_block():
                              "state": None, "error": None}
 
 
-def test_status_solar_block_matches_pwa_vectors():
+def test_status_solar_block_matches_golden_vectors():
     import json
     import pathlib
-    vec = json.loads((pathlib.Path(__file__).resolve().parents[2] / "pwa" / "test" / "vectors.json").read_text())
+    vec = json.loads((pathlib.Path(__file__).resolve().parents[2] / "android" / "protocol" / "src" / "test" / "resources" / "vectors.json").read_text())
     byname = {v["name"]: P.decode_status(bytes.fromhex(v["hex"])) for v in vec["bleStatusV1"]}
     assert byname["heating_climate"]["solar"] == {"pv_w": 87, "yield_wh": 412,
                                                   "current_a": -3.5, "state": 5, "error": 0}
@@ -208,10 +208,10 @@ def test_status_solar_block_matches_pwa_vectors():
         assert byname[n]["solar"] is None, n
 
 
-def test_status_body_block_matches_pwa_vectors():
+def test_status_body_block_matches_golden_vectors():
     import json
     import pathlib
-    vec = json.loads((pathlib.Path(__file__).resolve().parents[2] / "pwa" / "test" / "vectors.json").read_text())
+    vec = json.loads((pathlib.Path(__file__).resolve().parents[2] / "android" / "protocol" / "src" / "test" / "resources" / "vectors.json").read_text())
     for v in vec["bleStatusV1"]:
         s = P.decode_status(bytes.fromhex(v["hex"]))
         e = v["expect"]

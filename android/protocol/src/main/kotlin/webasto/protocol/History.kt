@@ -2,7 +2,6 @@ package webasto.protocol
 
 // History download on the History characteristic (lib/webasto_core/history_ble.h, history_ring.h):
 // kind 0 header, kind 1 data, kind 2 end. Format versions 1 and 2 carry 8 byte records, version 3 16 byte records.
-// Mirrors createHistoryReader and fromReceiver of pwa/parser.js and pwa/history.js.
 
 const val HISTORY_AGE_NONE = 0xFFFFFFFFL
 private const val REC_SHORT = 8
@@ -121,7 +120,7 @@ class HistoryReader {
     }
 }
 
-// One dated sample for charts and the local history (pwa/history.js norm). Null = unknown.
+// One dated sample for charts and the local history. Null = unknown.
 // gap: first sample after a connection gap or after a stretch the receiver could not sample.
 // weight: number of slots behind it (more than 1 in a flash bucket). periodMs: sample period of its tier, 0 for an own
 // sample; the line-break rule allows 2.5 times the period. remote: delivered by the receiver.
@@ -147,7 +146,7 @@ fun gapLimitMs(periodA: Long, periodB: Long): Double = maxOf(GAP_MS.toDouble(), 
 
 fun isGap(prev: HistorySample, cur: HistorySample): Boolean = cur.tMs - prev.tMs > gapLimitMs(prev.periodMs, cur.periodMs)
 
-// Own sample from a live status (pwa/history.js fromStatus). The caller sets gap after a connection gap.
+// Own sample from a live status. The caller sets gap after a connection gap.
 fun historySampleOf(s: Status, tMs: Long, gap: Boolean = false): HistorySample {
     val climate = s.climateActive || s.climateStatus in 2..4
     val known = s.phase != 0
@@ -229,7 +228,7 @@ fun historySamples(d: HistoryDownload): List<HistorySample> {
     return out
 }
 
-// ---- display helpers (pwa/charts.js, pwa/history.js) ----
+// ---- display helpers ----
 
 // One chart point: t in ms, v null = unknown, gap = start a new line, periodMs of its tier (0 = none).
 class ChartPoint(val tMs: Long, val v: Double?, val gap: Boolean = false, val periodMs: Long = 0)

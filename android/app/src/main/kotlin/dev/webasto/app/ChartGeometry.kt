@@ -11,7 +11,7 @@ import webasto.protocol.nearestIndex
 import webasto.protocol.niceTicks
 import webasto.protocol.timeTicks
 
-// Chart layout without Compose types: data in, pixels out (pwa/charts.js line, bars, makePlot, interact). All sizes in
+// Chart layout without Compose types: data in, pixels out (lines, bars, plot area, touch picking). All sizes in
 // px; the paddings are dp values times the density. The drawing code only walks the result.
 
 class PxPoint(val x: Float, val y: Float)
@@ -80,7 +80,7 @@ class LineLayout(
     val bands: List<BandRect>,
     val lines: List<LineGeo>,
 ) {
-    // The values under a touch at px, as in interact() of the PWA: a series counts when its nearest point is within
+    // The values under a touch at px. A series counts when its nearest point is within
     // 2 min plus 1/200 of the window. Null when no series has one.
     fun pick(px: Float): Pick? {
         val t = plot.timeAt(px)

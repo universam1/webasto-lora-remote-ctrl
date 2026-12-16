@@ -1,5 +1,5 @@
 #pragma once
-// Pure parts of the firmware update from GitHub releases (lib/common/fw_update.cpp, docs/ble-pwa.md). Host-testable.
+// Pure parts of the firmware update from GitHub releases (lib/common/fw_update.cpp, docs/ble.md). Host-testable.
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>

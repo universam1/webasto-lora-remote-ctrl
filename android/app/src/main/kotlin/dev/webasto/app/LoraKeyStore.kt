@@ -6,7 +6,7 @@ import webasto.protocol.Proto
 import webasto.protocol.deriveLoraKey
 
 // The LoRa key (16 bytes) derived from the passphrase, sealed like K (Keystore AES-GCM, noBackupFilesDir). The setup
-// sends it to a device together with K, as the PWA does. The passphrase itself is not stored.
+// sends it to a device together with K. The passphrase itself is not stored.
 class LoraKeyStore(private val file: SealedFile) {
     fun exists(): Boolean = file.exists()
 

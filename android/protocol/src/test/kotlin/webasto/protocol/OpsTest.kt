@@ -8,15 +8,14 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-// Mirrors the encodeCommand, result, info, TX power, update, console and status cases of pwa/test/parser.test.js,
-// and the log view of pwa/app.js.
+// Command encoding, result, info, TX power, update, console and status cases, and the log view.
 class OpsTest {
     @Suppress("UNCHECKED_CAST")
     private val vectors = Vectors.root["bleStatusV1"] as List<Map<String, Any?>>
 
     private fun status(i: Int = 1, len: Int = 53) = assertNotNull(parseStatus(unhex(vectors[i]["hex"] as String).copyOf(len)))
 
-    // hand-built buffer as statusBytes() in the PWA test: interior INT16_MIN, TX power byte
+    // hand-built buffer: interior INT16_MIN, TX power byte
     private fun statusBytes(len: Int, tx: Int = 0) = ByteArray(len).also {
         it[0] = 1; it[10] = 0x00; it[11] = 0x80.toByte()
         if (len > 34) it[34] = tx.toByte()
@@ -76,7 +75,7 @@ class OpsTest {
         assertEquals("3709" + hex("status".toByteArray()), hex(Commands.console(9, "  STATUS \n")), "normalised like the firmware")
         assertEquals("3709" + hex("can wake".toByteArray()), hex(Commands.console(9, "Can   Wake")))
         assertEquals("update", Commands.normalizeConsole("update"))
-        assertEquals("txpower 10", Commands.normalizeConsole("txpower 10"), "the firmware takes digits, the PWA regex does not")
+        assertEquals("txpower 10", Commands.normalizeConsole("txpower 10"), "the firmware takes digits")
         assertEquals("txpower auto", Commands.normalizeConsole("TxPower auto"))
         assertFailsWith<IllegalArgumentException> { Commands.console(9, "a;b") }
         assertFailsWith<IllegalArgumentException> { Commands.console(9, "") }

@@ -5,7 +5,7 @@ import webasto.protocol.Role
 
 enum class ChipKind { OFF, BUSY, OK, ERR }
 
-// What the connection card shows for a session state (the chip and the buttons of setConn in pwa/app.js).
+// What the connection card shows for a session state: the chip and the buttons.
 class ConnView(
     val kind: ChipKind,
     val text: Phrase,
@@ -52,7 +52,7 @@ fun connView(state: ConnState?, demo: Boolean, noSession: NoSession = NoSession.
     }
 }
 
-// "Fahrzeug" or "Fernbedienung" (roleLabel of pwa/util.js).
+// "Fahrzeug" or "Fernbedienung".
 fun roleLabel(role: Int?): Phrase = when (role) {
     Role.RECEIVER -> phrase(R.string.role_vehicle)
     Role.SENDER -> phrase(R.string.role_remote)

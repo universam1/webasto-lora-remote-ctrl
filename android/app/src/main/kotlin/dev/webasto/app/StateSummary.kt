@@ -6,8 +6,8 @@ import webasto.protocol.Phase
 import webasto.protocol.SolarState
 import webasto.protocol.Status
 
-// The texts of the status, ported from pwa/util.js (stateSummary, shareText, vehicleText, errorInfo) and pwa/parser.js
-// (phase, result and solar state texts). They return phrases; LiveFormat supplies the numbers.
+// The texts of the status: state summary, share text, vehicle text, error info, and the phase, result and solar
+// state texts. They return phrases; LiveFormat supplies the numbers.
 
 enum class HeroKind { UNKNOWN, OFF, HEATING, RUNON, VENT, ERROR }
 

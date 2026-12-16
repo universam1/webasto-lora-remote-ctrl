@@ -1,5 +1,5 @@
 #pragma once
-// Provisioning of the secrets over BLE, device side (lib/webasto_core/prov.h, docs/ble-pwa.md). Compiled only with
+// Provisioning of the secrets over BLE, device side (lib/webasto_core/prov.h, docs/ble.md). Compiled only with
 // -D ENABLE_BLE=1. A menu item calls request(). The BLE owner task calls service() every tick: it opens the window,
 // derives the key from the code, and closes it again. The display shows the code while active() is true.
 #if defined(ENABLE_BLE) && ENABLE_BLE

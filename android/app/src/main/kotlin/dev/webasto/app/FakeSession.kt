@@ -21,7 +21,7 @@ import webasto.protocol.Stage
 import webasto.protocol.Transport
 import webasto.protocol.parseStatus
 
-// Demo unit with the scenarios of pwa/demo.js (DemoScenario). Same interface as GattSession; nothing touches Bluetooth.
+// Demo unit with the scenarios of DemoScenario. Same interface as GattSession; nothing touches Bluetooth.
 // The status changes every tickMs, a command shows its stages and changes the schedule, History and trips are canned.
 class FakeSession(
     private val scope: CoroutineScope,

@@ -1,6 +1,6 @@
 package webasto.protocol
 
-// Status notification (53 bytes, little endian), see lib/webasto_core/ble_profile.h and pwa/parser.js.
+// Status notification (53 bytes, little endian), see lib/webasto_core/ble_profile.h.
 // Readers accept 34, 35, 41 and 43 bytes too; missing fields read as unknown.
 object StatusLen {
     const val MIN = 34
@@ -81,7 +81,7 @@ object SolarState {
     val KNOWN = setOf(0, 1, 2, 3, 4, 5, 6, 7, 9, 11, 245, 247, 248, 249, 252)
 }
 
-// Status older than this at the app is stale (pwa/util.js STALE_MS).
+// Status older than this at the app is stale.
 const val STATUS_STALE_MS = 30000L
 fun isStale(ageMs: Long?): Boolean = ageMs == null || ageMs > STATUS_STALE_MS
 

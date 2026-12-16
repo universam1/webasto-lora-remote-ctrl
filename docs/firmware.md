@@ -68,7 +68,7 @@ Application code in `src/sender` and `src/receiver` calls no `delay()`. Periodic
 - A parked Stop is never dropped. The source gets one pending notice after 10 s, and the router keeps retrying. While a Stop is parked, a newer Heat is answered Busy and the climate controller cannot start the heater. A newer Stop replaces any parked request.
 - A Stop that the heater accepted ends the climate session. A Stop that is still parked does not, so the session keeps managing the heater until the Stop goes through.
 - `ClimateSet` stores the target and duration (a 0 keeps the stored value), clamps them and starts a new session. `ClimateOff` ends the session and does not touch the heater.
-- A Query from any source other than LoRa requests an immediate status packet. A LoRa Query is answered by its own result. A Query a person asked for (receiver menu, BLE, MQTT, and the LoRa kind `QueryWake` that the sender menu and the PWA send) also wakes a sleeping vehicle bus (`CmdKind::Wake`, a neutral 0x5D3) and then sends the fresh values as a second status. The answer to the Query itself does not wait for the wake, because the sender retries after 5 s. The sender keep-alive is a plain `QueryStatus` and never wakes the bus. A busy heater or an awake bus gets no wake, and a wake is never retried.
+- A Query from any source other than LoRa requests an immediate status packet. A LoRa Query is answered by its own result. A Query a person asked for (receiver menu, BLE, MQTT, and the LoRa kind `QueryWake` that the sender menu and the app send) also wakes a sleeping vehicle bus (`CmdKind::Wake`, a neutral 0x5D3) and then sends the fresh values as a second status. The answer to the Query itself does not wait for the wake, because the sender retries after 5 s. The sender keep-alive is a plain `QueryStatus` and never wakes the bus. A busy heater or an awake bus gets no wake, and a wake is never retried.
 
 ## Climate controller
 
@@ -159,8 +159,8 @@ Items of the sender menu in order (labels with `UI_LANG_EN` in brackets):
 | Abfrage (Query) | Sends `QueryWake`: the receiver answers at once, wakes the vehicle bus and sends a second status with fresh values. The OLED stays silent unless the job fails. |
 | Ping-Pong | Starts the range test without a ping limit, or stops it when it runs. The result stays on the OLED for 20 s. Test details: [radio.md](radio.md). |
 | TX-Leistung (TX power) | Cycles Auto, 2, 5, 10, 20 dBm and back to Auto. Details: [radio.md](radio.md). |
-| FW aktualisieren (FW update) | Starts the firmware update from GitHub (only on a provisioned device), see [ble-pwa.md](ble-pwa.md), section Firmware update. The OLED shows the progress and then the result (Schon aktuell, Kein WLAN, Zeitueberschr., Fehlgeschlagen) for 5 s; after an install it shows Neustart until the restart. The serial command `update` does the same on both devices. |
-| Einrichten (Setup) | Opens the BLE provisioning window and shows the code on the display, see [ble-pwa.md](ble-pwa.md), section Provisioning. Only with BLE. |
+| FW aktualisieren (FW update) | Starts the firmware update from GitHub (only on a provisioned device), see [ble.md](ble.md), section Firmware update. The OLED shows the progress and then the result (Schon aktuell, Kein WLAN, Zeitueberschr., Fehlgeschlagen) for 5 s; after an install it shows Neustart until the restart. The serial command `update` does the same on both devices. |
+| Einrichten (Setup) | Opens the BLE provisioning window and shows the code on the display, see [ble.md](ble.md), section Provisioning. Only with BLE. |
 
 The serial console commands are listed in [radio.md](radio.md), section Sender console.
 
@@ -184,7 +184,7 @@ Display refresh is 250 ms, 50 ms in the menu. Receiver and sender show the same 
 
 ### BLE on the sender
 
-`-D ENABLE_BLE=1` is set in `[env:sender]`. The sender then starts the same GATT profile as the receiver, with role sender and transport none, advertises as `Webasto-TX-XXXX` (printed once in the serial log at start) and relays PWA commands over the LoRa job mechanism. The BLE status is the last status received over LoRa, marked stale after 3 x `SENDER_STATUS_INTERVAL_MS` (30 s). A connected client keeps the sender out of deep sleep. Profile, authentication, command mapping and result stages: [ble-pwa.md](ble-pwa.md), section Sender over BLE.
+`-D ENABLE_BLE=1` is set in `[env:sender]`. The sender then starts the same GATT profile as the receiver, with role sender and transport none, advertises as `Webasto-TX-XXXX` (printed once in the serial log at start) and relays app commands over the LoRa job mechanism. The BLE status is the last status received over LoRa, marked stale after 3 x `SENDER_STATUS_INTERVAL_MS` (30 s). A connected client keeps the sender out of deep sleep. Profile, authentication, command mapping and result stages: [ble.md](ble.md), section Sender over BLE.
 
 ### Deep sleep
 
@@ -196,7 +196,7 @@ After `SENDER_DEEP_SLEEP_MS` without activity (default 180000, 3 min) the sender
 
 Menu: the receiver has the same button menu as the sender with the items Aus, Heizen, Klima starten, Abfrage, TX-Leistung, FW aktualisieren and, with BLE, Einrichten. Ping-Pong is hidden (the visible mask excludes `RangeTest`). Activation pushes a command with source Menu into `cmdQueue`, so it takes the same path as LoRa, BLE and MQTT. Klima starten sends `ClimateSet` without values, so the receiver's stored target and duration apply. The overlay reads Gesendet when the command was queued and Beschaeftigt when the queue was full. The result of a menu command is not reported back. TX-Leistung cycles as on the sender.
 
-Idle display: the home screen and extra pages described above, filled from the receiver's own snapshot. The WLAN page shows the WiFi RSSI and a quality word (good from -67 dBm, fair from -75 dBm, otherwise weak). The Board page appears when the board battery voltage is known (a fresh Victron record, [ble-pwa.md](ble-pwa.md); W-BUS build: the heater supply). The Solar page appears with a fresh Victron record. The status line shows Zuheizer instead of Heizt when the heater run was started by the vehicle itself (`aux_heater`).
+Idle display: the home screen and extra pages described above, filled from the receiver's own snapshot. The WLAN page shows the WiFi RSSI and a quality word (good from -67 dBm, fair from -75 dBm, otherwise weak). The Board page appears when the board battery voltage is known (a fresh Victron record, [ble.md](ble.md); W-BUS build: the heater supply). The Solar page appears with a fresh Victron record. The status line shows Zuheizer instead of Heizt when the heater run was started by the vehicle itself (`aux_heater`).
 
 The display is on only in the Active power state and for 30 min after the last activity. A press that only lights the display does not step the page. See [power.md](power.md), section OLED rule. The receiver console accepts `txpower` and `sleep`, see [radio.md](radio.md).
 
@@ -211,7 +211,7 @@ These texts do not change with `UI_LANG_EN`:
 - The job names STOP, START, RUN, QUERY and parts of the range test screen (Ping, ok, RTT, TX).
 - Home Assistant entity names and MQTT topics.
 
-The PWA has its own language switch, see [ble-pwa.md](ble-pwa.md), section PWA.
+The app follows the phone language (German or English) unless Einstellungen, Anzeige sets one, see [ble.md](ble.md), section Android app.
 
 ## Tests
 
@@ -229,15 +229,15 @@ The PWA has its own language switch, see [ble-pwa.md](ble-pwa.md), section PWA.
 | `test_rt`, `test_ds18b20_filter`, `test_history_ring` | Snapshot buffer and queue, sensor filter, history ring, flash log and anchors |
 | `test_bap_demo`, `test_bap_fsg`, `test_bap_reassembly` | BAP experiment code for the cluster display |
 
-`node --test pwa/test/` runs the PWA tests. `pwa/test/vectors.json` is generated from the C++ codecs by `tools/gen_vectors.cpp`, so the PWA parser is tested against the firmware layout.
+`android/protocol/src/test/resources/vectors.json` is generated from the C++ codecs by `tools/gen_vectors.cpp`, so the parsers of the Android app are tested against the firmware layout (`android/build.sh`).
 
 ## Release images
 
-`.github/workflows/release.yml` runs on a tag `vX.Y.Z` (or by hand, then it only uploads the images as an artifact). The tag sets `FW_VERSION` in the build (`tools/fw_version.py`, from `git describe`). The job builds sender and receiver and attaches `sender.bin`, `receiver.bin` and `SHA256SUMS` to a GitHub release. If a published release for the tag exists already (made by hand in the web UI), the job keeps its title and notes and replaces the three files (`gh release upload --clobber`). These are app images and carry no secrets; an OTA update writes only the app and keeps the secrets in the NVS. A board that was never flashed needs the bootloader and the partition table from a local build over USB, and it has random keys until it is set up ([ble-pwa.md](ble-pwa.md), section Provisioning). A board that still has the former 4 MB table (`min_spiffs.csv`, before FW 2.1.0) needs the same USB flash and then `esptool.py erase_region 0xe000 0x2000` (otadata), so it boots app0 of the new table; nvs and otadata keep their offsets, so the NVS stays. Both bench boards were moved this way on 2026-12-03 and kept their keys, WiFi and MQTT.
+`.github/workflows/release.yml` runs on a tag `vX.Y.Z` (or by hand, then it only uploads the images as an artifact). The tag sets `FW_VERSION` in the build (`tools/fw_version.py`, from `git describe`). The job builds sender and receiver and attaches `sender.bin`, `receiver.bin` and `SHA256SUMS` to a GitHub release. If a published release for the tag exists already (made by hand in the web UI), the job keeps its title and notes and replaces the three files (`gh release upload --clobber`). These are app images and carry no secrets; an OTA update writes only the app and keeps the secrets in the NVS. A board that was never flashed needs the bootloader and the partition table from a local build over USB, and it has random keys until it is set up ([ble.md](ble.md), section Provisioning). A board that still has the former 4 MB table (`min_spiffs.csv`, before FW 2.1.0) needs the same USB flash and then `esptool.py erase_region 0xe000 0x2000` (otadata), so it boots app0 of the new table; nvs and otadata keep their offsets, so the NVS stays. Both bench boards were moved this way on 2026-12-03 and kept their keys, WiFi and MQTT.
 
 ## Build options
 
-Options are `-D` flags in `build_flags` of the environment, or `#define`s before `include/project_config.h` is read. `include/project_config.h` holds the defaults. A build needs no secrets file: the LoRa key, the BLE key and the WiFi and MQTT values come only from NVS, written by the setup ([ble-pwa.md](ble-pwa.md), section Provisioning). `MQTT_CLIENT_ID` stays a build value (default `webasto_receiver`, used by the Home Assistant discovery unique ids); override it with `-D MQTT_CLIENT_ID=...`.
+Options are `-D` flags in `build_flags` of the environment, or `#define`s before `include/project_config.h` is read. `include/project_config.h` holds the defaults. A build needs no secrets file: the LoRa key, the BLE key and the WiFi and MQTT values come only from NVS, written by the setup ([ble.md](ble.md), section Provisioning). `MQTT_CLIENT_ID` stays a build value (default `webasto_receiver`, used by the Home Assistant discovery unique ids); override it with `-D MQTT_CLIENT_ID=...`.
 
 `platformio.ini` ships no bench values.
 
@@ -274,7 +274,7 @@ Open items: see [ideas](ideas.md).
 
 ## History (receiver)
 
-Code: `lib/webasto_core/history_ring.h` (tier 1, bucket aggregation, markers), `history_log.h` (flash log), `history_core.h` (both joined, plan for the download), `src/receiver/history_store.cpp` (partition, SNTP, locking). Download format: [ble-pwa.md](ble-pwa.md).
+Code: `lib/webasto_core/history_ring.h` (tier 1, bucket aggregation, markers), `history_log.h` (flash log), `history_core.h` (both joined, plan for the download), `src/receiver/history_store.cpp` (partition, SNTP, locking). Download format: [ble.md](ble.md).
 
 - A record is 16 bytes: phase, power, fuel counter, interior and outside temperature, starter battery voltage (CAN 0x571, only while younger than 10 min) and, with a Victron record younger than `kSolarMaxAgeMs`, board battery voltage, PV power and yield today. A bucket averages the voltages and the PV power and keeps the maximum of the yield.
 - Tier 1 is a static RAM ring of 360 slots of 10 s (1 h, 5.8 KB). A completed bucket of 12 slots (120 s) is aggregated at once and appended to the flash log, so a restart loses at most 2 minutes.
@@ -282,11 +282,11 @@ Code: `lib/webasto_core/history_ring.h` (tier 1, bucket aggregation, markers), `
 - At boot the receiver reads the sector headers, takes the highest sequence and finds the next free entry. An entry cut by a power loss fails its CRC, is skipped and not reused. A RunStart marker is appended at every boot and after a stall longer than tier 1.
 - Time: SNTP starts when WiFi is up (`pool.ntp.org`, `time.cloudflare.com`); the phone sends `TimeSet` before a download. NTP wins. An Anchor marker is written for the first bucket after a time is known, at every newly opened sector, and when the predicted epoch is off by more than 60 s.
 - Without the partition the history is tier 1 only and is lost at restart (log line `[hist] no usable partition`).
-- The PWA asks for the gap to its own last sample, at most 30 days (`maxAgeMin` 43200). It keeps 2 h at 5 s and 30 days at 1 min, and offers the ranges 30 min, 2 h, 12 h, 24 h, 7 d and 30 d.
+- The app asks for the gap to its own last sample, at most 30 days (`maxAgeMin` 43200). It keeps 2 h at 5 s and 30 days at 1 min, and offers the ranges 30 min, 2 h, 12 h, 24 h, 7 d and 30 d.
 
 ## Trip logger (receiver)
 
-Code: `lib/webasto_core/trip_detector.h` (detector), `trip_log.h` (flash log, dating, recorder), `trip_ble.h` (BLE list), `src/receiver/trip_store.cpp` (glue, publish cursor). Delivery: [mqtt-ha.md](mqtt-ha.md), BLE: [ble-pwa.md](ble-pwa.md).
+Code: `lib/webasto_core/trip_detector.h` (detector), `trip_log.h` (flash log, dating, recorder), `trip_ble.h` (BLE list), `src/receiver/trip_store.cpp` (glue, publish cursor). Delivery: [mqtt-ha.md](mqtt-ha.md), BLE: [ble.md](ble.md).
 
 - Signals: 0x575 (engine and ignition), 0x359 (speed), 0x65D (odometer, 1 km). Frames older than 2 s (odometer 3 s) count as absent, so a parked car never looks like a running one.
 - Armed when the engine runs. The trip starts at the first movement: speed of 5 km/h for 3 s, or an odometer change. The departure takes the odometer read when the engine started. A trip without movement never reaches the log.

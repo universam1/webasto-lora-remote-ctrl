@@ -1,6 +1,6 @@
 #pragma once
 // Pack and unpack the LoRa status v5 and the BLE status v1. Pure C++, no Arduino.
-// The same byte layouts are mirrored in pwa/parser.js and checked with pwa/test/vectors.json.
+// The same byte layouts are mirrored in android/protocol/src/main/kotlin/webasto/protocol/Status.kt and checked with android/protocol/src/test/resources/vectors.json.
 #include <stdint.h>
 #include <string.h>
 

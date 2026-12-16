@@ -92,7 +92,7 @@ Polling:
 - From the poll the snapshot gets: the phase, the temperature (as heater coolant, times 10 for 0.1 degC), the supply voltage (reported as the board battery), bus awake and transport health. Heating power and fuel used are reported as 0, the error code as none, and outside temperature and the vehicle values stay unknown.
 - A round with no response at all counts as a failure. After 3 failures in a row the transport reports unhealthy (detail 4) and bus awake false. The next successful round clears it.
 
-The BLE info characteristic reports transport value 1 for this build (`docs/ble-pwa.md`). Sleep and power behavior is in `docs/power.md`.
+The BLE info characteristic reports transport value 1 for this build (`docs/ble.md`). Sleep and power behavior is in `docs/power.md`.
 
 ### QueryStatus
 

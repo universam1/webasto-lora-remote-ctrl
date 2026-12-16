@@ -1,7 +1,7 @@
 #pragma once
 
 // Secrets (LoRa key, BLE key, WiFi, MQTT) are not compiled in. They live only in NVS, written by the
-// BLE setup from the PWA (docs/ble-pwa.md, section Provisioning). A device that is not set up draws
+// BLE setup from the app (docs/ble.md, section Provisioning). A device that is not set up draws
 // random keys at every boot and is reachable only through the setup window (lib/common/secrets.cpp).
 
 // -------------------------
@@ -56,7 +56,7 @@
 #endif
 
 // OLED language: German by default; add -D UI_LANG_EN to build_flags for English texts and decimal
-// points (lib/webasto_core/ui_text.h). The PWA follows the browser language instead.
+// points (lib/webasto_core/ui_text.h). The app follows the phone language by default.
 // The receiver OLED is on only in the Active power state (power_task.cpp) and off in Sleep/Passive.
 
 // A dominant level on CAN RX (another unit woke the bus) wakes the receiver from Sleep for a passive
@@ -162,7 +162,7 @@
 #ifndef LORA_TX_POWER_DBM
 // TX power in dBm at the PA_BOOST pin (the TTGO LoRa32 antenna is connected to PA_BOOST), 2..20.
 // This value is the TX power after every reset (clamped to 2..20 dBm). The menu of both devices, the
-// serial command "txpower <2..20>" and the PWA (BLE) change it at run time in the range 2..20 dBm; the
+// serial command "txpower <2..20>" and the app (BLE) change it at run time in the range 2..20 dBm; the
 // choice is not stored in flash.
 // Default 10 dBm: with a 0..2 dBi antenna that is 6.1..9.7 mW ERP, inside the legal limit of
 // 10 mW ERP (= 12.15 dBm EIRP) in the 433.05..434.79 MHz band. Above 10 dBm (up to 20 dBm = 61..97 mW ERP)

@@ -7,7 +7,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 // The local history of one unit: own samples from the live status plus what the receiver delivered, kept sorted by
-// time, merged and compacted (pwa/history.js create, merge, compactList, createRecorder, toCsv). No thread safety.
+// time, merged and compacted (create, merge, compact, recorder, CSV). No thread safety.
 
 class HistoryOptions(
     val fullMs: Long = 2 * 3600000L,
@@ -208,7 +208,7 @@ val HISTORY_CSV_HEADER = listOf(
 
 private val stampFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
 
-// German Excel style: ';' separator, ',' decimal, CRLF. Rounds half up like toFixed of the PWA.
+// German Excel style: ';' separator, ',' decimal, CRLF. Rounds half up.
 fun historyCsv(
     samples: List<HistorySample>, zone: ZoneId = ZoneId.systemDefault(), decimal: Char = ',',
     phaseText: List<String>? = null, header: List<String> = HISTORY_CSV_HEADER,

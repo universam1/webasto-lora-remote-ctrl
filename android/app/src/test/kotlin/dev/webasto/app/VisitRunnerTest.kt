@@ -148,7 +148,7 @@ class VisitRunnerTest {
     }
 
     @Test
-    fun tripReaderReasonsGetTheWordingOfThePwa() {
+    fun tripReaderReasonsGetGermanWording() {
         assertEquals("Fahrten unvollständig (Paket fehlt)", Texts.tripError("packet missing"))
         assertEquals("Fahrten vom Receiver abgebrochen", Texts.tripError("aborted by the receiver"))
         assertEquals(Texts.tripsFailed("x"), Texts.tripError("x"))

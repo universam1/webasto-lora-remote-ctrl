@@ -1,5 +1,5 @@
 #pragma once
-// Firmware update from GitHub releases (docs/ble-pwa.md, section Firmware update). One run at a time, on request
+// Firmware update from GitHub releases (docs/ble.md, section Firmware update). One run at a time, on request
 // from the BLE op 0x33 or the menu. A task joins a WLAN, reads the newest release tag, compares it with FW_VERSION
 // and installs <role>.bin into the free OTA slot. The device restarts after a successful install.
 #include <stdint.h>
@@ -31,7 +31,7 @@ const char* stageText(Stage s);
 constexpr uint32_t kResultShowMs = 5000;
 bool takeResult(uint32_t& seenSeq, bool& good);
 
-// Cancels the rollback of a freshly installed image. Call once the device runs fine (docs/ble-pwa.md).
+// Cancels the rollback of a freshly installed image. Call once the device runs fine (docs/ble.md).
 void markValid();
 
 }  // namespace fwu

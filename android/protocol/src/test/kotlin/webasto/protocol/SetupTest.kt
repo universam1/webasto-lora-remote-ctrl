@@ -9,7 +9,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
-// Mirrors pwa/test/setup.test.js (encoders, validation, steps) and the key derivations of blecrypto.
+// Setup encoders, validation, steps and the key derivations.
 class SetupTest {
     private val code = "ABCDEFGHJK"
     // Python: hashlib.pbkdf2_hmac('sha256', b'ABCDEFGHJK', b'webasto-prov-v1', 4000, 32).hex()

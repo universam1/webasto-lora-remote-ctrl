@@ -12,7 +12,7 @@ import webasto.protocol.HistoryHeader
 import webasto.protocol.HistoryRecord
 import webasto.protocol.Trip
 
-// Scenarios of pwa/demo.js (?demo=1&scn=...). The key is what the setting stores.
+// Demo scenarios. The key is what the setting stores.
 enum class DemoScenario(val key: String) {
     DEFAULT(""), HEAT("heat"), VENT("vent"), ERR("err"), NOSENSOR("nosensor"), STALE("stale"), SENDER("sender"), AUX("aux");
 
@@ -34,7 +34,7 @@ class DemoVehicle(
     }
 }
 
-// mulberry32, as in the PWA demo.
+// mulberry32, a small seeded random generator.
 class DemoRandom(private var seed: Int) {
     fun next(): Double {
         seed += 0x6D2B79F5
@@ -52,7 +52,7 @@ class DemoSnap(
     val starterV: Double, val solar: DemoSolar?,
 )
 
-// The simulated unit of pwa/demo.js: three heating runs and a ventilation phase within 3 hours, a climate session,
+// The simulated unit: three heating runs and a ventilation phase within 3 hours, a climate session,
 // believable temperatures and voltages. step() advances it to a time; commands change the schedule.
 class DemoModel(now: Long, shiftMin: Int, val vehicle: DemoVehicle = DemoVehicle.PARKED) {
     class Run(val s: Long, var e: Long)

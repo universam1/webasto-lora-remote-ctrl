@@ -1,6 +1,6 @@
 package webasto.protocol
 
-// Device setup over BLE (pwa/setup.js): payload encoders, validation and the setup flow as data.
+// Device setup over BLE: payload encoders, validation and the setup flow as data.
 // Secrets (keys, passwords) only pass through these functions; nothing is logged or stored here.
 
 object Setup {

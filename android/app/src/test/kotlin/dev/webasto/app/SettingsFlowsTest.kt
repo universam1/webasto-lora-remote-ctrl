@@ -17,7 +17,7 @@ import webasto.protocol.SetupVerdict
 import webasto.protocol.Stage
 import webasto.protocol.WifiInput
 
-// Mirrors pwa/test/setup.test.js for the flows: what is sent, in which order, and which message the user gets.
+// The settings flows: what is sent, in which order, and which message the user gets.
 class SettingsFlowsTest {
     private class Link(private val verdicts: List<SetupVerdict> = emptyList(), val firstId: Int = 7) : FrameLink {
         val sent = mutableListOf<ByteArray>()

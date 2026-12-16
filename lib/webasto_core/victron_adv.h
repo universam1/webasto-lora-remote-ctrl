@@ -1,6 +1,6 @@
 #pragma once
 // Victron "Instant readout" advertisements of a SmartSolar MPPT (record type 0x01). Pure logic, host-testable:
-// the AES block function is injected (mbedtls in src/receiver/victron_scan.cpp). Format: docs/ble-pwa.md.
+// the AES block function is injected (mbedtls in src/receiver/victron_scan.cpp). Format: docs/ble.md.
 //
 // Manufacturer data as NimBLE delivers it (company id included):
 //   [0..1] company id 0x02E1 LE   [2] 0x10 product advertisement   [3] second prefix byte (not checked)

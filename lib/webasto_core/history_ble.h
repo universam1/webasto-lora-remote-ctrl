@@ -14,7 +14,7 @@
 //   kind 1 data   : [Record * k], records as in history_ring.h packRecord (16 bytes), k <= (MTU - 3 - 2) / 16
 //   kind 2 end    : [chunks u16 (header and data notifications before this one)][records u16][status u8: 0 ok, 1 cut short]
 //
-// Timestamps (age relative to the moment the header was built, the PWA subtracts it from its receive time; BLE
+// Timestamps (age relative to the moment the header was built, the app subtracts it from its receive time; BLE
 // latency of a few hundred ms is ignored):
 //   tier 1 record j (0 = oldest of tier 1): age = ageT1 + (n1 - 1 - j) * periodT1
 //   flash part: walk backwards from the end. Non-marker records of the current run are buckets, the newest one

@@ -128,7 +128,7 @@ class FakeSessionTest {
     }
 
     @Test
-    fun theScenarioKeysMatchThePwa() {
+    fun theScenarioKeysAreStable() {
         assertEquals(DemoScenario.AUX, DemoScenario.of("aux"))
         assertEquals(DemoScenario.DEFAULT, DemoScenario.of(null))
         assertEquals(DemoScenario.DEFAULT, DemoScenario.of("nonsense"))

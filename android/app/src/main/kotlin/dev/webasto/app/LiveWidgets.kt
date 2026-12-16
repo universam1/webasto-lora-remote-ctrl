@@ -39,7 +39,7 @@ import webasto.protocol.isStale
 
 // Pieces that the overview and the climate tab share.
 
-// A number that runs to its new value in 450 ms (setNum of pwa/app.js). null stays null.
+// A number that runs to its new value in 450 ms. null stays null.
 @Composable
 fun animatedNumber(target: Double?): Double? {
     val anim = remember { Animatable(0f) }

@@ -148,7 +148,7 @@ private fun Tip(tip: TipData, modifier: Modifier) {
 
 private fun tickStyle(c: WebastoColors) = TextStyle(color = c.muted, fontSize = 11.sp)
 
-// Grid, tick labels and the baseline (pwa/charts.js axes).
+// Grid, tick labels and the baseline.
 private fun DrawScope.drawAxes(
     plot: PlotArea, yTicks: List<YTick>, xTicks: List<XTick>, stepMin: Int, c: WebastoColors, tm: TextMeasurer,
     fmt: ChartFormat, yLabel: (Double) -> String,

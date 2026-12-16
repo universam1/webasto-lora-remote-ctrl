@@ -1,6 +1,6 @@
 # Radio configuration
 
-LoRa link between sender and receiver: frequency, radio profile, TX power, airtime, encryption, key setup, and the sender console and range test. The packet layout is in [protocol.md](protocol.md). Pins are in [hw/README.md](hw/README.md). When the receiver sends statuses and how that affects battery is in [power.md](power.md). The BLE opcode and status bytes for TX power are in [ble-pwa.md](ble-pwa.md).
+LoRa link between sender and receiver: frequency, radio profile, TX power, airtime, encryption, key setup, and the sender console and range test. The packet layout is in [protocol.md](protocol.md). Pins are in [hw/README.md](hw/README.md). When the receiver sends statuses and how that affects battery is in [power.md](power.md). The BLE opcode and status bytes for TX power are in [ble.md](ble.md).
 
 ## Current facts
 
@@ -78,7 +78,7 @@ Setting the level, on both devices:
 
 - Menu entry "TX-Leistung" (English "TX power"): steps Auto, 2, 5, 10, 20 dBm, then Auto again. A value set by another way, for example 13 dBm, moves to the next higher step.
 - Serial console: `txpower <2..20>`, `txpower min` (2 dBm), `txpower std` (10 dBm), `txpower power` (20 dBm), `txpower auto`.
-- PWA through BLE: opcode `OP_TX_POWER` (6), level in status byte 34, Auto flag in bit 7 of byte 41, see [ble-pwa.md](ble-pwa.md).
+- App through BLE: opcode `OP_TX_POWER` (6), level in status byte 34, Auto flag in bit 7 of byte 41, see [ble.md](ble.md).
 
 A device changes only its own power, nothing goes over the air. For a symmetric test set both. Any fixed level switches Auto off on that device.
 
@@ -126,7 +126,7 @@ Log lines: `[LORA] auto: TX 5->10 dBm (retry 2)`, `[LORA] auto: job ok at 10 dBm
 
 ### Setting the pre-shared key
 
-The firmware has no compiled-in key. The key comes only from NVS and is written by the BLE setup from the PWA ([ble-pwa.md](ble-pwa.md), section Provisioning). The PWA derives it from the passphrase under Einstellungen, Zugang, so every device set up with the same passphrase gets the same key.
+The firmware has no compiled-in key. The key comes only from NVS and is written by the BLE setup from the app ([ble.md](ble.md), section Provisioning). The app derives it from the passphrase under Einstellungen, Zugang, so every device set up with the same passphrase gets the same key.
 
 - Sender and receiver must hold the same key. Set up both with the same passphrase.
 - A device that is not set up (fresh flash, or after ProvClear) uses a random key drawn at every boot. Its packets, and packets to it, fail the MAC check and are dropped. The log says `[secrets] LoRa key not set up (random until the setup)`, or `[secrets] LoRa key from NVS` with a setup.

@@ -9,7 +9,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
 
-// Numbers, clock times and ages of the live screens (fmtNum, nf, U.clock, agoText, hm and formatDuration of the PWA).
+// Numbers, clock times and ages of the live screens.
 // The decimal separator follows the language of the strings: comma for German, point for English.
 class LiveFormat(
     private val locale: Locale = Locale.GERMANY,

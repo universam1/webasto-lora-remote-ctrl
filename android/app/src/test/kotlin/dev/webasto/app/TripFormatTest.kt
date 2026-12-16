@@ -9,7 +9,7 @@ class TripFormatTest {
     private val f = TripFormat(ZoneId.of("UTC"), Locale.GERMANY)
 
     @Test
-    fun rowsFollowThePwa() {
+    fun rowsHaveTitleDistanceAndDetail() {
         val t = trip(1, startMs = 1_700_000_000_000L, endMs = 1_700_000_600_000L, startKm = 12_345, endKm = 12_360, startHome = true)
         assertEquals("14.11.2023 22:13 bis 22:23", f.title(t))
         assertEquals("15 km", f.distance(t))

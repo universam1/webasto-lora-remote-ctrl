@@ -63,7 +63,7 @@ static const SensorDef kSensors[] = {
   {"outside",       "Outside temperature",  MQTT_T_STATE, "temperature", "\xC2\xB0""C", "measurement", MQTT_VT("outside"),  nullptr, nullptr, nullptr, false, false},
   // Two batteries in the car. The unique ids keep the old keys so that Home Assistant keeps its history.
   {"voltage",       "Starter battery voltage", MQTT_T_STATE, "voltage", "V", "measurement", MQTT_VT("starter_battery"), nullptr, "mdi:car-battery", nullptr, false, false},
-  // Victron SmartSolar MPPT (BLE advertisement, only with a key set in the PWA; the entities stay unknown without)
+  // Victron SmartSolar MPPT (BLE advertisement, only with a key set in the app; the entities stay unknown without)
   {"solar_battery", "Board battery voltage", MQTT_T_STATE, "voltage", "V", "measurement", MQTT_VT("board_battery"), nullptr, "mdi:car-battery", nullptr, false, false},
   {"solar_current", "Board battery charge current", MQTT_T_STATE, "current", "A", "measurement", MQTT_VT("solar_current"), nullptr, nullptr, nullptr, false, false},
   {"solar_power",   "Solar power",    MQTT_T_STATE, "power",       "W",     "measurement",    MQTT_VT("solar_power_w"), nullptr,  "mdi:solar-power", nullptr, false, false},

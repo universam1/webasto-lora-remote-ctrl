@@ -1,5 +1,5 @@
-// Generates pwa/test/vectors.json from the C++ codec (single source of truth).
-//   g++ -std=gnu++17 -Ilib/webasto_core tools/gen_vectors.cpp -o /tmp/gen_vectors && /tmp/gen_vectors > pwa/test/vectors.json
+// Generates android/protocol/src/test/resources/vectors.json from the C++ codec (single source of truth).
+//   g++ -std=gnu++17 -Ilib/webasto_core tools/gen_vectors.cpp -o /tmp/gen_vectors && /tmp/gen_vectors > android/protocol/src/test/resources/vectors.json
 #include <stdio.h>
 
 #include "../lib/webasto_core/can_frames.h"

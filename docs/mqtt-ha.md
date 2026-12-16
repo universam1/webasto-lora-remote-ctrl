@@ -7,9 +7,9 @@ The receiver build publishes its state to an MQTT broker and accepts commands fr
 ### Build and setup
 
 - MQTT is compiled in with `-D ENABLE_MQTT_CONTROL=1` (set in `[env:receiver]`). `-D MQTT_ENABLE_DIAGNOSTIC_SENSORS=1` adds the diagnostic topics and entities and is set there too. `MQTT_ENABLE_OTA` is commented out.
-- Broker and WiFi values come only from an NVS record (namespace `sec`, key `net`, read by `secrets::net()`), written by the setup from the PWA ([ble-pwa.md](ble-pwa.md), section Provisioning). A receiver that is not set up has no WiFi and no MQTT and logs `[secrets] WiFi and MQTT not set up`. The client id `MQTT_CLIENT_ID` is a build value (default `webasto_receiver` in `include/project_config.h`).
+- Broker and WiFi values come only from an NVS record (namespace `sec`, key `net`, read by `secrets::net()`), written by the setup from the app ([ble.md](ble.md), section Provisioning). A receiver that is not set up has no WiFi and no MQTT and logs `[secrets] WiFi and MQTT not set up`. The client id `MQTT_CLIENT_ID` is a build value (default `webasto_receiver` in `include/project_config.h`).
 - The topic base is `MQTT_TOPIC_BASE` (default `webasto/receiver`) and the discovery prefix is `MQTT_DISCOVERY_PREFIX` (default `homeassistant`). All topics below are relative to the base.
-- The connection is plain TCP, no TLS. The port is set in the setup; the PWA field defaults to 1883.
+- The connection is plain TCP, no TLS. The port is set in the setup; the port field of the app defaults to 1883.
 - WiFi can join one WPA2-Enterprise (PEAP) network and two WPA2-PSK networks, strongest visible known network first. Connect timeouts, back-off and fast reconnect are in `docs/power.md`, section "WiFi connect and recovery".
 - In light sleep the receiver may be unreachable for a while. Wake behavior and the passive publish window are in `docs/power.md`.
 
@@ -65,7 +65,7 @@ The Android app publishes `state`, `mode/state`, `temperature/state` and `power/
 | `aux_heater` | boolean | Zuheizer run, the phase stays `heating`, see `docs/can/komfort.md` |
 | `outside`, `interior` | number, degC | interior is the DS18B20 |
 | `starter_battery` | number, V | starter battery voltage from the CAN (0x571), omitted when older than 10 min |
-| `board_battery` | number, V | board battery voltage from the Victron charger, see [ble-pwa.md](ble-pwa.md) (Victron SmartSolar); in the W-BUS build the heater supply. Omitted when no record arrived within 13 h (`kSolarMqttMaxAgeMs`) |
+| `board_battery` | number, V | board battery voltage from the Victron charger, see [ble.md](ble.md) (Victron SmartSolar); in the W-BUS build the heater supply. Omitted when no record arrived within 13 h (`kSolarMqttMaxAgeMs`) |
 | `solar_current` | number, A | board battery charge current, negative = discharge. All `solar_*` fields are omitted when no record arrived within 13 h (`kSolarMqttMaxAgeMs`, equal to `expire_after`), so they stay valid while the car sleeps |
 | `solar_power_w` | integer, W | PV power |
 | `solar_yield` | number, kWh | yield today |
@@ -101,7 +101,7 @@ Payloads are text, at most 63 characters. Text compares are case insensitive. A 
 | `mode/set` | `heat` | Heat for 30 min; over CAN the roof unit chooses the run time |
 | `minutes/set` | number 10 to 480, rounded | Heat for that many minutes (W-BUS only; ignored over CAN) |
 | `query` | any | Query: answered with result `ok` and a state publish. In the CAN build it also wakes a sleeping vehicle bus and publishes the fresh values. The W-BUS build does not poll the heater, see `docs/wbus.md` |
-| `update` | `PRESS` | Starts the firmware update from GitHub ([ble-pwa.md](ble-pwa.md), section Firmware update). Any other payload, including an empty or retained one, does nothing. A refusal is written to `update/state` (`refused: busy`, `refused: device not provisioned`) |
+| `update` | `PRESS` | Starts the firmware update from GitHub ([ble.md](ble.md), section Firmware update). Any other payload, including an empty or retained one, does nothing. A refusal is written to `update/state` (`refused: busy`, `refused: device not provisioned`) |
 | `climate/target/set` | number 10 to 24, rounded | Starts or updates a climate session with this target and the last duration |
 | `climate/duration/set` | number 10 to 480, rounded | With a session active: updates it. Otherwise stored and shown as `duration` until the next start |
 | `climate/enable/set` | `on` or `true` | Starts a climate session with the stored target and duration |

@@ -1,6 +1,6 @@
 #pragma once
-// BLE application-level authentication, profile v2 (docs/ble-pwa.md). Pure: no NimBLE, no
-// mbedtls; the primitives come in through Crypto so native tests can run it. pwa/blecrypto.js
+// BLE application-level authentication, profile v2 (docs/ble.md). Pure: no NimBLE, no
+// mbedtls; the primitives come in through Crypto so native tests can run it. android/protocol/src/main/kotlin/webasto/protocol/Handshake.kt
 // mirrors these layouts.
 #include <stddef.h>
 #include <stdint.h>

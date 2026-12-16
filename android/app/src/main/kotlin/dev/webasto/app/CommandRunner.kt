@@ -15,7 +15,7 @@ enum class LineKind { IDLE, RUNNING, OK, ERR }
 // The command line of the overview: "Heizen …", then the stages, then "Heizen: Fertig: OK".
 class CmdLine(val kind: LineKind, val text: Phrase)
 
-// Text of one Result of the unit: the stage, and with a final stage the result code (pwa/ble.js _handleResult).
+// Text of one Result of the unit: the stage, and with a final stage the result code.
 fun stagePhrase(r: CommandResult): Phrase =
     if (r.stage >= Stage.DONE) phrase(R.string.cmd_result, stageText(r.stage), resultText(r.result)) else stageText(r.stage)
 

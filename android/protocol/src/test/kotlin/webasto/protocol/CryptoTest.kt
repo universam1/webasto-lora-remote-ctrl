@@ -12,7 +12,7 @@ const val PASS = "correct horse battery"
 val CN = ByteArray(16) { (it + 1).toByte() }
 val SN = ByteArray(16) { (0xa0 + it).toByte() }
 
-// Reference values from Python hashlib (pbkdf2_hmac / hmac), shared with pwa/test/blecrypto.test.js.
+// Reference values from Python hashlib (pbkdf2_hmac / hmac).
 const val REF_K = "3e77ea5eed999cfda9a8ac73ed2c99903430a1e21042c1f4e67f34fae8fa3897"
 const val REF_S = "f6a9ef0cb73debf78dabb721c0835a1c"
 const val REF_C = "6a4ac6785d5f3db899ef3a94f42a17c9"
@@ -43,7 +43,7 @@ class CryptoTest {
     }
 
     // Frame produced by the firmware code (mbedtls, run on the host) for the same K, cn, sn:
-    // client counter 1, command [1, 7]. Same bytes as in pwa/test/blecrypto.test.js.
+    // client counter 1, command [1, 7].
     @Test
     fun sealedCommandMatchesMbedtlsVector() {
         val sk = unhex(REF_SK)

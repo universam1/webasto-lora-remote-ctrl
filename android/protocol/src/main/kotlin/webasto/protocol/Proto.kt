@@ -1,6 +1,6 @@
 package webasto.protocol
 
-// Constants of the BLE application protocol (docs/ble-pwa.md, lib/webasto_core/ble_profile.h).
+// Constants of the BLE application protocol (docs/ble.md, lib/webasto_core/ble_profile.h).
 object Proto {
     const val SERVICE_UUID = "7e5a0001-4b1d-4c5e-9a3f-2f6d0c1b8a10"
     const val INFO_UUID = "7e5a0002-4b1d-4c5e-9a3f-2f6d0c1b8a10"
@@ -76,7 +76,7 @@ object Proto {
 object Role { const val RECEIVER = 0; const val SENDER = 1 }
 object Transport { const val CAN = 0; const val WBUS = 1; const val NONE = 2 }
 
-// Timings of pwa/ble.js and pwa/app.js, in ms unless noted.
+// Timings of the connection, commands and history download, in ms unless noted.
 object Timing {
     const val AUTH_TIMEOUT_MS = 4000L
     const val CMD_TIMEOUT_MS = 25000L

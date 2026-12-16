@@ -45,7 +45,7 @@ object Commands {
         return frame(Proto.OP_HISTORY_GET, cmdId, m and 255, m shr 8)
     }
 
-    // TimeSet: [epoch u32 LE], seconds since 1970 UTC; out of range values are clamped like the PWA does.
+    // TimeSet: [epoch u32 LE], seconds since 1970 UTC; out of range values are clamped.
     fun timeSet(cmdId: Int, epochS: Long): ByteArray {
         checkId(cmdId)
         val e = epochS.coerceIn(0L, 0xFFFFFFFFL)
@@ -110,7 +110,7 @@ object Commands {
     fun txNeedsConfirm(dbm: Int): Boolean = dbm > TX_DBM_LEGAL
 
     // Max age of the history request: the minutes since the last own sample plus 2, 0 (everything) without a sample,
-    // at most maxMs. pwa/app.js requestHistory.
+    // at most maxMs.
     fun historyMaxAgeMin(lastSampleMs: Long?, nowMs: Long, maxMs: Long = 30L * 24 * 3600000): Int {
         if (lastSampleMs == null) return 0
         val min = 60000L
@@ -120,7 +120,7 @@ object Commands {
     }
 }
 
-// State of the TX power control, pwa/parser.js txControlState. current = dBm reported by the device (null = unknown),
+// State of the TX power control. current = dBm reported by the device (null = unknown),
 // pending = value on the slider (null = follow current, else default), auto = TX power Auto is on.
 class TxChip(val dbm: Int, val pressed: Boolean, val disabled: Boolean, val needsConfirm: Boolean)
 
@@ -175,7 +175,7 @@ fun parseResult(b: ByteArray): CommandResult? {
     return CommandResult(b.u8(0), b.u8(1), b.u8(2), b.u8(3))
 }
 
-// What the firmware update (op 0x33) reports, from its Result. pwa/parser.js updateText picks the texts.
+// What the firmware update (op 0x33) reports, from its Result.
 enum class UpdateOutcome { RUNNING, INSTALLED, UP_TO_DATE, NO_NETWORK, BUSY, TIMEOUT, FAILED, OTHER }
 
 fun updateOutcome(r: CommandResult): UpdateOutcome = when (r.stage) {
