@@ -3,7 +3,7 @@ package dev.webasto.app
 import webasto.protocol.Status
 import webasto.protocol.Trip
 
-class LinkException(message: String) : Exception(message)
+class LinkException(message: String, val reason: FailReason = FailReason.OTHER) : Exception(message)
 
 // The whole visit shares one budget; every wait asks for what is left.
 class Deadline(totalMs: Long, private val now: () -> Long) {

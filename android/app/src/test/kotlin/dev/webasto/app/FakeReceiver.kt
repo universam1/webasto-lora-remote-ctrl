@@ -1,0 +1,228 @@
+package dev.webasto.app
+
+import java.security.SecureRandom
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+import webasto.protocol.Proto
+import webasto.protocol.Role
+import webasto.protocol.Session
+import webasto.protocol.Transport
+
+// A receiver (or sender) at the other end of a GattTransport. It speaks the handshake of docs/ble-pwa.md with its own
+// HMAC code and seals with the protocol module's Session in the server directions. Everything is delivered inline,
+// so a test steps through the exchange on one thread.
+class FakeReceiver(
+    private val key: ByteArray,
+    val role: Int = Role.RECEIVER,
+    val fw: String = "2.15.0",
+    var profile: Int = 2,
+    var hasHistory: Boolean = role == Role.RECEIVER,
+    var hasLog: Boolean = role == Role.RECEIVER,
+    var hasAuth: Boolean = true,
+) : GattTransport {
+    override var listener: GattTransport.Listener? = null
+
+    @Volatile var connects = 0
+    @Volatile var disconnects = 0
+    @Volatile var connected = false
+    @Volatile var connectFailures = 0
+    var rejectProof = false
+    var silentAuth = false
+
+    // Plain command frames [op][id][args] as received, and the subscriptions.
+    val received = mutableListOf<ByteArray>()
+    val subscribed = mutableSetOf<String>()
+    val subscribeOrder = mutableListOf<String>()
+
+    // Ops that get no answer at all.
+    val silentOps = mutableSetOf<Int>()
+
+    // Takes an op first; true means the test answers it itself (with result(), notify...).
+    var handler: ((op: Int, id: Int, args: ByteArray) -> Boolean)? = null
+
+    // Frames for a history download of the given command; default is a small clean one.
+    var historyFrames: (id: Int) -> List<ByteArray> = { id -> TestFrames.history(id, 40, 15) }
+    var tripFrames: (id: Int) -> List<ByteArray> = { _ -> TestFrames.trips(3) }
+    var statusBytes: () -> ByteArray = { TestFrames.status(odometerKm = 123_456) }
+
+    private var server: Session? = null
+    private var cn = ByteArray(0)
+    private var sn = ByteArray(16)
+    private val random = SecureRandom()
+
+    // ---- GattTransport ----
+
+    override suspend fun connect() {
+        connects++
+        if (connectFailures > 0) {
+            connectFailures--
+            throw LinkException("Verbindung abgelehnt")
+        }
+        connected = true
+        server = null
+    }
+
+    override fun hasCharacteristic(uuid: String): Boolean = when (uuid) {
+        Proto.AUTH_UUID -> hasAuth
+        Proto.HISTORY_UUID -> hasHistory
+        Proto.LOG_UUID -> hasLog
+        Proto.INFO_UUID, Proto.STATUS_UUID, Proto.COMMAND_UUID, Proto.RESULT_UUID -> true
+        else -> false
+    }
+
+    override suspend fun read(uuid: String): ByteArray = byteArrayOf(profile.toByte())
+
+    override suspend fun subscribe(uuid: String) {
+        subscribed.add(uuid)
+        subscribeOrder.add(uuid)
+        if (uuid == Proto.STATUS_UUID) notifySealed(Proto.CHR_STATUS, Proto.STATUS_UUID, statusBytes())
+    }
+
+    override suspend fun unsubscribe(uuid: String) { subscribed.remove(uuid) }
+
+    override suspend fun disconnect() {
+        if (connected) disconnects++
+        connected = false
+    }
+
+    override suspend fun write(uuid: String, bytes: ByteArray) {
+        check(connected) { "not connected" }
+        when (uuid) {
+            Proto.AUTH_UUID -> auth(bytes)
+            Proto.COMMAND_UUID -> command(bytes)
+            else -> error("write to $uuid")
+        }
+    }
+
+    // ---- simulation controls ----
+
+    fun dropLink(reason: String = "Verbindung getrennt (Status 8)") {
+        connected = false
+        listener?.onDisconnected(reason)
+    }
+
+    fun notifyRaw(uuid: String, bytes: ByteArray) { listener?.onNotification(uuid, bytes) }
+
+    fun notifySealed(chr: Int, uuid: String, plain: ByteArray) {
+        val s = server ?: return
+        notifyRaw(uuid, s.seal(chr, plain))
+    }
+
+    fun result(id: Int, stage: Int, code: Int = 0) =
+        notifySealed(Proto.CHR_RESULT, Proto.RESULT_UUID, byteArrayOf(id.toByte(), stage.toByte(), code.toByte(), 0))
+
+    fun status(plain: ByteArray = statusBytes()) = notifySealed(Proto.CHR_STATUS, Proto.STATUS_UUID, plain)
+
+    fun log(text: String) = notifySealed(Proto.CHR_LOG, Proto.LOG_UUID, text.toByteArray())
+
+    fun ops(): List<Int> = received.map { it[0].toInt() and 0xFF }
+
+    // ---- handshake ----
+
+    private fun mac(label: String, k: ByteArray = key): ByteArray =
+        Mac.getInstance("HmacSHA256").run {
+            init(SecretKeySpec(k, "HmacSHA256"))
+            doFinal(label.toByteArray(Charsets.US_ASCII) + cn + sn)
+        }
+
+    private fun auth(b: ByteArray) {
+        if (silentAuth) return
+        when (b[0].toInt()) {
+            Proto.HELLO -> {
+                cn = b.copyOfRange(1, 17)
+                random.nextBytes(sn)
+                notifyRaw(Proto.AUTH_UUID, byteArrayOf(Proto.CHALLENGE.toByte()) + sn + mac("WBS2").copyOf(16))
+            }
+            Proto.PROOF -> {
+                if (rejectProof || !mac("WBC2").copyOf(16).contentEquals(b.copyOfRange(1, 17))) {
+                    notifyRaw(Proto.AUTH_UUID, byteArrayOf(Proto.FAIL.toByte()))
+                    return
+                }
+                server = Session(mac("WBK2").copyOf(16), sendDir = Proto.TO_CLIENT, recvDir = Proto.TO_SERVER)
+                val info = byteArrayOf(1, role.toByte(), Transport.CAN.toByte()) + fw.toByteArray()
+                notifyRaw(Proto.AUTH_UUID, byteArrayOf(Proto.OK.toByte()) + server!!.seal(Proto.CHR_INFO, info))
+            }
+        }
+    }
+
+    // ---- commands ----
+
+    private fun command(sealed: ByteArray) {
+        val pt = server!!.open(Proto.CHR_COMMAND, sealed) ?: error("command frame rejected")
+        received.add(pt)
+        val op = pt[0].toInt() and 0xFF
+        val id = pt[1].toInt() and 0xFF
+        val args = pt.copyOfRange(2, pt.size)
+        if (op in silentOps) return
+        if (handler?.invoke(op, id, args) == true) return
+        when (op) {
+            Proto.OP_HISTORY_GET -> {
+                result(id, 0)
+                historyFrames(id).forEach { notifySealed(Proto.CHR_HISTORY, Proto.HISTORY_UUID, it) }
+                result(id, 3, 1)
+            }
+            Proto.OP_TRIPS_GET -> {
+                result(id, 0)
+                tripFrames(id).forEach { notifySealed(Proto.CHR_HISTORY, Proto.HISTORY_UUID, it) }
+                result(id, 3, 1)
+            }
+            else -> for (stage in 0..2) result(id, stage).also { if (stage == 2) result(id, 3, 1) }
+        }
+    }
+}
+
+object TestFrames {
+    private fun u16(x: Int) = byteArrayOf(x.toByte(), (x shr 8).toByte())
+    private fun u32(x: Long) = ByteArray(4) { (x ushr (8 * it)).toByte() }
+
+    // 53 byte Status: heating (phase 2), odometer, interior 20.5 degC.
+    fun status(odometerKm: Long, ignition: Boolean = false, phase: Int = 2, lastCmd: Int = 0): ByteArray {
+        val b = ByteArray(53)
+        b[0] = 1
+        b[1] = (phase or (if (ignition) 0x80 else 0) or 0x40).toByte()
+        u16(205).copyInto(b, 10)
+        for (i in 0 until 4) b[20 + i] = (odometerKm ushr (8 * i)).toByte()
+        b[24] = 21
+        b[32] = lastCmd.toByte()
+        return b
+    }
+
+    // Header, data chunks of 16 byte records (10 s samples) and the end marker.
+    // gapAt: drop the packet at this position, as a lost notification would.
+    fun history(cmdId: Int, records: Int, perChunk: Int, gapAt: Int = -1): List<ByteArray> {
+        val frames = mutableListOf<ByteArray>()
+        frames.add(byteArrayOf(0, 0, 3, cmdId.toByte()) + u16(records) + u16(0) + u32(0) + u32(0xFFFFFFFFL) + byteArrayOf(10, 120, 16))
+        var left = records
+        var chunks = 1
+        while (left > 0) {
+            val n = minOf(perChunk, left)
+            var p = byteArrayOf(1, (frames.size and 255).toByte())
+            repeat(n) { p += record(left - it) }
+            left -= n
+            chunks++
+            frames.add(p)
+        }
+        frames.add(byteArrayOf(2, (frames.size and 255).toByte()) + u16(chunks) + u16(records) + byteArrayOf(0))
+        if (gapAt >= 0) frames.removeAt(gapAt)
+        return frames
+    }
+
+    private fun record(k: Int): ByteArray =
+        byteArrayOf(0x0A, 100) + u16(k) + u16(200 + k) + byteArrayOf((80 + 2 * 5).toByte(), 1) + u16(12_600) + u16(0) + u16(0xFFFF) + u16(0xFFFF)
+
+    // n trips of 19 bytes, oldest first, then the end marker.
+    fun trips(n: Int): List<ByteArray> {
+        val data = ByteArray(n * 19)
+        for (i in 0 until n) {
+            val o = i * 19
+            u32(i + 1L).copyInto(data, o)
+            u32(1_700_000_000L + i * 3600).copyInto(data, o + 4)
+            u32(1_700_000_000L + i * 3600 + 600).copyInto(data, o + 8)
+            val s = 1000 + i * 10
+            byteArrayOf(s.toByte(), (s shr 8).toByte(), 0).copyInto(data, o + 12)
+            byteArrayOf((s + 5).toByte(), ((s + 5) shr 8).toByte(), 0).copyInto(data, o + 15)
+            data[o + 18] = 4
+        }
+        return listOf(byteArrayOf(3, 0) + data, byteArrayOf(2, 1) + u16(1) + u16(n) + byteArrayOf(0))
+    }
+}

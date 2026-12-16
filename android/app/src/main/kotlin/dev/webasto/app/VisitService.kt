@@ -4,7 +4,6 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
-import android.bluetooth.BluetoothManager
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
@@ -47,22 +46,13 @@ class VisitService : Service() {
             log = { AppLog.add(this, it) },
             uplink = { receiver, status -> notify(getString(R.string.settings_sending)); uplink.run(receiver, status) },
         )
-        val key = KeyFile.forApp(noBackupFilesDir).load()
-        val now = System.currentTimeMillis()
         try {
-            if (key == null) {
-                AppLog.add(this, "FAIL ${Texts.KEY_MISSING}")
-                store.addVisit(Visit(address, now, null, null, false, Texts.KEY_MISSING))
-            } else {
-                val device = getSystemService(BluetoothManager::class.java).adapter.getRemoteDevice(address)
-                val link = GattLink(this, device, key, Deadline(VISIT_TIMEOUT_MS, SystemClock::elapsedRealtime)) { AppLog.add(this, it) }
-                val v = runner.run(link, address)
-                AppLog.add(this, "VISIT ok=${v.ok} ${v.message}")
-            }
+            val link = SessionReceiverLink(Links.of(this), address, Deadline(VISIT_TIMEOUT_MS, SystemClock::elapsedRealtime))
+            val v = runner.run(link, address)
+            AppLog.add(this, "VISIT ok=${v.ok} ${v.message}")
         } catch (e: Exception) {
             AppLog.add(this, "FAIL ${e.javaClass.simpleName}: ${e.message}")
         } finally {
-            key?.fill(0)
             running.set(false)
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()

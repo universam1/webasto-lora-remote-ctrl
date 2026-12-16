@@ -46,6 +46,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         themeStore = ThemeStore.of(this)
         theme = themeStore.load()
+        // adb shell am start -n dev.webasto.app/.MainActivity --ez demo true --es scn heat (like ?demo=1&scn= of the PWA)
+        if (intent.hasExtra("demo")) DemoStore.of(this).set(intent.getBooleanExtra("demo", false), DemoScenario.of(intent.getStringExtra("scn")))
         keyFile = KeyFile.forApp(noBackupFilesDir)
         uplinkStore = UplinkStore(SealedFile.forUplink(noBackupFilesDir))
         forwarding = ForwardingForm.of(uplinkStore.load())
@@ -56,7 +58,7 @@ class MainActivity : ComponentActivity() {
                 // RESULT_OK without the extra: onAssociationCreated delivers the association.
                 if (info != null) onAssociated(info) else if (r.resultCode != RESULT_OK) message(getString(R.string.settings_associate_failed))
             }
-            val perms = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh() }
+            val perms = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh(); attachLink() }
             // Room returns a new Flow per call; collecting a new one on every recomposition would loop.
             val visit by remember { dao.lastVisit() }.collectAsState(null)
             val trips by remember { dao.currentTrips() }.collectAsState(emptyList())
@@ -75,6 +77,28 @@ class MainActivity : ComponentActivity() {
                 onTheme = { theme = it; themeStore.save(it) },
             )
         }
+    }
+
+    // The screen holds the shared link while it is visible (LinkOwner); a visit may hold it too.
+    override fun onStart() {
+        super.onStart()
+        attachLink()
+    }
+
+    override fun onStop() {
+        Links.of(this).releaseAll()
+        super.onStop()
+    }
+
+    private fun attachLink() {
+        val owner = Links.of(this)
+        if (DemoStore.of(this).active() != null) {
+            owner.connect(null)
+            return
+        }
+        val address = Assoc.address(this) ?: return
+        val granted = checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+        if (granted && keyFile.exists()) owner.connect(address)
     }
 
     override fun onResume() {
@@ -109,10 +133,12 @@ class MainActivity : ComponentActivity() {
             val result = runCatching {
                 val k = deriveKey(p)
                 try { keyFile.save(k) } finally { k.fill(0) }
+                Links.of(this).resetAll()
             }
             runOnUiThread {
                 ui = ui.copy(busy = false, message = if (result.isSuccess) getString(R.string.settings_key_stored) else result.exceptionOrNull()?.message ?: getString(R.string.shell_error))
                 refresh()
+                if (result.isSuccess) attachLink()
             }
         }
     }
