@@ -3,41 +3,31 @@ package dev.webasto.app
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.content.Intent
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.IntentSenderRequest
-import androidx.activity.result.contract.ActivityResultContracts
-import android.companion.AssociationInfo
-import android.companion.CompanionDeviceManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -54,7 +44,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import webasto.protocol.randomPassphrase
 
 data class SetupState(
     val keyStored: Boolean = false,
@@ -75,8 +64,9 @@ class SettingsDraft(
     val onSendOld: (Boolean) -> Unit,
 )
 
-// Einstellungen: Gerät, Zugang, Gerät einrichten, Victron, Log, Firmware, Sendeleistung, Weiterleitung, Anzeige, Daten, App.
-// The runs and the typed values live in SettingsController (one per process), not in this composition.
+// Einstellungen: a grouped list (Verbindung, Am Gerät, Daten, App) and one detail page per row, see SettingsNav.
+// The runs and the typed values live in SettingsController (one per process), not in this composition. Only the open
+// page is composed, so the forms with credentials exist only on their page.
 @Composable
 fun SettingsScreen(
     setup: SetupState,
@@ -99,22 +89,23 @@ fun SettingsScreen(
     val session by c.session.collectAsState()
     val connState = session.observe<ConnState>(ConnState.Disconnected()) { this.state }
     val info = session.observe<webasto.protocol.Info?>(null) { this.info }
-    val ready = connState is ConnState.Ready
-    val receiver = info?.role == webasto.protocol.Role.RECEIVER
+    LaunchedEffect(demo) { c.nav.demoChanged(demo) }
+    val back = { c.nav.back(); Unit }
 
-    ScreenList(state) {
-        setup.message?.let { m -> item { WebastoCard { Text(m) } } }
-        item { DeviceCard(c, setup, unit, addresses, demo, session, connState, info, onPermissions, onAssociate) }
-        if (!demo) item { AccessCard(c, setup, draft, onSaveKey, connState) }
-        if (!demo) item { SetupCard(c, unit, info) }
-        if (!demo && ready && receiver) item { VictronCard(c) }
-        if (!demo && ready && receiver) item { LogCard(c, session) }
-        if (!demo && ready) item { FirmwareCard(c, info, session) }
-        item { TxCard(c, session, connState) }
-        item { ForwardingCard(setup, draft, onSaveForwarding, onSendNow) }
-        item { DisplayCard(c, theme, onTheme) }
-        item { DataCard(c, demo) }
-        item { AppCard() }
+    // A page that the demo does not have is not composed for the one frame before demoChanged closes it.
+    val page = c.nav.page.takeIf { !demo || it.inDemo() } ?: SettingsPage.Home
+    when (page) {
+        SettingsPage.Home -> SettingsHome(c, setup, draft, unit, addresses, demo, session, connState, info, theme, state)
+        SettingsPage.Units -> UnitsPage(c, setup, unit, addresses, demo, session, connState, info, onPermissions, onAssociate, back)
+        SettingsPage.Access -> AccessPage(c, setup, draft, onSaveKey, connState, back)
+        SettingsPage.Setup -> SetupPage(c, unit, info, back)
+        SettingsPage.Tx -> TxPage(c, session, connState, back)
+        SettingsPage.Victron -> VictronPage(c, back)
+        SettingsPage.Log -> LogPage(c, session, back)
+        SettingsPage.Firmware -> FirmwarePage(c, info, session, back)
+        SettingsPage.Forwarding -> ForwardingPage(setup, draft, onSaveForwarding, onSendNow, back)
+        SettingsPage.Display -> DisplayPage(c, theme, onTheme, back)
+        SettingsPage.About -> AboutPage(back)
     }
 }
 
@@ -144,7 +135,7 @@ private fun Context.findOwner(): LifecycleOwner? {
     return null
 }
 
-private fun Context.findActivity(): Activity? {
+internal fun Context.findActivity(): Activity? {
     var x: Context? = this
     while (x is ContextWrapper) {
         if (x is Activity) return x
@@ -160,179 +151,159 @@ internal fun <T> DeviceSession?.observe(default: T, pick: DeviceSession.() -> St
     return flow.collectAsState().value
 }
 
-// ---------- Gerät ----------
+// ---------- the list ----------
 
 @Composable
-private fun DeviceCard(
-    c: SettingsController, s: SetupState, unit: UnitRole, a: Addresses, demo: Boolean, session: DeviceSession?,
-    state: ConnState, info: webasto.protocol.Info?,
-    onPermissions: () -> Unit, onAssociate: () -> Unit,
+private fun SettingsHome(
+    c: SettingsController, setup: SetupState, draft: SettingsDraft, unit: UnitRole, a: Addresses, demo: Boolean,
+    session: DeviceSession?, connState: ConnState, info: webasto.protocol.Info?, theme: ThemeChoice, state: LazyListState,
 ) {
-    val ctx = LocalContext.current
-    val chooser = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
-        val got = if (r.resultCode == Activity.RESULT_OK)
-            r.data?.getParcelableExtra(CompanionDeviceManager.EXTRA_ASSOCIATION, AssociationInfo::class.java) else null
-        if (got != null) c.onSenderAssociated(got)
-    }
-    val status = session.observe<StatusSample?>(null) { this.status }
-    WebastoCard {
-        CardTitle(stringResource(R.string.settings_device))
-        if (demo) MutedText(stringResource(R.string.settings_device_demo))
-        if (!demo && a.sender.address != null) {
-            Column(Modifier.selectableGroup()) {
-                RadioRow(unit == UnitRole.RECEIVER, stringResource(R.string.settings_unit_receiver)) { c.select(UnitRole.RECEIVER) }
-                RadioRow(unit == UnitRole.SENDER, stringResource(R.string.settings_unit_sender)) { c.select(UnitRole.SENDER) }
+    val pages = availablePages(demo, connState is ConnState.Ready, info?.role == webasto.protocol.Role.RECEIVER)
+    val open = c.nav::open
+    val col = WebastoColors.current
+    ScreenList(state) {
+        setup.message?.let { m -> item { WebastoCard { Text(m) } } }
+        item {
+            val ref = a.of(unit)
+            val keys = remember(setup.busy, c.keyRev) { c.keyState() }
+            SettingsGroup(stringResource(R.string.settings_group_connection)) {
+                row {
+                    val wrong = connState is ConnState.Failed && connState.reason == FailReason.WRONG_PASSPHRASE
+                    val missing = !setup.permissionsGranted && !demo
+                    SettingsRow(
+                        WebastoIcons.Link, stringResource(R.string.settings_device),
+                        when {
+                            missing -> stringResource(R.string.settings_permissions_missing)
+                            demo -> stringResource(R.string.settings_device_demo_short)
+                            ref.address == null -> stringResource(R.string.settings_not_associated_short)
+                            else -> (ref.name ?: info?.let { bleName(it.role, ref.address) } ?: ref.address) + " · " + connectionText(connState)
+                        },
+                        if (missing || wrong) col.err else androidx.compose.ui.graphics.Color.Unspecified,
+                    ) { open(SettingsPage.Units) }
+                }
+                if (SettingsPage.Access in pages) row {
+                    SettingsRow(
+                        WebastoIcons.Key, stringResource(R.string.settings_access),
+                        stringResource(when {
+                            keys.ble && keys.lora -> R.string.settings_access_sum_ok
+                            keys.ble -> R.string.settings_access_sum_ble
+                            else -> R.string.settings_access_sum_none
+                        }),
+                        if (!keys.ble) col.err else androidx.compose.ui.graphics.Color.Unspecified,
+                    ) { open(SettingsPage.Access) }
+                }
             }
         }
-        val ref = a.of(unit)
-        if (info != null) {
-            val st = status?.status
-            InfoRow(stringResource(R.string.settings_info_name), ref.name ?: bleName(info.role, ref.address))
-            InfoRow(stringResource(R.string.settings_info_role), stringResource(if (info.role == webasto.protocol.Role.SENDER) R.string.settings_role_sender else R.string.settings_role_receiver))
-            InfoRow(stringResource(R.string.settings_info_transport), when (info.transport) {
-                webasto.protocol.Transport.CAN -> "CAN"
-                webasto.protocol.Transport.WBUS -> "W-BUS"
-                else -> stringResource(R.string.settings_transport_none)
-            })
-            InfoRow(stringResource(R.string.settings_info_firmware), info.fw.ifEmpty { "?" })
-            InfoRow(stringResource(R.string.settings_info_profile), webasto.protocol.Proto.PROFILE_VERSION.toString())
-            ref.address?.let { InfoRow(stringResource(R.string.settings_info_mac), it) }
-            st?.txDbm?.let { InfoRow(stringResource(R.string.settings_info_tx), txSettingText(it, st.txAuto == true)) }
-            val expected = if (unit == UnitRole.SENDER) webasto.protocol.Role.SENDER else webasto.protocol.Role.RECEIVER
-            if (!demo && info.role != expected) Text(Say(Msg.WRONG_ROLE).text(), color = WebastoColors.current.err)
-        } else if (ref.address != null || demo) {
-            ref.address?.let { InfoRow(stringResource(R.string.settings_info_mac), it) }
+        item {
+            val status = session.observe<StatusSample?>(null) { this.status }
+            SettingsGroup(stringResource(R.string.settings_group_device)) {
+                if (!demo && a.sender.address != null) row {
+                    SettingsControlRow {
+                        Text(stringResource(R.string.settings_unit_target), color = col.muted, style = MaterialTheme.typography.bodyMedium)
+                        UnitChoice(c, unit)
+                    }
+                }
+                row {
+                    val st = status?.status
+                    val dbm = st?.txDbm
+                    SettingsRow(
+                        WebastoIcons.Radio, stringResource(R.string.settings_tx_title),
+                        when {
+                            dbm != null -> txSettingText(dbm, st?.txAuto == true)
+                            connState is ConnState.Ready -> stringResource(R.string.settings_tx_no_display)
+                            else -> connectionText(connState)
+                        },
+                    ) { open(SettingsPage.Tx) }
+                }
+                if (SettingsPage.Setup in pages) row {
+                    SettingsRow(WebastoIcons.Sliders, stringResource(R.string.settings_setup), stringResource(R.string.settings_setup_sum)) { open(SettingsPage.Setup) }
+                }
+                if (SettingsPage.Victron in pages) row {
+                    SettingsRow(WebastoIcons.Sun, stringResource(R.string.settings_victron), stringResource(R.string.settings_victron_sum)) { open(SettingsPage.Victron) }
+                }
+                if (SettingsPage.Log in pages) row {
+                    SettingsRow(
+                        WebastoIcons.Terminal, stringResource(R.string.settings_log),
+                        stringResource(if (c.logOn) R.string.settings_log_sum_on else R.string.settings_log_sum_off),
+                    ) { open(SettingsPage.Log) }
+                }
+                if (SettingsPage.Firmware in pages) row {
+                    SettingsRow(
+                        WebastoIcons.Download, stringResource(R.string.settings_firmware),
+                        info?.let { stringResource(R.string.settings_firmware_info, roleName(it.role), it.fw.ifEmpty { "?" }) },
+                    ) { open(SettingsPage.Firmware) }
+                }
+            }
         }
-        InfoRow(stringResource(R.string.settings_info_connection), connectionText(state))
-        if (!demo && state !is ConnState.Ready && state !is ConnState.Connecting && state !is ConnState.Authenticating && ref.address != null) {
-            SecondaryButton(stringResource(R.string.settings_reconnect)) { c.reconnect() }
+        item {
+            val fwd = forwardingSummary(draft.form)
+            SettingsGroup(stringResource(R.string.settings_data)) {
+                row {
+                    SettingsRow(
+                        WebastoIcons.Upload, stringResource(R.string.settings_forwarding),
+                        if (fwd.none) stringResource(R.string.settings_fwd_sum_none) else listOfNotNull(
+                            fwd.nextcloud?.let { stringResource(R.string.settings_fwd_sum_nc, it) },
+                            fwd.mqtt?.let { stringResource(R.string.settings_fwd_sum_mqtt, it) },
+                        ).joinToString(" · "),
+                    ) { open(SettingsPage.Forwarding) }
+                }
+                row { SettingsSwitchRow(WebastoIcons.Flask, stringResource(R.string.settings_demo), stringResource(R.string.settings_demo_sum), demo) { c.setDemo(it) } }
+                if (demo) row { ScenarioRow(c) }
+            }
         }
-        if (!demo && ref.address == null) MutedText(stringResource(R.string.settings_no_unit))
-
-        Text(stringResource(if (s.permissionsGranted) R.string.settings_permissions_ok else R.string.settings_permissions_missing))
-        if (!s.permissionsGranted) SecondaryButton(stringResource(R.string.settings_permissions), onClick = onPermissions)
-
-        Text(if (s.receiver != null) stringResource(R.string.settings_associated, s.receiver) else stringResource(R.string.settings_not_associated))
-        SecondaryButton(stringResource(if (s.receiver != null) R.string.settings_associate_again else R.string.settings_associate), onClick = onAssociate)
-        Text(if (a.sender.address != null) stringResource(R.string.settings_sender_associated, a.sender.address) else stringResource(R.string.settings_sender_not_associated))
-        SecondaryButton(stringResource(if (a.sender.address != null) R.string.settings_sender_associate_again else R.string.settings_sender_associate)) {
-            val act = ctx.findActivity() ?: return@SecondaryButton
-            c.associateSender(act, act.mainExecutor) { chooser.launch(IntentSenderRequest.Builder(it).build()) }
+        item {
+            SettingsGroup(stringResource(R.string.settings_app)) {
+                row {
+                    SettingsRow(WebastoIcons.Contrast, stringResource(R.string.settings_display), displaySummary(theme, c.language)) { open(SettingsPage.Display) }
+                }
+                row { SettingsRow(WebastoIcons.Info, stringResource(R.string.settings_about), appVersion()) { open(SettingsPage.About) } }
+            }
         }
-        if (a.sender.address != null) SecondaryButton(stringResource(R.string.settings_sender_forget)) { c.forgetSender() }
-        if (c.assocLine.say.isNotEmpty()) LineText(c.assocLine)
-        MutedText(stringResource(R.string.settings_device_hint))
     }
 }
 
-// Name the unit advertises: Webasto-RX-XXXX or Webasto-TX-XXXX with the last two address bytes (lib/webasto_core/ble_name.h).
-internal fun bleName(role: Int, address: String?): String {
-    val tail = address?.split(':')?.takeIf { it.size == 6 }?.takeLast(2)?.joinToString("") ?: return ""
-    return (if (role == webasto.protocol.Role.SENDER) "Webasto-TX-" else "Webasto-RX-") + tail.uppercase()
-}
+
+internal fun roleNameRes(role: Int) = if (role == webasto.protocol.Role.SENDER) R.string.settings_role_sender else R.string.settings_role_receiver
 
 @Composable
-private fun connectionText(s: ConnState): String = when (s) {
-    is ConnState.Disconnected -> if (s.retryInS != null) stringResource(R.string.settings_conn_retry, s.retryInS) else stringResource(R.string.settings_conn_none)
-    ConnState.Connecting -> stringResource(R.string.settings_conn_connecting)
-    ConnState.Authenticating -> stringResource(R.string.settings_conn_auth)
-    ConnState.Ready -> stringResource(R.string.settings_conn_ready)
-    is ConnState.Failed -> when (s.reason) {
-        FailReason.WRONG_PASSPHRASE -> stringResource(R.string.settings_conn_wrong_passphrase)
-        FailReason.INCOMPATIBLE_FIRMWARE -> stringResource(R.string.settings_conn_incompatible)
-        FailReason.TIMEOUT -> stringResource(R.string.settings_conn_timeout)
-        FailReason.OTHER -> s.message
-    }
-}
+private fun roleName(role: Int) = stringResource(roleNameRes(role))
 
 @Composable
-private fun txSettingText(dbm: Int, auto: Boolean): String =
-    if (auto) stringResource(R.string.settings_tx_auto_now, dbm) else stringResource(R.string.settings_tx_dbm, dbm)
-
-// ---------- Zugang ----------
-
-@Composable
-private fun AccessCard(c: SettingsController, s: SetupState, d: SettingsDraft, onSaveKey: (String) -> Unit, state: ConnState) {
-    val keys = remember(s.busy, c.keyRev) { c.keyState() }
-    WebastoCard {
-        CardTitle(stringResource(R.string.settings_access))
-        Text(stringResource(when {
-            keys.ble && keys.lora -> R.string.settings_key_stored
-            keys.ble -> R.string.settings_keys_ble_only
-            else -> R.string.settings_key_not_stored
-        }))
-        if (state is ConnState.Failed && state.reason == FailReason.WRONG_PASSPHRASE) {
-            Text(stringResource(R.string.settings_access_wrong), color = WebastoColors.current.err)
-        }
-        Field(stringResource(R.string.settings_passphrase_label), d.passphrase, keyboard = KeyboardType.Ascii) { c.markGenerated(false); d.onPassphrase(it) }
-        PrimaryButton(stringResource(R.string.settings_passphrase_save), enabled = !s.busy) {
-            onSaveKey(d.passphrase)
-            // A generated passphrase stays visible: it is not stored and the other phone and the devices need it.
-            if (!c.generated) d.onPassphrase("")
-        }
-        SecondaryButton(stringResource(R.string.settings_access_generate)) { d.onPassphrase(randomPassphrase()); c.markGenerated(true) }
-        if (c.generated) Text(stringResource(R.string.settings_access_generated))
-        SecondaryButton(stringResource(R.string.settings_access_forget), enabled = keys.ble || keys.lora) { d.onPassphrase(""); c.forgetKeys() }
-        if (c.accessLine.say.isNotEmpty()) LineText(c.accessLine)
-        MutedText(stringResource(R.string.settings_access_hint))
-    }
+internal fun appVersion(): String {
+    val ctx = LocalContext.current
+    return remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?" }
 }
 
-// ---------- Weiterleitung (unchanged) ----------
+// The choice of the unit that the device pages act on.
+@Composable
+internal fun UnitChoice(c: SettingsController, unit: UnitRole) = SegmentedChoice(
+    listOf(UnitRole.RECEIVER to stringResource(R.string.settings_role_receiver), UnitRole.SENDER to stringResource(R.string.settings_role_sender)),
+    unit,
+) { c.select(it) }
 
 @Composable
-private fun ForwardingCard(s: SetupState, d: SettingsDraft, onSave: (ForwardingForm, Boolean) -> Unit, onSendNow: () -> Unit) {
-    val f = d.form
-    WebastoCard {
-        CardTitle(stringResource(R.string.settings_forwarding))
-        Text(stringResource(R.string.settings_nextcloud), style = MaterialTheme.typography.titleSmall)
-        Field(stringResource(R.string.settings_nc_url), f.ncUrl) { d.onForm(f.copy(ncUrl = it)) }
-        Field(stringResource(R.string.settings_nc_user), f.ncUser) { d.onForm(f.copy(ncUser = it)) }
-        Field(stringResource(R.string.settings_nc_password), f.ncPassword, secret = true) { d.onForm(f.copy(ncPassword = it)) }
-        Field(stringResource(R.string.settings_nc_table), f.ncTable, keyboard = KeyboardType.Number) { d.onForm(f.copy(ncTable = it)) }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = d.sendOld, onCheckedChange = d.onSendOld, colors = CheckboxDefaults.colors(checkedColor = WebastoColors.current.accent, checkmarkColor = WebastoColors.current.accentText))
-            Text(stringResource(R.string.settings_nc_send_old))
-        }
-        Text(stringResource(R.string.settings_mqtt), style = MaterialTheme.typography.titleSmall)
-        Field(stringResource(R.string.settings_mqtt_host), f.mqttHost) { d.onForm(f.copy(mqttHost = it)) }
-        Field(stringResource(R.string.settings_mqtt_port), f.mqttPort, keyboard = KeyboardType.Number) { d.onForm(f.copy(mqttPort = it)) }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Switch(checked = f.mqttTls, onCheckedChange = { d.onForm(f.copy(mqttTls = it)) }, colors = webastoSwitchColors())
-            Text(stringResource(R.string.settings_mqtt_tls))
-        }
-        Field(stringResource(R.string.settings_mqtt_user), f.mqttUser) { d.onForm(f.copy(mqttUser = it)) }
-        Field(stringResource(R.string.settings_mqtt_password), f.mqttPassword, secret = true) { d.onForm(f.copy(mqttPassword = it)) }
-        Field(stringResource(R.string.settings_mqtt_base), f.mqttBase) { d.onForm(f.copy(mqttBase = it)) }
-        PrimaryButton(stringResource(R.string.settings_forwarding_save), enabled = !s.busy) { onSave(f, d.sendOld) }
-        SecondaryButton(stringResource(R.string.settings_send_now), enabled = !s.busy, onClick = onSendNow)
-        s.forwardingMessage?.let { Text(it) }
-    }
-}
+private fun displaySummary(theme: ThemeChoice, language: AppLanguage) =
+    stringResource(R.string.settings_display_sum, stringResource(themeLabel(theme)), stringResource(languageLabel(language)))
 
-// ---------- Anzeige, Daten, App ----------
-
+// The demo scenario: the summary shows the current one, the dialog lists the eight.
 @Composable
-private fun DisplayCard(c: SettingsController, theme: ThemeChoice, onTheme: (ThemeChoice) -> Unit) = WebastoCard {
-    CardTitle(stringResource(R.string.settings_display))
-    MutedText(stringResource(R.string.settings_theme))
-    Column(Modifier.selectableGroup()) {
-        for (choice in ThemeChoice.entries) RadioRow(choice == theme, stringResource(themeLabel(choice))) { onTheme(choice) }
-    }
-    MutedText(stringResource(R.string.settings_language))
-    Column(Modifier.selectableGroup()) {
-        for (l in AppLanguage.entries) RadioRow(l == c.language, stringResource(languageLabel(l))) { c.chooseLanguage(l) }
-    }
+private fun ScenarioRow(c: SettingsController) {
+    var open by remember { mutableStateOf(false) }
+    SettingsRow(WebastoIcons.List, stringResource(R.string.settings_demo_scenario), stringResource(scenarioLabel(c.scenario))) { open = true }
+    if (open) PickerDialog(
+        stringResource(R.string.settings_demo_scenario), DemoScenario.entries.map { it to stringResource(scenarioLabel(it)) }, c.scenario,
+        { c.setDemo(true, it) }, { open = false },
+    )
 }
 
-private fun themeLabel(c: ThemeChoice) = when (c) {
+internal fun themeLabel(c: ThemeChoice) = when (c) {
     ThemeChoice.System -> R.string.settings_theme_system
     ThemeChoice.Light -> R.string.settings_theme_light
     ThemeChoice.Dark -> R.string.settings_theme_dark
     ThemeChoice.Night -> R.string.settings_theme_night
 }
 
-private fun languageLabel(l: AppLanguage) = when (l) {
+internal fun languageLabel(l: AppLanguage) = when (l) {
     AppLanguage.System -> R.string.settings_language_system
     AppLanguage.German -> R.string.settings_language_de
     AppLanguage.English -> R.string.settings_language_en
@@ -349,33 +320,29 @@ private fun scenarioLabel(s: DemoScenario) = when (s) {
     DemoScenario.AUX -> R.string.settings_demo_aux
 }
 
+// Name the unit advertises: Webasto-RX-XXXX or Webasto-TX-XXXX with the last two address bytes (lib/webasto_core/ble_name.h).
+internal fun bleName(role: Int, address: String?): String {
+    val tail = address?.split(':')?.takeIf { it.size == 6 }?.takeLast(2)?.joinToString("") ?: return ""
+    return (if (role == webasto.protocol.Role.SENDER) "Webasto-TX-" else "Webasto-RX-") + tail.uppercase()
+}
+
 @Composable
-private fun DataCard(c: SettingsController, demo: Boolean) = WebastoCard {
-    CardTitle(stringResource(R.string.settings_data))
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Switch(checked = demo, onCheckedChange = { c.setDemo(it) }, colors = webastoSwitchColors())
-        Text(stringResource(R.string.settings_demo))
-    }
-    if (demo) {
-        MutedText(stringResource(R.string.settings_demo_scenario))
-        Column(Modifier.selectableGroup()) {
-            for (s in DemoScenario.entries) RadioRow(s == c.scenario, stringResource(scenarioLabel(s))) { c.setDemo(true, s) }
-        }
+internal fun connectionText(s: ConnState): String = when (s) {
+    is ConnState.Disconnected -> if (s.retryInS != null) stringResource(R.string.settings_conn_retry, s.retryInS) else stringResource(R.string.settings_conn_none)
+    ConnState.Connecting -> stringResource(R.string.settings_conn_connecting)
+    ConnState.Authenticating -> stringResource(R.string.settings_conn_auth)
+    ConnState.Ready -> stringResource(R.string.settings_conn_ready)
+    is ConnState.Failed -> when (s.reason) {
+        FailReason.WRONG_PASSPHRASE -> stringResource(R.string.settings_conn_wrong_passphrase)
+        FailReason.INCOMPATIBLE_FIRMWARE -> stringResource(R.string.settings_conn_incompatible)
+        FailReason.TIMEOUT -> stringResource(R.string.settings_conn_timeout)
+        FailReason.OTHER -> s.message
     }
 }
 
-private const val REPOSITORY = "https://github.com/universam1/webasto-lora-remote-ctrl"
-
 @Composable
-private fun AppCard() = WebastoCard {
-    val ctx = LocalContext.current
-    val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?" }
-    CardTitle(stringResource(R.string.settings_app))
-    InfoRow(stringResource(R.string.settings_app_version), version)
-    SecondaryButton(stringResource(R.string.settings_app_repository)) {
-        runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(REPOSITORY)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-    }
-}
+internal fun txSettingText(dbm: Int, auto: Boolean): String =
+    if (auto) stringResource(R.string.settings_tx_auto_now, dbm) else stringResource(R.string.settings_tx_dbm, dbm)
 
 // ---------- shared pieces ----------
 
@@ -410,10 +377,10 @@ internal fun LineText(line: Line) {
 }
 
 @Composable
-internal fun DangerButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun DangerButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     val c = WebastoColors.current
     OutlinedButton(
-        onClick, Modifier.heightIn(min = WebastoDims.buttonHeight), enabled, RoundedCornerShape(WebastoDims.buttonRadius),
+        onClick, Modifier.heightIn(min = WebastoDims.buttonHeight).then(modifier), enabled, RoundedCornerShape(WebastoDims.buttonRadius),
         colors = ButtonDefaults.outlinedButtonColors(containerColor = c.card, contentColor = c.err, disabledContainerColor = c.card, disabledContentColor = c.err.copy(alpha = .45f)),
         border = BorderStroke(1.dp, c.err.copy(alpha = if (enabled) 1f else .45f)),
     ) { Text(text, style = MaterialTheme.typography.labelLarge) }

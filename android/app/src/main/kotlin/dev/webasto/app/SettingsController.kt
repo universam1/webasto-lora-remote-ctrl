@@ -55,6 +55,9 @@ class SettingsController private constructor(private val app: Context) {
     private val loraStore = LoraKeyStore.of(app)
     private val demoStore = DemoStore.of(app)
 
+    // The open page of the tab (the list or one detail page).
+    val nav = SettingsNav()
+
     // ---- unit and session ----
 
     private val unitFlow = MutableStateFlow(UnitRole.RECEIVER)

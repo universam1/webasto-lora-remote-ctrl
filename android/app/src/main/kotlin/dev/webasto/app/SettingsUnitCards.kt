@@ -1,11 +1,15 @@
 package dev.webasto.app
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -17,6 +21,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -32,55 +37,67 @@ import webasto.protocol.Role
 import webasto.protocol.filterLines
 import webasto.protocol.txControlState
 
-// Cards that act on the selected unit: Gerät einrichten, Victron, Log, Firmware, Sendeleistung.
+// Detail pages that act on the selected unit: Gerät einrichten, Victron, Log, Firmware, Sendeleistung.
 
-private enum class Ask { CLEAR, NET, UPDATE }
+private enum class Ask { CLEAR, NET }
+
+private val full = Modifier.fillMaxWidth()
 
 @Composable
-internal fun SetupCard(c: SettingsController, unit: UnitRole, info: Info?) {
+internal fun SetupPage(c: SettingsController, unit: UnitRole, info: Info?, onBack: () -> Unit) {
     val keys = remember(c.keyRev) { c.keyState() }
     val f = c.fields
     var ask by remember { mutableStateOf<Ask?>(null) }
     val sender = unit == UnitRole.SENDER || info?.role == Role.SENDER
     val off = c.setupBusy || c.victronBusy || c.fwBusy
-    WebastoCard {
-        CardTitle(stringResource(R.string.settings_setup))
-        MutedText(stringResource(R.string.settings_setup_intro))
-        Text(stringResource(R.string.settings_setup_keys), style = MaterialTheme.typography.titleSmall)
-        Text(stringResource(when {
-            keys.ble && keys.lora -> R.string.settings_setup_keys_both
-            keys.ble -> R.string.settings_setup_keys_ble
-            else -> R.string.settings_setup_keys_none
-        }))
-        Text(stringResource(R.string.settings_setup_net), style = MaterialTheme.typography.titleSmall)
-        Text(stringResource(R.string.settings_wifi_1), style = MaterialTheme.typography.titleSmall)
-        NetField(c, "ssid0", R.string.settings_ssid, f.wifi[0].ssid) { c.fields = f.withWifi(0, f.wifi[0].copy(ssid = it)) }
-        NetField(c, "user0", R.string.settings_user, f.wifi[0].user) { c.fields = f.withWifi(0, f.wifi[0].copy(user = it)) }
-        NetField(c, "anon0", R.string.settings_anonymous, f.wifi[0].anonymousId) { c.fields = f.withWifi(0, f.wifi[0].copy(anonymousId = it)) }
-        NetField(c, "pass0", R.string.settings_password, f.wifi[0].password) { c.fields = f.withWifi(0, f.wifi[0].copy(password = it)) }
+    SettingsDetail(stringResource(R.string.settings_setup), onBack) {
+        WebastoCard {
+            Text(stringResource(R.string.settings_setup_target, stringResource(if (sender) R.string.settings_role_sender else R.string.settings_role_receiver)), style = MaterialTheme.typography.titleSmall)
+            MutedText(stringResource(R.string.settings_setup_intro))
+            Text(stringResource(when {
+                keys.ble && keys.lora -> R.string.settings_setup_keys_both
+                keys.ble -> R.string.settings_setup_keys_ble
+                else -> R.string.settings_setup_keys_none
+            }))
+        }
+        WebastoCard {
+            CardTitle(stringResource(R.string.settings_wifi_1))
+            NetField(c, "ssid0", R.string.settings_ssid, f.wifi[0].ssid) { c.fields = f.withWifi(0, f.wifi[0].copy(ssid = it)) }
+            NetField(c, "user0", R.string.settings_user, f.wifi[0].user) { c.fields = f.withWifi(0, f.wifi[0].copy(user = it)) }
+            NetField(c, "anon0", R.string.settings_anonymous, f.wifi[0].anonymousId) { c.fields = f.withWifi(0, f.wifi[0].copy(anonymousId = it)) }
+            NetField(c, "pass0", R.string.settings_password, f.wifi[0].password) { c.fields = f.withWifi(0, f.wifi[0].copy(password = it)) }
+        }
         for (i in 1..2) {
-            Text(stringResource(if (i == 1) R.string.settings_wifi_2 else R.string.settings_wifi_3), style = MaterialTheme.typography.titleSmall)
-            NetField(c, "ssid$i", R.string.settings_ssid, f.wifi[i].ssid) { c.fields = f.withWifi(i, f.wifi[i].copy(ssid = it)) }
-            NetField(c, "pass$i", R.string.settings_password, f.wifi[i].password) { c.fields = f.withWifi(i, f.wifi[i].copy(password = it)) }
+            val w = f.wifi[i]
+            val (open, toggle) = rememberFold(w.ssid.isNotEmpty() || w.password.isNotEmpty(), c.errorField?.endsWith(i.toString()) == true)
+            CollapsibleSection(stringResource(if (i == 1) R.string.settings_wifi_2 else R.string.settings_wifi_3), open, toggle) {
+                NetField(c, "ssid$i", R.string.settings_ssid, w.ssid) { c.fields = f.withWifi(i, w.copy(ssid = it)) }
+                NetField(c, "pass$i", R.string.settings_password, w.password) { c.fields = f.withWifi(i, w.copy(password = it)) }
+            }
         }
         if (!sender) {
-            Text(stringResource(R.string.settings_mqtt_title), style = MaterialTheme.typography.titleSmall)
-            NetField(c, "broker", R.string.settings_broker, f.mqtt.broker) { c.fields = f.copy(mqtt = f.mqtt.copy(broker = it)) }
-            NetField(c, "port", R.string.settings_mqtt_port, f.mqtt.port, keyboard = KeyboardType.Number) { c.fields = f.copy(mqtt = f.mqtt.copy(port = it)) }
-            NetField(c, "muser", R.string.settings_user, f.mqtt.user) { c.fields = f.copy(mqtt = f.mqtt.copy(user = it)) }
-            NetField(c, "mpass", R.string.settings_password, f.mqtt.password) { c.fields = f.copy(mqtt = f.mqtt.copy(password = it)) }
+            val m = f.mqtt
+            val (open, toggle) = rememberFold(m.broker.isNotEmpty(), c.errorField in setOf("broker", "port", "muser", "mpass"))
+            CollapsibleSection(stringResource(R.string.settings_mqtt_title), open, toggle) {
+                NetField(c, "broker", R.string.settings_broker, m.broker) { c.fields = f.copy(mqtt = m.copy(broker = it)) }
+                NetField(c, "port", R.string.settings_mqtt_port, m.port, keyboard = KeyboardType.Number) { c.fields = f.copy(mqtt = m.copy(port = it)) }
+                NetField(c, "muser", R.string.settings_user, m.user) { c.fields = f.copy(mqtt = m.copy(user = it)) }
+                NetField(c, "mpass", R.string.settings_password, m.password) { c.fields = f.copy(mqtt = m.copy(password = it)) }
+            }
         }
         MutedText(stringResource(if (sender) R.string.settings_setup_net_hint_sender else R.string.settings_setup_net_hint))
-        Field(
-            stringResource(R.string.settings_setup_code), f.code, error = c.errorField == "code", mono = true, caps = true, enabled = !off,
-        ) { c.fields = f.copy(code = it) }
-        PrimaryButton(stringResource(R.string.settings_setup_run), enabled = !off) { c.startSetup(false) }
-        PrimaryButton(stringResource(R.string.settings_setup_net_apply), enabled = !off) { if (c.checkNet()) ask = Ask.NET }
-        DangerButton(stringResource(R.string.settings_setup_clear), enabled = !off) {
-            // The code and its error check come first; the confirmation follows.
-            if (webasto.protocol.Setup.codeErrors(f.code).isEmpty()) ask = Ask.CLEAR else c.startSetup(true)
+        WebastoCard {
+            Field(
+                stringResource(R.string.settings_setup_code), f.code, error = c.errorField == "code", mono = true, caps = true, enabled = !off,
+            ) { c.fields = f.copy(code = it) }
+            PrimaryButton(stringResource(R.string.settings_setup_run), full, enabled = !off) { c.startSetup(false) }
+            SecondaryButton(stringResource(R.string.settings_setup_net_apply), full, enabled = !off) { if (c.checkNet()) ask = Ask.NET }
+            DangerButton(stringResource(R.string.settings_setup_clear), full, enabled = !off) {
+                // The code and its error check come first; the confirmation follows.
+                if (webasto.protocol.Setup.codeErrors(f.code).isEmpty()) ask = Ask.CLEAR else c.startSetup(true)
+            }
+            LineText(c.setupLine)
         }
-        LineText(c.setupLine)
     }
     when (ask) {
         Ask.CLEAR -> ConfirmDialog(
@@ -95,65 +112,74 @@ internal fun SetupCard(c: SettingsController, unit: UnitRole, info: Info?) {
     }
 }
 
+// All setup fields are plain text on purpose (see README); they live in memory only and never in saved state.
 @Composable
-private fun NetField(c: SettingsController, field: String, label: Int, value: String, secret: Boolean = false, keyboard: KeyboardType? = null, set: (String) -> Unit) =
-    Field(stringResource(label), value, secret = secret, keyboard = keyboard, error = c.errorField == field, set = set)
+private fun NetField(c: SettingsController, field: String, label: Int, value: String, keyboard: KeyboardType? = null, set: (String) -> Unit) =
+    Field(stringResource(label), value, keyboard = keyboard, error = c.errorField == field, set = set)
 
 @Composable
-internal fun VictronCard(c: SettingsController) {
+internal fun VictronPage(c: SettingsController, onBack: () -> Unit) = SettingsDetail(stringResource(R.string.settings_victron), onBack) {
     val off = c.setupBusy || c.victronBusy || c.fwBusy
     WebastoCard {
-        CardTitle(stringResource(R.string.settings_victron))
-        Field(stringResource(R.string.settings_victron_key), c.victronKey, mono = true, enabled = !off) { c.victronKey = it }
-        PrimaryButton(stringResource(R.string.settings_victron_send), enabled = !off) { c.sendVictron(false) }
-        DangerButton(stringResource(R.string.settings_victron_clear), enabled = !off) { c.sendVictron(true) }
         MutedText(stringResource(R.string.settings_victron_hint))
+        Field(stringResource(R.string.settings_victron_key), c.victronKey, mono = true, enabled = !off) { c.victronKey = it }
+        PrimaryButton(stringResource(R.string.settings_victron_send), full, enabled = !off) { c.sendVictron(false) }
+        DangerButton(stringResource(R.string.settings_victron_clear), full, enabled = !off) { c.sendVictron(true) }
         LineText(c.victronLine)
     }
 }
 
 @Composable
-internal fun LogCard(c: SettingsController, session: DeviceSession?) {
+internal fun LogPage(c: SettingsController, session: DeviceSession?, onBack: () -> Unit) {
     val busy = session.observe(false) { this.busy }
     DisposableEffect(session) { onDispose { c.logReset() } }
     val shown = remember(c.logLines, c.logFilter) { filterLines(c.logLines, c.logFilter) }
     val scroll = rememberScrollState()
     LaunchedEffect(shown.size) { scroll.scrollTo(scroll.maxValue) }
-    WebastoCard {
-        CardTitle(stringResource(R.string.settings_log))
-        PrimaryButton(stringResource(if (c.logOn) R.string.settings_log_stop else R.string.settings_log_start)) { c.toggleLog() }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SecondaryButton("status", Modifier.weight(1f), enabled = c.logOn && !busy) { c.sendConsole("status") }
-            SecondaryButton("can", Modifier.weight(1f), enabled = c.logOn && !busy) { c.sendConsole("can") }
-            DangerButton("can wake", enabled = c.logOn && !busy) { c.sendConsole("can wake") }
+    val col = WebastoColors.current
+    SettingsDetail(stringResource(R.string.settings_log), onBack) {
+        WebastoCard {
+            PrimaryButton(stringResource(if (c.logOn) R.string.settings_log_stop else R.string.settings_log_start), full) { c.toggleLog() }
+            MutedText(stringResource(R.string.settings_log_hint))
         }
-        Field(stringResource(R.string.settings_log_console), c.consoleText, mono = true, enabled = c.logOn) { c.consoleText = it }
-        SecondaryButton(stringResource(R.string.settings_log_send), enabled = c.logOn && !busy && c.consoleText.isNotBlank()) {
-            c.sendConsole(c.consoleText)
-            c.consoleText = ""
+        WebastoCard {
+            CardTitle(stringResource(R.string.settings_log_console_title))
+            Row(full, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SecondaryButton("status", Modifier.weight(1f), enabled = c.logOn && !busy) { c.sendConsole("status") }
+                SecondaryButton("can", Modifier.weight(1f), enabled = c.logOn && !busy) { c.sendConsole("can") }
+                DangerButton("can wake", Modifier.weight(1f), enabled = c.logOn && !busy) { c.sendConsole("can wake") }
+            }
+            Field(stringResource(R.string.settings_log_console), c.consoleText, mono = true, enabled = c.logOn) { c.consoleText = it }
+            SecondaryButton(stringResource(R.string.settings_log_send), full, enabled = c.logOn && !busy && c.consoleText.isNotBlank()) {
+                c.sendConsole(c.consoleText)
+                c.consoleText = ""
+            }
+            LineText(c.consoleLine)
         }
-        LineText(c.consoleLine)
-        Field(stringResource(R.string.settings_log_filter), c.logFilter, mono = true) { c.logFilter = it }
-        Box(Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(scroll)) {
-            Text(shown.joinToString("\n"), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 12.sp))
+        WebastoCard {
+            Field(stringResource(R.string.settings_log_filter), c.logFilter, mono = true) { c.logFilter = it }
+            val shape = RoundedCornerShape(WebastoDims.inputRadius)
+            Box(full.heightIn(min = 120.dp, max = 360.dp).background(col.bg, shape).border(1.dp, col.border, shape).verticalScroll(scroll).padding(10.dp)) {
+                Text(shown.joinToString("\n"), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 12.sp))
+            }
         }
-        MutedText(stringResource(R.string.settings_log_hint))
     }
 }
 
 @Composable
-internal fun FirmwareCard(c: SettingsController, info: Info?, session: DeviceSession?) {
+internal fun FirmwarePage(c: SettingsController, info: Info?, session: DeviceSession?, onBack: () -> Unit) {
     val busy = session.observe(false) { this.busy }
     var ask by remember { mutableStateOf(false) }
-    WebastoCard {
-        CardTitle(stringResource(R.string.settings_firmware))
-        info?.let {
-            val role = stringResource(if (it.role == Role.SENDER) R.string.settings_role_sender else R.string.settings_role_receiver)
-            MutedText(stringResource(R.string.settings_firmware_info, role, it.fw.ifEmpty { "?" }))
+    SettingsDetail(stringResource(R.string.settings_firmware), onBack) {
+        WebastoCard {
+            info?.let {
+                val role = stringResource(if (it.role == Role.SENDER) R.string.settings_role_sender else R.string.settings_role_receiver)
+                Text(stringResource(R.string.settings_firmware_info, role, it.fw.ifEmpty { "?" }), style = MaterialTheme.typography.titleSmall)
+            }
+            MutedText(stringResource(R.string.settings_firmware_hint))
+            PrimaryButton(stringResource(R.string.settings_firmware_run), full, enabled = !c.fwBusy && !c.setupBusy && !busy) { ask = true }
+            LineText(c.fwLine)
         }
-        PrimaryButton(stringResource(R.string.settings_firmware_run), enabled = !c.fwBusy && !c.setupBusy && !busy) { ask = true }
-        MutedText(stringResource(R.string.settings_firmware_hint))
-        LineText(c.fwLine)
     }
     if (ask) ConfirmDialog(
         stringResource(R.string.settings_firmware_title), stringResource(R.string.settings_firmware_text), stringResource(R.string.settings_firmware_ok),
@@ -161,42 +187,68 @@ internal fun FirmwareCard(c: SettingsController, info: Info?, session: DeviceSes
     )
 }
 
+private enum class TxMode { AUTO, FIXED }
+
+// TX power: the level in large type, then Auto or a fixed level. Auto sends at once. A fixed level is picked with the
+// quick levels (they send at once) or the slider and Setzen. Levels above the legal 10 dBm ask first.
 @Composable
-internal fun TxCard(c: SettingsController, session: DeviceSession?, state: ConnState) {
+internal fun TxPage(c: SettingsController, session: DeviceSession?, state: ConnState, onBack: () -> Unit) {
     val status = session.observe<StatusSample?>(null) { this.status }
     val busy = session.observe(false) { this.busy }
     val connected = state is ConnState.Ready
     val st = status?.status
     val tx = txControlState(st?.txDbm, c.txPending, connected, busy || c.txBusy, st?.txAuto == true)
     var confirm by remember { mutableStateOf<Int?>(null) }
+    var manual by rememberSaveable { mutableStateOf(false) }
     val dec = if (Locale.getDefault().language == "de") ',' else '.'
     fun request(dbm: Int) { if (txStep(dbm) == TxStep.CONFIRM) confirm = dbm else c.sendTx(dbm) }
-    WebastoCard {
-        CardTitle(stringResource(R.string.settings_tx))
-        MutedText(stringResource(R.string.settings_tx_device, if (connected) stringResource(if (session?.role == Role.SENDER) R.string.settings_role_sender else R.string.settings_role_receiver) else "-"))
-        val value = if (tx.auto && c.txPending == null) stringResource(R.string.settings_tx_auto_now, tx.value) else stringResource(R.string.settings_tx_dbm, tx.value)
-        Text(value + " · " + Commands.txMilliwattText(tx.value, dec) + " mW", style = WebastoType.value)
-        if (tx.aboveLegal) Text(stringResource(R.string.settings_tx_over), color = WebastoColors.current.err)
-        val col = WebastoColors.current
-        Slider(
-            value = tx.value.toFloat(), onValueChange = { c.txPending = it.roundToInt() }, enabled = !tx.disabled,
-            valueRange = Commands.TX_DBM_MIN.toFloat()..Commands.TX_DBM_MAX.toFloat(), steps = Commands.TX_DBM_MAX - Commands.TX_DBM_MIN - 1,
-            colors = SliderDefaults.colors(thumbColor = col.accent, activeTrackColor = col.accent, inactiveTrackColor = col.border),
-        )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ChipButton(stringResource(R.string.settings_tx_chip_auto), tx.autoPressed, !tx.autoDisabled, Modifier.weight(1f)) { request(0) }
-            for (chip in tx.chips) {
-                val label = when (chip.dbm) {
-                    2 -> stringResource(R.string.settings_tx_chip_min)
-                    10 -> stringResource(R.string.settings_tx_chip_default)
-                    else -> stringResource(R.string.settings_tx_chip_power)
-                }
-                ChipButton(label, chip.pressed, !chip.disabled, Modifier.weight(1f)) { request(chip.dbm) }
-            }
+    val auto = tx.autoPressed && !manual
+    val col = WebastoColors.current
+    SettingsDetail(stringResource(R.string.settings_tx_title), onBack) {
+        WebastoCard {
+            MutedText(stringResource(R.string.settings_tx_device, if (connected) stringResource(if (session?.role == Role.SENDER) R.string.settings_role_sender else R.string.settings_role_receiver) else "-"))
+            Text(stringResource(R.string.settings_tx_dbm, tx.value), style = WebastoType.target)
+            val current = tx.current
+            MutedText(
+                "≈ " + Commands.txMilliwattText(tx.value, dec) + " mW" +
+                    (if (tx.auto && c.txPending == null) " · " + stringResource(R.string.settings_tx_auto_now, tx.value) else "") +
+                    (if (current != null && current != tx.value) " · " + stringResource(R.string.settings_tx_current, current) else ""),
+            )
+            if (tx.aboveLegal) Text(stringResource(R.string.settings_tx_over), color = col.err)
+            if (!connected) MutedText(stringResource(R.string.settings_tx_offline))
         }
-        PrimaryButton(stringResource(R.string.settings_tx_set), enabled = tx.canSet) { request(tx.value) }
+        WebastoCard {
+            SegmentedChoice(
+                listOf(TxMode.AUTO to stringResource(R.string.settings_tx_chip_auto), TxMode.FIXED to stringResource(R.string.settings_tx_mode_fixed)),
+                if (!connected) null else if (auto) TxMode.AUTO else TxMode.FIXED, enabled = !tx.autoDisabled,
+            ) {
+                if (it == TxMode.AUTO) { manual = false; if (!tx.autoPressed) request(0) } else manual = true
+            }
+            if (!auto) {
+                Slider(
+                    value = tx.value.toFloat(), onValueChange = { c.txPending = it.roundToInt() }, enabled = !tx.disabled,
+                    valueRange = Commands.TX_DBM_MIN.toFloat()..Commands.TX_DBM_MAX.toFloat(), steps = Commands.TX_DBM_MAX - Commands.TX_DBM_MIN - 1,
+                    colors = SliderDefaults.colors(thumbColor = col.accent, activeTrackColor = col.accent, inactiveTrackColor = col.border, activeTickColor = col.accentText, inactiveTickColor = col.muted),
+                )
+                Row(full, horizontalArrangement = Arrangement.SpaceBetween) {
+                    MutedText(stringResource(R.string.settings_tx_dbm, Commands.TX_DBM_MIN))
+                    MutedText(stringResource(R.string.settings_tx_dbm, Commands.TX_DBM_MAX))
+                }
+                SegmentedChoice(
+                    tx.chips.map { chip ->
+                        chip.dbm to when (chip.dbm) {
+                            2 -> stringResource(R.string.settings_tx_chip_min)
+                            10 -> stringResource(R.string.settings_tx_chip_default)
+                            else -> stringResource(R.string.settings_tx_chip_power)
+                        }
+                    },
+                    tx.chips.firstOrNull { it.pressed }?.dbm, enabled = !tx.disabled,
+                ) { request(it) }
+                PrimaryButton(stringResource(R.string.settings_tx_set), full, enabled = tx.canSet) { request(tx.value) }
+            }
+            LineText(c.txLine)
+        }
         MutedText((if (connected && tx.current == null) stringResource(R.string.settings_tx_no_display) + " " else "") + stringResource(R.string.settings_tx_hint))
-        LineText(c.txLine)
     }
     confirm?.let { dbm ->
         ConfirmDialog(
@@ -206,10 +258,4 @@ internal fun TxCard(c: SettingsController, session: DeviceSession?, state: ConnS
             { confirm = null; c.sendTx(dbm) }, { confirm = null },
         )
     }
-}
-
-// A quick choice of the TX card: accent while it is the current setting.
-@Composable
-private fun ChipButton(text: String, pressed: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    if (pressed) PrimaryButton(text, modifier, enabled, onClick) else SecondaryButton(text, modifier, enabled, onClick)
 }
