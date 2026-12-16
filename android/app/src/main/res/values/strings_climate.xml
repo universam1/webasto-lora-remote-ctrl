@@ -1,5 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="climate_title">Klima</string>
-    <string name="climate_placeholder">Die Klimasteuerung folgt.</string>
+    <string name="climate_none">Keine Klima-Sitzung</string>
+    <string name="climate_choose">Wähle Ziel und Dauer und starte eine Sitzung.</string>
+    <string name="climate_target_sub">Ziel %1$d °C</string>
+    <string name="climate_until">bis %1$s</string>
+    <string name="ring_left">noch</string>
+    <string name="ring_off">aus</string>
+    <string name="ring_hours">%1$s h</string>
+    <string name="ring_desc">Klima-Sitzung noch %1$s</string>
+    <string name="presets_title">Schnellauswahl</string>
+    <string name="preset_comfort">Komfort</string>
+    <string name="preset_eco">Eco</string>
+    <string name="preset_frost">Frostschutz</string>
+    <string name="preset_fmt">%1$s %2$d °C / %3$d h</string>
+    <string name="target_title">Zieltemperatur</string>
+    <string name="target_dec">Zieltemperatur senken</string>
+    <string name="target_inc">Zieltemperatur erhöhen</string>
+    <string name="target_value">%1$d °C</string>
+    <string name="session_title">Neue Sitzung: %1$s</string>
+    <string name="fine_adjust">Feineinstellung</string>
+    <string name="btn_climate_on">Klima starten</string>
+    <string name="btn_climate_off">Klima aus</string>
+    <string name="climate_hint">So lange hält die Klima-Sitzung die Zieltemperatur. Sie startet die Heizung, sobald es innen kälter wird. Wie lange ein einzelner Heizlauf dauert, legt das Dachbedienteil fest, meist 30 Minuten.</string>
+    <string name="dur_h">%1$d h</string>
+    <string name="dur_h_min">%1$d h %2$d min</string>
+    <string name="dur_min">%1$d min</string>
 </resources>

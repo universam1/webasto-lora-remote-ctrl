@@ -1,5 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="climate_title">Climate</string>
-    <string name="climate_placeholder">Climate control is coming.</string>
+    <string name="climate_none">No climate session</string>
+    <string name="climate_choose">Choose a target and a duration and start a session.</string>
+    <string name="climate_target_sub">Target %1$d °C</string>
+    <string name="climate_until">until %1$s</string>
+    <string name="ring_left">left</string>
+    <string name="ring_off">off</string>
+    <string name="ring_hours">%1$s h</string>
+    <string name="ring_desc">Climate session: %1$s left</string>
+    <string name="presets_title">Quick select</string>
+    <string name="preset_comfort">Comfort</string>
+    <string name="preset_eco">Eco</string>
+    <string name="preset_frost">Frost protection</string>
+    <string name="preset_fmt">%1$s %2$d °C / %3$d h</string>
+    <string name="target_title">Target temperature</string>
+    <string name="target_dec">Lower target temperature</string>
+    <string name="target_inc">Raise target temperature</string>
+    <string name="target_value">%1$d °C</string>
+    <string name="session_title">New session: %1$s</string>
+    <string name="fine_adjust">Fine adjustment</string>
+    <string name="btn_climate_on">Start climate</string>
+    <string name="btn_climate_off">Climate off</string>
+    <string name="climate_hint">The climate session holds the target temperature for this long. It starts the heater as soon as it gets colder inside. How long a single heating run lasts is set by the roof unit, usually 30 minutes.</string>
+    <string name="dur_h">%1$d h</string>
+    <string name="dur_h_min">%1$d h %2$d min</string>
+    <string name="dur_min">%1$d min</string>
 </resources>
