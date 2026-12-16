@@ -787,7 +787,12 @@ class GattSession(
             finishAnswered = true
             log("OTA finish ok=${o.ok} failure=${o.failure} code=${o.result?.result}")
             if (o.ok) return OtaResult(true, OtaStage.FINISH, null, null, null, bulk = r)
-            // No answer because the link dropped or ran out of time: the device may have installed the image.
+            // No answer on a link that is still up: the device does not install, so close the transfer and fail.
+            if (o.result == null && o.failure == CommandFailure.TIMEOUT && isReady()) {
+                withContext(NonCancellable) { sendFrame({ id -> Commands.bulkAbort(id) }, null, 5_000, ofDownload = true) {} }
+                return OtaResult(false, OtaStage.FINISH, BulkFailure.TIMEOUT, null, o.failure?.name, bulk = r)
+            }
+            // The link dropped (or went away while waiting): the device may have installed the image.
             val unconfirmed = o.result == null && (o.failure == CommandFailure.DISCONNECTED || o.failure == CommandFailure.TIMEOUT)
             return OtaResult(false, OtaStage.FINISH, bulkFailure(o), o.result?.result, o.failure?.name, unconfirmed = unconfirmed, bulk = r)
         } finally {

@@ -9,6 +9,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import webasto.protocol.Ota
 
@@ -35,9 +36,26 @@ class OtaReleaseTest {
 
     private class FakeHttp(val files: MutableMap<String, ByteArray>) : Http {
         val calls = mutableListOf<String>()
-        override fun get(url: String, accept: String, maxBytes: Int): ByteArray {
+        val limits = mutableMapOf<String, Int>()
+        override fun get(url: String, accept: String, maxBytes: Int, call: HttpCall): ByteArray {
             calls.add(url)
-            return files[url] ?: throw IOException("HTTP 404")
+            limits[url] = maxBytes
+            val b = files[url] ?: throw IOException("HTTP 404")
+            if (b.size > maxBytes) throw IOException("too large")
+            return b
+        }
+    }
+
+    // Blocks like a stalled socket until the call is cancelled.
+    private class StalledHttp(val inner: Http, val stallUrl: String) : Http {
+        val started = java.util.concurrent.CountDownLatch(1)
+        val cancelled = java.util.concurrent.CountDownLatch(1)
+        override fun get(url: String, accept: String, maxBytes: Int, call: HttpCall): ByteArray {
+            if (url != stallUrl) return inner.get(url, accept, maxBytes, call)
+            call.onCancel { cancelled.countDown() }
+            started.countDown()
+            cancelled.await()
+            throw IOException("cancelled")
         }
     }
 
@@ -150,5 +168,50 @@ class OtaReleaseTest {
         val src = source(FakeHttp(files()), cache)
         src.image(src.latest(), Ota.ROLE_RECEIVER)
         assertEquals(listOf("2.24.0-receiver.z"), cache.list().orEmpty().toList())
+    }
+
+    @Test
+    fun theFileNameMustBeTheOneOfTheRole() {
+        fun kind(man: String) = assertFailsWith<OtaFetchException> { runBlocking { source(FakeHttp(files(man = man))).latest() } }.kind
+        // The sender entry names the receiver file, and other names.
+        assertEquals(OtaFetch.BAD_MANIFEST, kind(manifest(sender = true).replace("\"sender.bin.z\"", "\"receiver.bin.z\"")))
+        assertEquals(OtaFetch.BAD_MANIFEST, kind(manifest().replace("\"receiver.bin.z\"", "\"other.bin.z\"")))
+        assertEquals(OtaFetch.BAD_MANIFEST, kind(manifest().replace("\"receiver.bin.z\"", "\"\"")))
+    }
+
+    @Test
+    fun theDownloadIsBoundedByTheWireSizeOfTheEntryPlusOne() {
+        val http = FakeHttp(files())
+        val src = source(http)
+        runBlocking { src.image(src.latest(), Ota.ROLE_RECEIVER) }
+        assertEquals(wire.size + 1, http.limits["https://example.org/dl/receiver.bin.z"])
+
+        // One byte too many is read and refused by the size check, more is cut off by the limit.
+        val one = source(FakeHttp(files(z = wire + byteArrayOf(0))), File(dir, "cache5"))
+        assertEquals(OtaFetch.BAD_FILE, assertFailsWith<OtaFetchException> { runBlocking { one.image(one.latest(), Ota.ROLE_RECEIVER) } }.kind)
+        val two = source(FakeHttp(files(z = wire + byteArrayOf(0, 0))), File(dir, "cache6"))
+        assertEquals(OtaFetch.NETWORK, assertFailsWith<OtaFetchException> { runBlocking { two.image(two.latest(), Ota.ROLE_RECEIVER) } }.kind)
+    }
+
+    @Test
+    fun aStalledDownloadEndsAtTheDeadline() {
+        val http = StalledHttp(FakeHttp(files()), "https://example.org/dl/receiver.bin.z")
+        val src = GithubOtaSource(File(dir, "cache7"), http, latestUrl, Dispatchers.IO, imageDeadlineMs = 300)
+        val e = assertFailsWith<OtaFetchException> { runBlocking { src.image(src.latest(), Ota.ROLE_RECEIVER) } }
+        assertEquals(OtaFetch.NETWORK, e.kind)
+        assertTrue(http.cancelled.await(5, java.util.concurrent.TimeUnit.SECONDS), "the deadline disconnected the call")
+    }
+
+    @Test
+    fun cancellingTheCallerDisconnectsTheDownload() = runBlocking {
+        val http = StalledHttp(FakeHttp(files()), "https://example.org/dl/receiver.bin.z")
+        val src = GithubOtaSource(File(dir, "cache8"), http, latestUrl, Dispatchers.IO)
+        val offer = src.latest()
+        val job = launch(Dispatchers.Default) { src.image(offer, Ota.ROLE_RECEIVER) }
+        assertTrue(http.started.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        job.cancel()
+        assertTrue(http.cancelled.await(5, java.util.concurrent.TimeUnit.SECONDS), "the hook of the call ran")
+        job.join()
+        assertTrue(job.isCancelled)
     }
 }

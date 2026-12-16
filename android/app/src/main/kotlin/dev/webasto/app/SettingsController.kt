@@ -432,7 +432,7 @@ class SettingsController private constructor(private val app: Context) {
         val held = AtomicReference<String?>(null)
         otaRunner.install(i?.fw, i?.role, release = { held.getAndSet(null)?.let { owner.releaseVisit(it) } }) {
             // Not cancellable: a hold taken after a cancel would never be given back.
-            withContext(Dispatchers.IO + NonCancellable) { runCatching { owner.acquireVisit(address) }.getOrNull() }?.also { held.set(address) }
+            withContext(Dispatchers.IO + NonCancellable) { runCatching { owner.acquireVisit(address) }.getOrNull()?.also { held.set(address) } }
         }
     }
 

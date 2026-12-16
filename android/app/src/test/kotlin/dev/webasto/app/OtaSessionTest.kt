@@ -386,4 +386,56 @@ class OtaSessionTest {
         r.finished()
         assertNotNull(rx.otaInstalled)
     }
+
+    @Test
+    fun theUnitOfTheSessionDecidesWhetherItIsAnUpdate() = runTest {
+        // The tap saw 2.15.0, the unit behind the link already runs the release.
+        val rx = FakeReceiver(k, fw = "2.99.0")
+        val s = ready(session(rx), rx)
+        val r = runner(FakeSource.of("2.99.0", testImage(30_000)))
+        r.install("2.15.0", Role.RECEIVER) { s }
+        val st = r.finished()
+        assertEquals(OtaRun.IDLE, st.run)
+        assertEquals(R.string.ota_current, st.message.resId())
+        assertTrue(rx.otaOps().isEmpty())
+    }
+
+    @Test
+    fun theInstallLoadsTheNewestReleaseAgainInsteadOfTheOneOfTheCheck() = runTest {
+        val rx = FakeReceiver(k)
+        val s = ready(session(rx), rx)
+        val old = testImage(30_000)
+        val newer = Bulk.payload(40_000, seed = 9, image = true)
+        val src = FakeSource.of("2.98.0", old)
+        val r = runner(src)
+        r.check("2.15.0", Role.RECEIVER)
+        r.state.first { it.latest == "2.98.0" && it.run == OtaRun.IDLE }
+        assertEquals(1, src.latestCalls)
+
+        val fresh = FakeSource.of("2.99.0", newer)
+        src.offer = fresh.offer
+        src.images.putAll(fresh.images)
+        r.install("2.15.0", Role.RECEIVER) { s }
+        assertEquals(OtaRun.DONE, r.finished().run)
+        assertEquals(2, src.latestCalls)
+        assertContentEquals(newer, rx.otaInstalled)
+    }
+
+    @Test
+    fun aFinishThatIsNotAnsweredOnALiveLinkIsAFailureWithAbort() = runTest {
+        val rx = FakeReceiver(k)
+        val s = ready(session(rx), rx)
+        rx.handler = { op, _, args -> op == Proto.OP_BULK && args[0].toInt() == 3 }
+        val r = runner(FakeSource.of("2.99.0", testImage(30_000)), reconnectMs = 90_000)
+        var released = 0
+        r.install("2.15.0", Role.RECEIVER, { released++ }) { s }
+        val st = r.finished()
+        assertEquals(OtaRun.FAILED, st.run)
+        assertEquals(R.string.ota_err_timeout, st.message.resId())
+        assertEquals(1, rx.aborts)
+        assertTrue(currentTime < 60_000, "no wait for the reconnect, took $currentTime ms")
+        assertEquals(1, released)
+        assertFalse(s.busy.value)
+        assertNull(rx.otaInstalled)
+    }
 }

@@ -114,7 +114,7 @@ class Engine : public BleServer::BulkSink {
   }
 
   uint8_t openClaimed(uint8_t mode, uint32_t total, uint16_t window, const ota::Start* p) {
-    if (fwu::blocked() || fwu::active()) return (uint8_t)CmdResult::Busy;  // heater runs, update or setup in progress
+    if (fwu::blocked() || fwu::busy()) return (uint8_t)CmdResult::Busy;  // heater runs, update (also while it restarts) or setup in progress
     const bool update = mode == kModeUpdate;
     const bool flash = update || mode == ble::BULK_MODE_FLASH;
     const bool zlib = update && p->zlib();
@@ -325,6 +325,22 @@ class Engine : public BleServer::BulkSink {
       blelog::logf("[ota] image validation failed: %s\n", esp_err_to_name(e));
       return e == ESP_ERR_OTA_VALIDATE_FAILED ? (uint8_t)CmdResult::Unsupported : (uint8_t)CmdResult::LowMemory;
     }
+    esp_app_desc_t running = {}, image = {};
+    const esp_partition_t* self = esp_ota_get_running_partition();
+    if (!self || esp_ota_get_partition_description(self, &running) != ESP_OK ||
+        esp_ota_get_partition_description(part_, &image) != ESP_OK || !ota::sameBuild(running.project_name, image.project_name)) {
+      blelog::logf("[ota] role mismatch: running=%.32s image=%.32s\n", running.project_name, image.project_name);
+      return (uint8_t)CmdResult::Unsupported;
+    }
+    // A closed link, an abort or the heater starting while the image was verified ends the update here.
+    if (abort_.load()) {
+      blelog::logf("[ota] aborted before the boot partition was set\n");
+      return (uint8_t)CmdResult::Busy;
+    }
+    if (fwu::blocked()) {
+      blelog::logf("[ota] heater or setup became active, boot partition not set\n");
+      return (uint8_t)CmdResult::Busy;
+    }
     e = esp_ota_set_boot_partition(part_);
     if (e != ESP_OK) {
       blelog::logf("[ota] set boot partition failed: %s\n", esp_err_to_name(e));
@@ -435,9 +451,9 @@ class Engine : public BleServer::BulkSink {
     const bool aborted = abort_.load();
     open_.store(false);
     while (inCb_.load()) vTaskDelay(1);  // a frame may still be inside the host callback
-    blelog::logf("[bulk] end result=%d bytes=%u rxMs=%u flashMs=%u drops=%u%s\n", result, (unsigned)rx_.expected(),
-                 (unsigned)rx_.rxMs(), (unsigned)((flashW_.us + 500) / 1000), (unsigned)ring_.dropped(),
-                 aborted ? " (aborted)" : "");
+    blelog::logf("[bulk] end result=%d bytes=%u rxMs=%u flashMs=%u drops=%u stackFree=%u%s\n", result,
+                 (unsigned)rx_.expected(), (unsigned)rx_.rxMs(), (unsigned)((flashW_.us + 500) / 1000),
+                 (unsigned)ring_.dropped(), (unsigned)uxTaskGetStackHighWaterMark(nullptr), aborted ? " (aborted)" : "");
     release();
     if (!aborted && result >= 0) {
       forced_.store(result != (int)CmdResult::Ok);

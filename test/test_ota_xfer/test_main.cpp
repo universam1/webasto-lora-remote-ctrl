@@ -3,6 +3,8 @@
 #include <string.h>
 #include <vector>
 #include "../../lib/webasto_core/ota_xfer.h"
+#include "tinfl/tinfl.h"
+#include "zlib_vector.h"
 
 using namespace wh::ota;
 
@@ -433,6 +435,121 @@ void test_error_text_exists() {
   TEST_ASSERT_TRUE(strlen(errText(Err::Trailing)) > 0);
 }
 
+void test_same_build() {
+  TEST_ASSERT_TRUE(sameBuild("webasto_receiver", "webasto_receiver"));
+  TEST_ASSERT_TRUE(sameBuild("webasto_sender", "webasto_sender"));
+  TEST_ASSERT_FALSE(sameBuild("webasto_receiver", "webasto_sender"));
+  TEST_ASSERT_FALSE(sameBuild("webasto_sender", "webasto_receiver"));
+  TEST_ASSERT_FALSE(sameBuild("webasto_receiver", "webasto_receiver_wbus"));  // CAN receiver image onto a W-BUS receiver
+  TEST_ASSERT_FALSE(sameBuild("webasto_receiver_wbus", "webasto_receiver"));
+  TEST_ASSERT_FALSE(sameBuild("", ""));
+  TEST_ASSERT_FALSE(sameBuild(nullptr, "webasto_receiver"));
+  TEST_ASSERT_FALSE(sameBuild("webasto_receiver", nullptr));
+  // fixed 32 byte field without a terminator: compared over all 32 bytes
+  char a[kProjectNameLen], b[kProjectNameLen];
+  memset(a, 'x', sizeof a);
+  memset(b, 'x', sizeof b);
+  TEST_ASSERT_TRUE(sameBuild(a, b));
+  b[31] = 'y';
+  TEST_ASSERT_FALSE(sameBuild(a, b));
+}
+
+// The real tinfl_decompress (miniz 2.x, tinfl/) behind the same Step shape as the ROM wrapper in
+// lib/common/bulk_task.cpp (TinflStep), fed with a Python zlib level 9 stream.
+struct RealStep {
+  tinfl_decompressor d;
+  RealStep() { tinfl_init(&d); }
+  Step step(const uint8_t* in, size_t* inLen, uint8_t* dict, uint8_t* out, size_t* outLen) {
+    const tinfl_status s = tinfl_decompress(&d, in, inLen, dict, out, outLen, TINFL_FLAG_PARSE_ZLIB_HEADER | TINFL_FLAG_HAS_MORE_INPUT);
+    switch (s) {
+      case TINFL_STATUS_DONE: return Step::Done;
+      case TINFL_STATUS_NEEDS_MORE_INPUT: return Step::NeedInput;
+      case TINFL_STATUS_HAS_MORE_OUTPUT: return Step::MoreOutput;
+      default: return Step::Error;
+    }
+  }
+};
+
+struct RealRig {
+  RealStep step;
+  FakeHash h;
+  FakeFlash f;
+  uint8_t sector[kSector];
+  uint8_t dict[kDictSize];
+  ImagePipe<FakeHash, FakeFlash> pipe;
+  Inflater<RealStep, ImagePipe<FakeHash, FakeFlash>> inf;
+  void begin(uint32_t imageSize) {
+    pipe.begin(&h, &f, sector, imageSize);
+    inf.begin(&step, &pipe, dict);
+  }
+};
+
+static std::vector<uint8_t> zImage() {
+  uint32_t x = 12345;
+  uint8_t blk[300];
+  for (auto& b : blk) {
+    x = x * 1103515245u + 12345u;
+    b = (uint8_t)(x >> 16);
+  }
+  std::vector<uint8_t> v(kZImageSize);
+  for (size_t i = 0; i < v.size(); ++i) v[i] = blk[i % 300];
+  return v;
+}
+
+static Err feedZ(RealRig& r, const uint8_t* z, size_t n, size_t chunk) {
+  for (size_t pos = 0; pos < n; pos += chunk) {
+    const size_t k = n - pos < chunk ? n - pos : chunk;
+    const Err e = r.inf.feed(z + pos, k);
+    if (e != Err::None) return e;
+  }
+  return Err::None;
+}
+
+void test_real_tinfl_python_zlib_stream() {
+  const auto img = zImage();
+  for (size_t chunk : {236u, 1u, 17u, 240u, 4096u, (unsigned)sizeof kZStream}) {
+    static RealRig r;
+    r = RealRig();
+    r.begin((uint32_t)kZImageSize);
+    TEST_ASSERT_TRUE(feedZ(r, kZStream, sizeof kZStream, chunk) == Err::None);
+    TEST_ASSERT_TRUE(r.inf.done());
+    TEST_ASSERT_TRUE(r.inf.finish() == Err::None);
+    TEST_ASSERT_TRUE(r.pipe.finish() == Err::None);
+    TEST_ASSERT_EQUAL_UINT32(kZImageSize, r.pipe.written());
+    TEST_ASSERT_TRUE(r.f.data == img);  // the image is 3.6 times the dictionary, so the circular buffer wrapped
+    TEST_ASSERT_TRUE(r.h.bytes == img);
+  }
+}
+
+void test_real_tinfl_damaged_streams() {
+  static RealRig r;
+  // truncated: the stream does not end
+  r = RealRig();
+  r.begin((uint32_t)kZImageSize);
+  TEST_ASSERT_TRUE(feedZ(r, kZStream, sizeof kZStream - 10, 236) == Err::None);
+  TEST_ASSERT_TRUE(r.inf.finish() == Err::Incomplete);
+  // a flipped bit in the Huffman data or in the adler32 trailer is an error, never a clean end
+  for (size_t at : {sizeof kZStream / 2, sizeof kZStream - 1}) {
+    std::vector<uint8_t> z(kZStream, kZStream + sizeof kZStream);
+    z[at] ^= 0x10;
+    r = RealRig();
+    r.begin((uint32_t)kZImageSize);
+    const Err e = feedZ(r, z.data(), z.size(), 236);
+    TEST_ASSERT_TRUE(e != Err::None || r.inf.finish() != Err::None || r.h.bytes != zImage());
+    TEST_ASSERT_FALSE(e == Err::None && r.inf.done() && r.h.bytes == zImage());
+  }
+  // image smaller than the stream produces
+  r = RealRig();
+  r.begin((uint32_t)kZImageSize - 1);
+  TEST_ASSERT_TRUE(feedZ(r, kZStream, sizeof kZStream, 236) == Err::Size);
+  // bytes after the zlib trailer
+  std::vector<uint8_t> z(kZStream, kZStream + sizeof kZStream);
+  z.push_back(0);
+  r = RealRig();
+  r.begin((uint32_t)kZImageSize);
+  TEST_ASSERT_TRUE(feedZ(r, z.data(), z.size(), 236) == Err::Trailing);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_start_layout_is_44_bytes);
@@ -459,5 +576,8 @@ int main() {
   RUN_TEST(test_inflate_trailing_bytes);
   RUN_TEST(test_inflate_no_progress_does_not_spin);
   RUN_TEST(test_error_text_exists);
+  RUN_TEST(test_same_build);
+  RUN_TEST(test_real_tinfl_python_zlib_stream);
+  RUN_TEST(test_real_tinfl_damaged_streams);
   return UNITY_END();
 }

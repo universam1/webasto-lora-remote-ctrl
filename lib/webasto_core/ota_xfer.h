@@ -59,6 +59,15 @@ inline uint8_t parseStart(const uint8_t* a, size_t n, uint8_t ownRoleByte, Start
   return (uint8_t)CmdResult::Ok;
 }
 
+// The app descriptor of an image names its build (project_name, 32 bytes, set per environment in CMakeLists.txt:
+// webasto_receiver for CAN receivers, webasto_receiver_wbus, webasto_sender). An image goes onto a device only when
+// the name equals the one of the running image. An unreadable or empty name never matches.
+constexpr size_t kProjectNameLen = 32;
+inline bool sameBuild(const char* running, const char* image) {
+  if (!running || !image || running[0] == '\0') return false;
+  return strncmp(running, image, kProjectNameLen) == 0;
+}
+
 inline bool fitsSlot(const Start& s, uint32_t slotSize) { return s.imageSize <= slotSize; }
 
 // Phase of one update, owned by the bulk task. Receiving until every wire byte is in and written, then it waits

@@ -22,6 +22,8 @@ uint8_t requestMenu();
 bool blocked();
 
 bool active();
+// true from the start of a run until the restart, also in stage Installed (active() is false there).
+bool busy();
 Stage stage();
 uint32_t progressKb();
 uint32_t finishedSeq();  // counts finished runs, for the display

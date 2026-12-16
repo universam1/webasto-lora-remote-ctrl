@@ -31,7 +31,7 @@ What the firmware decides on its own: which builds exist, how the receiver and s
 | `wbusTask` | 1 | 4 | 6144 (`kStackWbus`) | 10 ms | `Serial2` (W-BUS build) |
 | `loraTask` | 1 | 4 | 5120 (`kStackLora`) | 10 ms | SX1276 and SPI |
 | `ctrlTask` | 1 | 3 | 6144 (`kStackCtrl`) | 100 ms | DS18B20 (OneWire), NVS, battery ADC, climate controller, command router |
-| `bleTask` | 0 | 2 | 4096 (`kStackBle`) | 100 ms | NimBLE server API, Victron scan results (`src/receiver/victron_scan.cpp`) |
+| `bleTask` | 0 | 2 | 8192 (`kStackBle`) | 100 ms | NimBLE server API, Victron scan results (`src/receiver/victron_scan.cpp`) |
 | `bulkTask` | 1 | 2 | 4096 (`kStackBulk`), 8192 for an update (`kStackBulkOta`) | event driven, 5 ms poll | BLE bulk transfer and update over BLE: CRC, inflate, SHA-256, OTA slot writes; exists only while a transfer is open; the sender runs the same task from `lib/common/bulk_task.cpp` ([ble.md](ble.md), section Bulk transfer) |
 | `netTask` | 0 | 2 | 7168 (`kStackNet`) | 50 ms | WiFi and MQTT client |
 | `powerTask` | 0 | 2 | 3072 (`kStack` in `power_task.cpp`) | 200 ms | Power state, light sleep, wake sources |
@@ -50,7 +50,7 @@ Data flow:
 
 ### Sender
 
-The sender has no task per hardware. The main loop (`senderLoopOnce()` in `src/sender/main.cpp`, on the Arduino `loopTask`) does one pass of LoRa receive, serial, button, BLE commands, TX power, command job, range test, keep-alive, deep sleep, battery and OLED, and never waits. The OLED refresh runs every 250 ms, every 50 ms while the menu is open. With `ENABLE_BLE` a second task, `bleTask` (core 0, priority 2, stack `kStackBleSender` 4096, period 100 ms, 10 ms while a bulk transfer is open), owns the NimBLE API. It shares data with the main loop through one snapshot buffer and two queues (`src/sender/sender_ble.h`). The core, priority and stack of the sender `loopTask` are not set in this repository. The comments in `sdkconfig.defaults` and `src/receiver/main.cpp` give core 1 and 8 KB (`CONFIG_ARDUINO_LOOP_STACK_SIZE`).
+The sender has no task per hardware. The main loop (`senderLoopOnce()` in `src/sender/main.cpp`, on the Arduino `loopTask`) does one pass of LoRa receive, serial, button, BLE commands, TX power, command job, range test, keep-alive, deep sleep, battery and OLED, and never waits. The OLED refresh runs every 250 ms, every 50 ms while the menu is open. With `ENABLE_BLE` a second task, `bleTask` (core 0, priority 2, stack `kStackBleSender` 8192, period 100 ms, 10 ms while a bulk transfer is open), owns the NimBLE API. It shares data with the main loop through one snapshot buffer and two queues (`src/sender/sender_ble.h`). The core, priority and stack of the sender `loopTask` are not set in this repository. The comments in `sdkconfig.defaults` and `src/receiver/main.cpp` give core 1 and 8 KB (`CONFIG_ARDUINO_LOOP_STACK_SIZE`).
 
 ### Rule against blocking
 

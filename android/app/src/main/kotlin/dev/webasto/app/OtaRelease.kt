@@ -6,7 +6,12 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import webasto.protocol.FwVersion
 import webasto.protocol.Ota
@@ -30,15 +35,34 @@ interface OtaSource {
     suspend fun image(offer: OtaOffer, role: Int): OtaImage
 }
 
+// Lets the caller end a running request: cancel() runs the hook (disconnect) of the call, also one that comes later.
+class HttpCall {
+    @Volatile var cancelled = false
+        private set
+    @Volatile private var hook: (() -> Unit)? = null
+
+    fun onCancel(h: () -> Unit) {
+        hook = h
+        if (cancelled) h()
+    }
+
+    fun cancel() {
+        cancelled = true
+        hook?.invoke()
+    }
+}
+
 fun interface Http {
-    // Body of a GET, redirects followed. IOException for a network error, a status other than 200 or a body above maxBytes.
-    fun get(url: String, accept: String, maxBytes: Int): ByteArray
+    // Body of a GET, redirects followed. IOException for a network error, a status other than 200, a body above maxBytes
+    // or a call that was cancelled.
+    fun get(url: String, accept: String, maxBytes: Int, call: HttpCall): ByteArray
 }
 
 object UrlHttp : Http {
-    override fun get(url: String, accept: String, maxBytes: Int): ByteArray {
+    override fun get(url: String, accept: String, maxBytes: Int, call: HttpCall): ByteArray {
         if (!url.startsWith("https://")) throw IOException("no https")
         val c = URL(url).openConnection() as HttpURLConnection
+        call.onCancel { c.disconnect() }
         try {
             c.connectTimeout = 10_000
             c.readTimeout = 30_000
@@ -50,6 +74,7 @@ object UrlHttp : Http {
             c.inputStream.use { input ->
                 val buf = ByteArray(8192)
                 while (true) {
+                    if (call.cancelled) throw IOException("cancelled")
                     val n = input.read(buf)
                     if (n < 0) break
                     out.write(buf, 0, n)
@@ -68,6 +93,8 @@ object OtaRelease {
     const val MANIFEST = "ota-manifest.json"
     const val JSON_MAX = 256 * 1024
     const val IMAGE_MAX = 4 * 1024 * 1024
+    const val JSON_DEADLINE_MS = 30_000L
+    const val IMAGE_DEADLINE_MS = 120_000L
 
     fun roleName(role: Int): String = if (role == Ota.ROLE_SENDER) "sender" else "receiver"
 
@@ -100,7 +127,7 @@ object OtaRelease {
                     e.getString("sha256").lowercase(), e.getString("zsha256").lowercase(),
                 )
                 if (entry.wireSize !in 1..IMAGE_MAX || entry.imageSize !in 1..0xFFFFFFFFL || !isHex(entry.sha256) || !isHex(entry.zsha256) ||
-                    '/' in entry.file || entry.file.isEmpty()
+                    entry.file != "$name.bin.z"
                 ) throw OtaFetchException(OtaFetch.BAD_MANIFEST, "$name entry invalid")
                 entries[role] = entry
             }
@@ -124,6 +151,8 @@ class GithubOtaSource(
     private val http: Http = UrlHttp,
     private val latestUrl: String = OtaRelease.LATEST_URL,
     private val io: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
+    private val jsonDeadlineMs: Long = OtaRelease.JSON_DEADLINE_MS,
+    private val imageDeadlineMs: Long = OtaRelease.IMAGE_DEADLINE_MS,
 ) : OtaSource {
     override suspend fun latest(): OtaOffer = withContext(io) {
         val (tag, urls) = OtaRelease.parseRelease(text(latestUrl, "application/vnd.github+json"))
@@ -139,11 +168,7 @@ class GithubOtaSource(
         val file = File(cacheDir, "${offer.version}-${OtaRelease.roleName(role)}.z")
         cached(file, entry)?.let { return@withContext OtaImage(offer.version, role, entry, it) }
         val url = offer.urls[entry.file] ?: throw OtaFetchException(OtaFetch.NO_IMAGE, "no asset ${entry.file}")
-        val data = try {
-            http.get(url, "application/octet-stream", OtaRelease.IMAGE_MAX)
-        } catch (e: IOException) {
-            throw OtaFetchException(OtaFetch.NETWORK, e.message ?: e.javaClass.simpleName)
-        }
+        val data = get(url, "application/octet-stream", (entry.wireSize + 1).toInt(), imageDeadlineMs)
         check(data, entry)
         runCatching {
             cacheDir.mkdirs()
@@ -166,9 +191,27 @@ class GithubOtaSource(
         if (OtaRelease.sha256(data) != entry.zsha256) throw OtaFetchException(OtaFetch.BAD_FILE, "zsha256 mismatch")
     }
 
-    private fun text(url: String, accept: String): String = try {
-        String(http.get(url, accept, OtaRelease.JSON_MAX), Charsets.UTF_8)
-    } catch (e: IOException) {
-        throw OtaFetchException(OtaFetch.NETWORK, e.message ?: e.javaClass.simpleName)
+    private suspend fun text(url: String, accept: String): String = String(get(url, accept, OtaRelease.JSON_MAX, jsonDeadlineMs), Charsets.UTF_8)
+
+    // One request with a total deadline. Cancelling the caller or the deadline disconnects the blocked read.
+    private suspend fun get(url: String, accept: String, maxBytes: Int, deadlineMs: Long): ByteArray {
+        val call = HttpCall()
+        try {
+            return withTimeoutOrNull(deadlineMs) {
+                withContext(io) {
+                    // UNDISPATCHED: the watcher must be inside its try before a cancel can reach it, else the finally never runs.
+                    val watch = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { try { awaitCancellation() } finally { call.cancel() } }
+                    try {
+                        http.get(url, accept, maxBytes, call)
+                    } finally {
+                        watch.cancel()
+                    }
+                }
+            } ?: throw OtaFetchException(OtaFetch.NETWORK, "timeout")
+        } catch (e: IOException) {
+            // The disconnect after a cancel shows up as an IOException; the cancel wins.
+            currentCoroutineContext().ensureActive()
+            throw OtaFetchException(OtaFetch.NETWORK, e.message ?: e.javaClass.simpleName)
+        }
     }
 }

@@ -55,7 +55,6 @@ class OtaRunner(
     private val _state = MutableStateFlow(OtaState())
     val state: StateFlow<OtaState> get() = _state
     private var job: Job? = null
-    private var offer: OtaOffer? = null
 
     // Looks up the newest release and says whether it is newer than the installed version.
     @Synchronized
@@ -65,7 +64,6 @@ class OtaRunner(
         job = scope.launch {
             try {
                 val o = source.latest()
-                offer = o
                 val role = infoRole?.let(Ota::roleOf)
                 _state.value = when {
                     role != null && o.entries[role] == null -> OtaState(OtaRun.IDLE, o.version, message = phrase(R.string.ota_err_no_image), tone = Tone.ERR)
@@ -115,8 +113,9 @@ class OtaRunner(
 
     private suspend fun run(installed: String?, infoRole: Int?, session: suspend () -> DeviceSession?) {
         val role = infoRole?.let(Ota::roleOf) ?: return fail(phrase(R.string.ota_err_role))
+        // Always the manifest of now: an offer from an earlier check may be older than the newest release.
         val o = try {
-            offer ?: source.latest().also { offer = it }
+            source.latest()
         } catch (e: OtaFetchException) {
             return fail(fetchPhrase(e))
         }
@@ -129,7 +128,10 @@ class OtaRunner(
         }
         val s = session()
         if (s == null || s.state.value !is ConnState.Ready) return fail(phrase(R.string.ota_err_not_connected))
-        if (s.info.value?.role?.let(Ota::roleOf) != role) return fail(phrase(R.string.ota_err_wrong_unit))
+        val info = s.info.value
+        if (info?.role?.let(Ota::roleOf) != role) return fail(phrase(R.string.ota_err_wrong_unit))
+        // The unit the link belongs to now, not the one shown at the tap.
+        if (!FwVersion.isUpdate(info?.fw, o.version)) return _state.update { OtaState(OtaRun.IDLE, o.version, message = phrase(R.string.ota_current), tone = Tone.OK) }
         if (heaterRunning(s.status.value?.status)) return fail(phrase(R.string.ota_heater))
         val entry = image.entry
         val req = OtaRequest(role, image.wire, entry.imageSize, OtaRelease.fromHex(entry.sha256))
