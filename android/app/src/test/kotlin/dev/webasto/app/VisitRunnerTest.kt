@@ -11,6 +11,7 @@ import webasto.protocol.Trip
 private class FakeLink(
     private val events: MutableList<String>,
     private val failAt: String? = null,
+    private val coverAt: String? = null,
     private val trips: List<Trip> = emptyList(),
 ) : ReceiverLink {
     var timeSetEpochS = -1L
@@ -18,6 +19,7 @@ private class FakeLink(
     private fun step(name: String) {
         events.add(name)
         if (name == failAt) throw LinkException("Fehler bei $name")
+        if (name == coverAt) throw ScreenCoversException()
     }
 
     override fun open(): Status { step("open"); return status(123_456, true) }
@@ -103,6 +105,24 @@ class VisitRunnerTest {
         assertEquals("Fehler bei getTrips", v.message)
         assertEquals(123_456L, v.odometerKm)
         assertEquals(1, store.visits.size)
+    }
+
+    @Test
+    fun aScreenThatCoversTheStepsIsNoFailureAndTheUplinkStillRuns() {
+        for (at in listOf("setTime", "getTrips")) {
+            events.clear()
+            store.visits.clear()
+            val link = FakeLink(events, coverAt = at)
+            var gotOdometer: Long? = null
+            val v = VisitRunner(store, { 0L }, uplink = { _, st -> gotOdometer = st?.odometerKm; "MQTT ok" }).run(link, "AA:BB:CC:DD:EE:FF")
+            assertTrue(v.ok, at)
+            assertEquals(Texts.SCREEN_COVERS + "; MQTT ok", v.message)
+            assertEquals(123_456L, v.odometerKm)
+            assertEquals(123_456L, gotOdometer)
+            assertFalse("merge" in events, "nothing is merged: the screen does it")
+            assertEquals(listOf("close", "visit"), events.takeLast(2))
+            assertEquals(1, store.visits.size)
+        }
     }
 
     @Test

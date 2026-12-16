@@ -1,6 +1,8 @@
 package dev.webasto.app
 
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -17,6 +19,8 @@ import kotlinx.coroutines.launch
 // the PWA. Visit: acquireVisit(address) runs its steps on whatever session exists and connects once without retry
 // when there is none. A visit always uses the real unit; the screen gets the demo session while demo mode is on.
 // The screen lets go after graceMs, so a rotation does not reconnect.
+// real() reads the key file and decrypts it, so it never runs under the lock or on the caller's thread of connect():
+// the screen's session appears through session(address) once it is loaded. acquireVisit blocks on it (visit thread).
 class LinkOwner(
     private val scope: CoroutineScope,
     // A real session for an address; null when it cannot be made (no key).
@@ -25,6 +29,8 @@ class LinkOwner(
     private val demo: () -> DemoScenario? = { null },
     private val fake: (DemoScenario) -> DeviceSession = { error("no demo support") },
     private val graceMs: Long = 2000,
+    // Where real() runs for a screen hold.
+    private val loader: CoroutineDispatcher = Dispatchers.IO,
     private val log: (String) -> Unit = {},
 ) {
     private class Entry(val session: DeviceSession) {
@@ -34,6 +40,13 @@ class LinkOwner(
     }
 
     private val entries = HashMap<String, Entry>()
+
+    // Units the screen wants a session for while real() is still loading (a release removes it), and the loads running.
+    private val wanted = HashSet<String>()
+    private val loading = HashSet<String>()
+
+    // Counts resetAll(); a load that started before it holds the old key and is dropped.
+    private var epoch = 0
     private val live = MutableStateFlow<Map<String, DeviceSession>>(emptyMap())
 
     private fun keyOf(address: String) = address.uppercase()
@@ -50,16 +63,61 @@ class LinkOwner(
     fun session(address: String?): Flow<DeviceSession?> = live.map { m -> screenKey(address)?.let { m[it] } }.distinctUntilChanged()
 
     // Screen hold on a unit; starts connecting with retry. In demo mode the address is ignored.
-    // Null when there is no session to give (no key, no address).
-    @Synchronized
+    // Returns the session when it exists. Otherwise the real one loads in the background and appears in session(address);
+    // null then, and also without an address.
     fun connect(address: String?): DeviceSession? {
         val sc = demo()
-        val key = if (sc != null) DEMO_PREFIX + sc.key else keyOf(address ?: return null)
-        dropDemoExcept(if (sc != null) key else null)
-        val e = entries[key] ?: run {
-            val s = (if (sc != null) fake(sc) else real(address!!)) ?: return null
-            Entry(s).also { entries[key] = it; publish() }
+        if (sc != null) {
+            synchronized(this) {
+                val key = DEMO_PREFIX + sc.key
+                dropDemoExcept(key)
+                val e = entries[key] ?: Entry(fake(sc)).also { entries[key] = it; publish() }
+                return holdScreen(e)
+            }
         }
+        val a = address ?: return null
+        val key = keyOf(a)
+        synchronized(this) {
+            dropDemoExcept(null)
+            entries[key]?.let { return holdScreen(it) }
+            wanted.add(key)
+            if (!loading.add(key)) return null
+        }
+        scope.launch(loader) { load(key, a) }
+        return null
+    }
+
+    private fun load(key: String, address: String) {
+        val startEpoch = synchronized(this) { epoch }
+        val s = try {
+            real(address)
+        } catch (e: Exception) {
+            log("LINK_OPEN_FAIL ${e.javaClass.simpleName}: ${e.message}")
+            null
+        }
+        synchronized(this) {
+            loading.remove(key)
+            val want = wanted.remove(key)
+            if (s == null) return
+            if (startEpoch != epoch) {
+                s.close()
+                if (want) { wanted.add(key); loading.add(key); scope.launch(loader) { load(key, address) } }
+                return
+            }
+            val e = entries[key]
+            if (e != null) {
+                // A visit was faster.
+                s.close()
+                if (want) holdScreen(e)
+            } else if (want) {
+                holdScreen(Entry(s).also { entries[key] = it; publish() })
+            } else {
+                s.close()
+            }
+        }
+    }
+
+    private fun holdScreen(e: Entry): DeviceSession {
         e.closing?.cancel()
         e.closing = null
         e.screen = true
@@ -78,6 +136,7 @@ class LinkOwner(
     // The screen lets go. The link closes after graceMs unless a visit still needs it or the screen takes it again.
     @Synchronized
     fun release(address: String?) {
+        if (address == null) wanted.clear() else wanted.remove(keyOf(address))
         val keys = if (address == null) entries.keys.toList() else listOf(keyOf(address), *demoKeys().toTypedArray())
         for (k in keys) {
             val e = entries[k] ?: continue
@@ -91,14 +150,22 @@ class LinkOwner(
     fun releaseAll() = release(null)
 
     // The visit takes a hold on the real unit. Null without a key. A session that exists keeps its settings; a new one
-    // connects once, without retry.
-    @Synchronized
+    // connects once, without retry. Blocks while the key loads: call it off the main thread. real() may throw.
     fun acquireVisit(address: String): DeviceSession? {
         val key = keyOf(address)
-        val e = entries[key] ?: run {
-            val s = real(address) ?: return null
-            Entry(s).also { entries[key] = it; publish() }
+        synchronized(this) { entries[key]?.let { return holdVisit(it) } }
+        val s = real(address) ?: return null
+        synchronized(this) {
+            val e = entries[key]
+            if (e != null) {
+                s.close()
+                return holdVisit(e)
+            }
+            return holdVisit(Entry(s).also { entries[key] = it; publish() })
         }
+    }
+
+    private fun holdVisit(e: Entry): DeviceSession {
         e.closing?.cancel()
         e.closing = null
         e.visits++
@@ -119,6 +186,7 @@ class LinkOwner(
     // Closes every link now, for a changed key: the sessions hold the old one.
     @Synchronized
     fun resetAll() {
+        epoch++
         for ((k, e) in entries.toList()) closeNow(k, e)
     }
 

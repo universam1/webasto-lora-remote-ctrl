@@ -17,6 +17,9 @@ class SessionReceiverLink(
     private val address: String,
     private val deadline: Deadline,
     private val clockMs: () -> Long = System::currentTimeMillis,
+    // How long a command of the screen (a download, mostly) may keep the visit waiting before the visit leaves the
+    // history and the trips to the screen.
+    private val coverWaitMs: Long = COVER_WAIT_MS,
 ) : ReceiverLink {
     private var session: DeviceSession? = null
     private var held = false
@@ -28,7 +31,13 @@ class SessionReceiverLink(
     }
 
     override fun open(): Status {
-        val s = owner.acquireVisit(address) ?: throw LinkException(Texts.KEY_MISSING, FailReason.WRONG_PASSPHRASE)
+        val s = try {
+            owner.acquireVisit(address)
+        } catch (e: LinkException) {
+            throw e
+        } catch (e: Exception) {
+            throw LinkException(e.message ?: Texts.CONNECT_FAILED)
+        } ?: throw LinkException(Texts.KEY_MISSING, FailReason.WRONG_PASSPHRASE)
         session = s
         held = true
         val since = clockMs() - FRESH_MS
@@ -46,31 +55,28 @@ class SessionReceiverLink(
 
     private fun live(): DeviceSession = session ?: throw LinkException(Texts.NOT_CONNECTED)
 
-    // A command of the screen that is still running blocks ours; wait for it inside the deadline.
+    // Calls until the session is no longer busy with something of the screen; after coverWaitMs of Busy the screen covers
+    // the visit's step (ScreenCoversException), so that a long download never costs the visit its deadline.
+    private fun <T> unlessCovered(isBusy: (T) -> Boolean, call: suspend () -> T): T = bounded {
+        val until = clockMs() + coverWaitMs
+        var r = call()
+        while (isBusy(r)) {
+            if (clockMs() >= until) throw ScreenCoversException()
+            delay(BUSY_POLL_MS)
+            r = call()
+        }
+        r
+    }
+
     override fun setTime(epochS: Long): Int {
         val s = live()
-        val o = bounded {
-            var r = s.setTime(epochS)
-            while (r.failure == CommandFailure.BUSY) {
-                delay(BUSY_POLL_MS)
-                r = s.setTime(epochS)
-            }
-            r
-        }
+        val o = unlessCovered({ it.failure == CommandFailure.BUSY }) { s.setTime(epochS) }
         return o.result?.result ?: throw LinkException(failText(o))
     }
 
     override fun getTrips(): List<Trip> {
         val s = live()
-        // A download of the screen blocks ours as well; wait for it inside the deadline.
-        val result = bounded {
-            var r = s.trips(retryBusy = false)
-            while (r is TripsResult.Failed && r.failure == DownloadFailure.BUSY) {
-                delay(BUSY_POLL_MS)
-                r = s.trips(retryBusy = false)
-            }
-            r
-        }
+        val result = unlessCovered<TripsResult>({ it is TripsResult.Failed && it.failure == DownloadFailure.BUSY }) { s.trips(retryBusy = false) }
         return when (val r = result) {
             is TripsResult.Ok -> r.trips
             is TripsResult.Failed -> throw LinkException(
@@ -103,7 +109,8 @@ class SessionReceiverLink(
 
     private companion object {
         const val FRESH_MS = 10_000L
-        const val BUSY_POLL_MS = 500L
+        const val BUSY_POLL_MS = 250L
+        const val COVER_WAIT_MS = 3_000L
         const val CLOSE_WAIT_MS = 2_500L
     }
 }

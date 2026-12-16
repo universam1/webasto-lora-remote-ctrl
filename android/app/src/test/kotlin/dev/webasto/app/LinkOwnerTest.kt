@@ -11,6 +11,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -39,13 +40,20 @@ class LinkOwnerTest {
             demo = { demo },
             fake = { FakeSession(scope.backgroundScope, it, { scope.testScheduler.currentTime + 1_700_000_000_000L }) },
             graceMs = 2000,
+            loader = StandardTestDispatcher(scope.testScheduler),
         )
+
+        // The real session loads on the loader; the test lets it run.
+        fun connect(address: String?): DeviceSession? = owner.connect(address) ?: run {
+            scope.testScheduler.runCurrent()
+            owner.current(address)
+        }
     }
 
     @Test
     fun theVisitRunsOnTheSessionOfTheOpenScreen() = runTest {
         val rig = Rig(this, k)
-        val screen = rig.owner.connect(receiver)!!
+        val screen = rig.connect(receiver)!!
         screen.awaitReady()
         val rx = rig.units.getValue(receiver)
 
@@ -68,7 +76,7 @@ class LinkOwnerTest {
         val rig = Rig(this, k)
         val visit = rig.owner.acquireVisit(receiver)!!
         visit.awaitReady()
-        val screen = rig.owner.connect(receiver)!!
+        val screen = rig.connect(receiver)!!
         assertSame(visit, screen)
         assertEquals(1, rig.made)
         assertEquals(2, rig.owner.holds(receiver))
@@ -117,7 +125,7 @@ class LinkOwnerTest {
         rig.units[sender.replace("02", "03")] = rx2
         val a = sender.replace("02", "03")
         rig.owner.acquireVisit(a)
-        val s = rig.owner.connect(a)!!
+        val s = rig.connect(a)!!
         s.awaitReady()
         assertEquals(3, rx2.connects)
     }
@@ -125,11 +133,11 @@ class LinkOwnerTest {
     @Test
     fun theScreenLeavingAndComingBackInsideTheGraceTimeKeepsTheLink() = runTest {
         val rig = Rig(this, k)
-        val s = rig.owner.connect(receiver)!!
+        val s = rig.connect(receiver)!!
         s.awaitReady()
         rig.owner.release(receiver)
         advanceTimeBy(1500)
-        assertSame(s, rig.owner.connect(receiver))
+        assertSame(s, rig.connect(receiver))
         advanceTimeBy(10_000)
         runCurrent()
         assertIs<ConnState.Ready>(s.state.value)
@@ -139,8 +147,8 @@ class LinkOwnerTest {
     @Test
     fun aSecondUnitGetsItsOwnConnection() = runTest {
         val rig = Rig(this, k)
-        val rxSession = rig.owner.connect(receiver)!!
-        val txSession = rig.owner.connect(sender)!!
+        val rxSession = rig.connect(receiver)!!
+        val txSession = rig.connect(sender)!!
         rxSession.awaitReady()
         txSession.awaitReady()
         assertNotSame(rxSession, txSession)
@@ -149,7 +157,7 @@ class LinkOwnerTest {
         assertEquals(1, rig.units.getValue(receiver).connects)
         assertEquals(1, rig.units.getValue(sender).connects)
         // addresses are matched case-insensitively
-        assertSame(txSession, rig.owner.connect(sender.lowercase()))
+        assertSame(txSession, rig.connect(sender.lowercase()))
         assertEquals(2, rig.made)
 
         // releaseAll lets go of both
@@ -163,15 +171,15 @@ class LinkOwnerTest {
     @Test
     fun withoutAKeyThereIsNoSession() = runTest {
         val rig = Rig(this, k, hasKey = false)
-        assertNull(rig.owner.connect(receiver))
+        assertNull(rig.connect(receiver))
         assertNull(rig.owner.acquireVisit(receiver))
-        assertNull(rig.owner.connect(null))
+        assertNull(rig.connect(null))
     }
 
     @Test
     fun demoModeGivesTheScreenAFakeAndLeavesTheVisitOnTheRealUnit() = runTest {
         val rig = Rig(this, k, demo = DemoScenario.HEAT)
-        val screen = rig.owner.connect(null)!!
+        val screen = rig.connect(null)!!
         assertIs<FakeSession>(screen)
         assertEquals(DemoScenario.HEAT, screen.scenario)
         screen.awaitReady()
@@ -183,7 +191,7 @@ class LinkOwnerTest {
 
         // a changed scenario replaces the demo session
         rig.demo = DemoScenario.SENDER
-        val other = rig.owner.connect(null)!!
+        val other = rig.connect(null)!!
         assertNotSame(screen, other)
         runCurrent()
         assertEquals(ConnState.Disconnected(), screen.state.value)
@@ -191,7 +199,7 @@ class LinkOwnerTest {
         // demo off: the real unit
         rig.demo = null
         rig.owner.release(null)
-        val real = rig.owner.connect(receiver)!!
+        val real = rig.connect(receiver)!!
         assertSame(visit, real)
         rig.owner.releaseVisit(receiver)
     }
@@ -203,31 +211,31 @@ class LinkOwnerTest {
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { rig.owner.session(receiver).toList(seen) }
         assertEquals(listOf<DeviceSession?>(null), seen)
 
-        val first = rig.owner.connect(receiver)!!
+        val first = rig.connect(receiver)!!
         first.awaitReady()
         rig.owner.release(receiver)
         advanceTimeBy(2500)
         runCurrent()
-        val second = rig.owner.connect(receiver)!!
+        val second = rig.connect(receiver)!!
         assertNotSame(first, second)
         assertEquals(listOf(null, first, null, second), seen)
         assertSame(second, rig.owner.session(receiver).first())
 
         // the screen shows the demo session while demo mode is on
         rig.demo = DemoScenario.AUX
-        val demo = rig.owner.connect(null)!!
+        val demo = rig.connect(null)!!
         assertSame(demo, rig.owner.session(null).first())
     }
 
     @Test
     fun resetClosesEverythingForAChangedKey() = runTest {
         val rig = Rig(this, k)
-        val s = rig.owner.connect(receiver)!!
+        val s = rig.connect(receiver)!!
         s.awaitReady()
         rig.owner.resetAll()
         runCurrent()
         assertEquals(ConnState.Disconnected(), s.state.value)
-        val s2 = rig.owner.connect(receiver)!!
+        val s2 = rig.connect(receiver)!!
         assertNotSame(s, s2)
     }
 }

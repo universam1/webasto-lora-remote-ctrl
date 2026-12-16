@@ -1,6 +1,9 @@
 package dev.webasto.app
 
 import android.content.Context
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -65,13 +68,18 @@ class HistorySync(
     private val flushMs: Long = 30_000,
     private val options: HistoryOptions = HistoryOptions(),
     private val log: (String) -> Unit = {},
+    // pause() takes effect after this time; a watch() of the same unit before that cancels it (a rotation stops and
+    // starts the screen within a moment and must not restart the download).
+    private val pauseGraceMs: Long = 2000,
 ) {
     private val lock = Any()
     private val logs = HashMap<String, HistoryLog>()
     private val pending = HashMap<String, MutableList<HistorySample>>()
-    private val loadedKeys = HashSet<String>()
+    // Keys whose stored history was read successfully; only then is the store replaced from memory.
+    private val loadedKeys: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private var job: Job? = null
-    private var cacheReady = CompletableDeferred(Unit)
+    private var pauseJob: Job? = null
+    @Volatile private var cacheReady = CompletableDeferred(Unit)
     @Volatile private var lastCompactMs = 0L
 
     private val _key = MutableStateFlow<String?>(null)
@@ -101,10 +109,13 @@ class HistorySync(
     private fun logOf(key: String) = synchronized(lock) { logs.getOrPut(key) { HistoryLog(options) } }
 
     // Follows the unit with this address (the demo unit when demo is set). Calling it again for the same unit does nothing
-    // while it runs; after pause() it starts again and keeps what is in memory.
+    // while it runs (it also cancels a pause() still in its grace time); after a pause it starts again and keeps what is
+    // in memory.
     @Synchronized
     fun watch(address: String?, demo: Boolean) {
         val key = if (demo) DEMO_KEY else address?.uppercase()
+        pauseJob?.cancel()
+        pauseJob = null
         val changed = key != _key.value
         if (!changed && job?.isActive == true) return
         job?.cancel()
@@ -120,7 +131,7 @@ class HistorySync(
         cacheReady = ready
         job = scope.launch {
             try {
-                if (key != DEMO_KEY && loadedKeys.add(key)) loadCache(key)
+                ensureLoaded(key)
             } finally {
                 ready.complete(Unit)
             }
@@ -128,16 +139,46 @@ class HistorySync(
         }
     }
 
-    // Stops recording and downloading (the screen is gone; a visit may use the link). The history stays in memory and the
-    // pending samples are stored; watch() starts again.
+    // Stops recording and downloading after the grace time (the screen is gone; a visit may use the link). The history
+    // stays in memory and the pending samples are stored; watch() starts again.
     @Synchronized
     fun pause() {
-        job?.cancel()
-        job = null
+        pauseJob?.cancel()
+        pauseJob = null
+        if (pauseGraceMs <= 0) {
+            job?.cancel()
+            job = null
+            return
+        }
+        pauseJob = scope.launch {
+            delay(pauseGraceMs)
+            val me = coroutineContext[Job]
+            synchronized(this@HistorySync) {
+                if (pauseJob === me) {
+                    pauseJob = null
+                    job?.cancel()
+                    job = null
+                }
+            }
+        }
     }
 
-    private suspend fun loadCache(key: String) {
-        val rows = runCatching { withContext(io) { store.load(key) } }.onFailure { log("HISTORY_LOAD_FAIL ${it.message}") }.getOrDefault(emptyList())
+    // Reads the stored history once per key. A failed or cancelled read leaves the key unloaded, so that nothing
+    // replaces the store from the incomplete memory and the next call reads again.
+    private suspend fun ensureLoaded(key: String) {
+        if (key == DEMO_KEY || key in loadedKeys) return
+        if (loadCache(key)) loadedKeys.add(key)
+    }
+
+    private suspend fun loadCache(key: String): Boolean {
+        val rows = try {
+            withContext(io) { store.load(key) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log("HISTORY_LOAD_FAIL ${e.javaClass.simpleName}: ${e.message}")
+            return false
+        }
         synchronized(lock) {
             val l = logOf(key)
             l.load(rows)
@@ -145,6 +186,7 @@ class HistorySync(
         }
         lastCompactMs = clock()
         bump()
+        return true
     }
 
     // ---- readers for the screen ----
@@ -223,7 +265,7 @@ class HistorySync(
     }
 
     private suspend fun persistAll(key: String) {
-        if (key == DEMO_KEY) return
+        if (key == DEMO_KEY || key !in loadedKeys) return
         val snap = synchronized(lock) { pending[key]?.clear(); logOf(key).samples().toList() }
         withContext(io) { runCatching { store.replace(key, snap) }.onFailure { log("HISTORY_SAVE_FAIL ${it.message}") } }
     }
@@ -233,6 +275,7 @@ class HistorySync(
         session.status.first { it != null && it.receivedAtMs >= downAt }
         if (session.role != Role.RECEIVER) return
         cacheReady.await()
+        ensureLoaded(key)
         downloadHistory(key, session, lastBefore)
         loadTrips(key, session)
     }
@@ -259,9 +302,19 @@ class HistorySync(
             else DownloadState.Failed(f.failure, f.message, f.code)
             return
         }
-        val samples = historySamples(d)
         val t = clock()
-        val added = synchronized(lock) { logOf(key).let { l -> l.fill(samples, t).also { l.compact(t) } } }
+        val samples: List<HistorySample>
+        val added: Int
+        try {
+            samples = historySamples(d)
+            added = synchronized(lock) { logOf(key).let { l -> l.fill(samples, t).also { l.compact(t) } } }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log("HISTORY_DATA_FAIL ${e.javaClass.simpleName}: ${e.message}")
+            _download.value = DownloadState.Failed(DownloadFailure.DATA, e.message, null)
+            return
+        }
         lastCompactMs = t
         persistAll(key)
         bump()
@@ -291,7 +344,7 @@ class HistorySync(
                 val app = ctx.applicationContext
                 val db = AppDb.get(app)
                 HistorySync(
-                    scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+                    scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e -> AppLog.add(app, "HISTORY_FAIL ${e.javaClass.simpleName}: ${e.message}") }),
                     sessions = Links.of(app)::session,
                     store = RoomHistoryStore(db.history()),
                     tripSink = TripSink { receiver, trips -> db.log().mergeTrips(receiver, trips) },

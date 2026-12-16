@@ -27,6 +27,9 @@ object Texts {
     const val NO_HISTORY = "Kein Verlauf auf diesem Gerät"
     const val HISTORY_TIMEOUT = "Verlauf: Zeitüberschreitung"
     const val TRIPS_TIMEOUT = "Fahrten: Zeitüberschreitung"
+    const val BLUETOOTH_UNAVAILABLE = "Bluetooth nicht verfügbar"
+    const val ADDRESS_INVALID = "Ungültige Geräteadresse"
+    const val SCREEN_COVERS = "Verlauf und Fahrten lädt der geöffnete Bildschirm"
     const val FGS_DENIED = "Hintergrundstart nicht erlaubt"
 
     const val UNKNOWN_TIME = "Zeit unbekannt"

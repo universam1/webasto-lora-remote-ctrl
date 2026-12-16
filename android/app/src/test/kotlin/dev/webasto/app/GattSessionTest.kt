@@ -8,6 +8,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
@@ -591,5 +592,138 @@ class GattSessionTest {
         s.start()
         runCurrent()
         assertEquals(1, rx.connects)
+    }
+
+    // ---- download stream, restart, timeouts ----
+
+    @Test
+    fun commandsAreBusyWhileADownloadStreamIsOpen() = runTest {
+        val rx = FakeReceiver(k)
+        var rest: List<ByteArray> = emptyList()
+        rx.handler = { op, id, _ ->
+            if (op == Proto.OP_HISTORY_GET) {
+                // the header and the final result, then the unit goes quiet; the rest of the stream follows later
+                val frames = rx.historyFrames(id)
+                rx.result(id, 0)
+                rx.notifySealed(Proto.CHR_HISTORY, Proto.HISTORY_UUID, frames.first())
+                rx.result(id, 3, 1)
+                rest = frames.drop(1)
+                true
+            } else false
+        }
+        val s = session(rx)
+        ready(s)
+        val d = async { s.history(0).toList() }
+        runCurrent()
+        assertEquals(listOf(Proto.OP_HISTORY_GET), rx.ops())
+
+        assertEquals(CommandFailure.BUSY, s.setTime(1_700_000_000L).failure)
+        assertEquals(CommandFailure.BUSY, s.command(Cmd.heat()).failure)
+        assertEquals(DownloadFailure.BUSY, (s.trips(retryBusy = false) as TripsResult.Failed).failure)
+        assertEquals(SetupVerdict.BUSY, s.setup(Setup.clearFrames(s.nextCmdId())).verdicts.single())
+        assertEquals(listOf(Proto.OP_HISTORY_GET), rx.ops(), "nothing was sent into the stream")
+
+        rest.forEach { rx.notifySealed(Proto.CHR_HISTORY, Proto.HISTORY_UUID, it) }
+        assertIs<HistoryEvent.Done>(d.await().last())
+        assertTrue(s.setTime(1_700_000_000L).ok, "free again after the stream")
+    }
+
+    @Test
+    fun aSlowDownloadBeyondTheCommandTimeoutIsNotAborted() = runTest {
+        val rx = FakeReceiver(k)
+        rx.historyFrames = { id -> TestFrames.history(id, 40, 5) }
+        rx.handler = { op, id, _ ->
+            if (op == Proto.OP_HISTORY_GET) {
+                rx.result(id, 0)
+                // 10 frames, 4 s apart: 40 s in all, the final result after the end marker
+                backgroundScope.launch {
+                    for (f in rx.historyFrames(id)) { delay(4000); rx.notifySealed(Proto.CHR_HISTORY, Proto.HISTORY_UUID, f) }
+                    rx.result(id, 3, 1)
+                }
+                true
+            } else false
+        }
+        val s = session(rx)
+        ready(s)
+        val t0 = currentTime
+        val done = s.history(0).toList().last() as HistoryEvent.Done
+        assertEquals(40, done.download.records.size)
+        assertEquals(40_000L, currentTime - t0)
+        assertEquals(1, rx.ops().count { it == Proto.OP_HISTORY_GET }, "no retry")
+        assertFalse(s.busy.value)
+    }
+
+    @Test
+    fun aDownloadThatNeverEndsIsCutAfterTheOverallCap() = runTest {
+        val rx = FakeReceiver(k)
+        var stream: kotlinx.coroutines.Job? = null
+        var requests = 0
+        rx.handler = { op, id, _ ->
+            if (op == Proto.OP_HISTORY_GET) {
+                stream?.cancel()
+                if (requests++ == 0) {
+                    rx.result(id, 0)
+                    // one chunk every 5 s for 510 s: never idle for 6 s, never finished
+                    stream = backgroundScope.launch {
+                        for (f in TestFrames.history(id, 100, 1)) { delay(5000); rx.notifySealed(Proto.CHR_HISTORY, Proto.HISTORY_UUID, f) }
+                    }
+                }
+                true
+            } else false
+        }
+        val s = session(rx)
+        ready(s)
+        val t0 = currentTime
+        val f = s.history(0).toList().last() as HistoryEvent.Failed
+        assertEquals(DownloadFailure.TIMEOUT, f.failure)
+        // first try: 180 s cap; the retry gets no answer: 25 s
+        assertEquals(205_000L, currentTime - t0)
+        assertEquals(2, rx.ops().count { it == Proto.OP_HISTORY_GET })
+    }
+
+    @Test
+    fun aStartWithRetryDuringTheEndOfAFailedRunStartsANewRun() = runTest {
+        val rx = FakeReceiver(k).also { it.connectFailures = 1 }
+        val s = session(rx)
+        var restarted = false
+        // The observer runs inside the state change, while the old run is still returning.
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            s.state.collect { if (it is ConnState.Failed && !restarted) { restarted = true; s.start(retry = true) } }
+        }
+        s.start(retry = false)
+        s.awaitReady()
+        assertEquals(2, rx.connects)
+    }
+
+    @Test
+    fun aStartWithRetryDuringTheEndOfARunAfterALinkLossStartsANewRun() = runTest {
+        val rx = FakeReceiver(k)
+        val s = session(rx)
+        var restarted = false
+        s.start(retry = false)
+        s.awaitReady()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            s.state.collect { if (it is ConnState.Disconnected && !restarted) { restarted = true; s.start(retry = true) } }
+        }
+        rx.dropLink()
+        runCurrent()
+        s.awaitReady()
+        assertEquals(2, rx.connects)
+    }
+
+    @Test
+    fun aVisitStartingASessionInBackOffConnectsAtOnceAndKeepsTheRetry() = runTest {
+        val rx = FakeReceiver(k).also { it.connectFailures = 1 }
+        val s = session(rx)
+        s.start(retry = true)
+        s.state.first { it is ConnState.Disconnected && it.retryInS == 1 }
+        val t = currentTime
+        s.start(retry = false)
+        s.awaitReady()
+        assertEquals(t, currentTime, "the one second wait was cut")
+        assertEquals(2, rx.connects)
+        // the screen's retry is still on
+        rx.dropAndRecover(s)
+        assertEquals(3, rx.connects)
     }
 }

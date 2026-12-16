@@ -92,6 +92,9 @@ class GattSession(
     private var key: ByteArray? = key?.copyOf()
     private var job: Job? = null
     private var closed = false
+    // Set under the lock when the run has decided to end; a start() after that begins a new run.
+    private var finishing = false
+    private var backoffWake: CompletableDeferred<Unit>? = null
     @Volatile private var retry = true
 
     private val _state = MutableStateFlow<ConnState>(ConnState.Disconnected())
@@ -111,6 +114,8 @@ class GattSession(
     @Volatile private var conn: Conn? = null
     @Volatile private var pending: Pending? = null
     @Volatile private var histSink: Channel<ByteArray>? = null
+    // A download stream is open: other commands get Busy so that they do not interleave with its frames.
+    @Volatile private var downloading = false
     private var cmdId = 0
 
     // ---- lifecycle ----
@@ -118,11 +123,14 @@ class GattSession(
     override fun start(retry: Boolean) {
         synchronized(lock) {
             if (closed) return
-            if (job?.isActive == true) {
+            if (job?.isActive == true && !finishing) {
                 this.retry = this.retry || retry
+                // A reconnect waiting in its back-off tries at once.
+                backoffWake?.complete(Unit)
                 return
             }
             this.retry = retry
+            finishing = false
             val prev = job
             // A waiter must not see the Failed of the last run as the result of this one.
             _state.value = ConnState.Connecting
@@ -163,20 +171,24 @@ class GattSession(
                     val why = c.lostSignal.await()
                     log("LOST $why")
                     teardown(c)
-                    if (!retry) return
+                    if (endRun(null)) return
                 } else {
                     log("OPEN_FAIL ${failure.reason} ${failure.message}")
                     teardown(c)
                     val fatal = failure.reason == FailReason.WRONG_PASSPHRASE || failure.reason == FailReason.INCOMPATIBLE_FIRMWARE
-                    if (fatal || !retry || attempt >= Timing.MAX_ATTEMPTS) {
-                        _state.value = ConnState.Failed(failure.reason, failure.message ?: Texts.CONNECT_FAILED)
-                        return
-                    }
+                    val failed = ConnState.Failed(failure.reason, failure.message ?: Texts.CONNECT_FAILED)
+                    if (endRun(failed, force = fatal || attempt >= Timing.MAX_ATTEMPTS)) return
                 }
                 val s = Timing.BACKOFF_S[minOf(attempt, Timing.BACKOFF_S.size - 1)]
                 attempt++
                 _state.value = ConnState.Disconnected(s)
-                delay(s * 1000L)
+                val wake = CompletableDeferred<Unit>()
+                synchronized(lock) { backoffWake = wake }
+                try {
+                    withTimeoutOrNull(s * 1000L) { wake.await() }
+                } finally {
+                    synchronized(lock) { if (backoffWake === wake) backoffWake = null }
+                }
             }
         } finally {
             withContext(NonCancellable) {
@@ -184,6 +196,17 @@ class GattSession(
                 if (_state.value !is ConnState.Failed) _state.value = ConnState.Disconnected()
             }
         }
+    }
+
+    // Decides under the lock whether the run ends (no retry, or force); a start() racing with this either sees the retry
+    // or begins a new run, never a run that is about to return. failed is the state to leave behind.
+    private fun endRun(failed: ConnState.Failed?, force: Boolean = false): Boolean = synchronized(lock) {
+        val end = force || !retry
+        if (end) {
+            finishing = true
+            if (failed != null) _state.value = failed
+        }
+        end
     }
 
     private suspend fun teardown(c: Conn?) {
@@ -308,14 +331,20 @@ class GattSession(
     override fun nextCmdId(): Int = Commands.nextCmdId(cmdId)
 
     override suspend fun command(cmd: Cmd, onStage: (CommandResult) -> Unit): CommandOutcome = withContext(dispatcher) {
-        sendFrame({ id -> runCatching { cmd.encode(id) }.getOrNull() }, null, cmd.timeoutMs, onStage)
+        sendFrame({ id -> runCatching { cmd.encode(id) }.getOrNull() }, null, cmd.timeoutMs, onStage = onStage)
     }
 
     // One command at a time. frame returns null for a command that cannot be built.
-    private suspend fun sendFrame(frame: (Int) -> ByteArray?, fixedId: Int?, timeoutMs: Long, onStage: (CommandResult) -> Unit): CommandOutcome {
+    private suspend fun sendFrame(
+        frame: (Int) -> ByteArray?,
+        fixedId: Int?,
+        timeoutMs: Long,
+        ofDownload: Boolean = false,
+        onStage: (CommandResult) -> Unit,
+    ): CommandOutcome {
         val c = conn
         if (!isReady() || c == null) return CommandOutcome.failed(CommandFailure.NOT_CONNECTED)
-        if (pending != null) return CommandOutcome.failed(CommandFailure.BUSY)
+        if (pending != null || (downloading && !ofDownload)) return CommandOutcome.failed(CommandFailure.BUSY)
         val id = fixedId ?: Commands.nextCmdId(cmdId)
         val data = frame(id) ?: return CommandOutcome.failed(CommandFailure.REFUSED)
         cmdId = id
@@ -373,35 +402,41 @@ class GattSession(
     // ---- history and trips ----
 
     // Feeds the frames of one download after the command; ends on the end marker, an error, the idle time or a rejection.
+    // The stream may outlast the command timeout: the wait is for the next frame (restarted by every frame), capped
+    // overall by DOWNLOAD_CAP_MS; the command itself waits up to the cap for its final result.
     private suspend fun download(cmd: Cmd, feed: (ByteArray) -> Step): DlEnd = coroutineScope {
         val frames = Channel<ByteArray>(Channel.UNLIMITED)
         histSink = frames
-        val sent = async { sendFrame({ id -> runCatching { cmd.encode(id) }.getOrNull() }, null, cmd.timeoutMs) {} }
+        downloading = true
+        val sent = async { sendFrame({ id -> runCatching { cmd.encode(id) }.getOrNull() }, null, DOWNLOAD_CAP_MS, ofDownload = true) {} }
         try {
-            var wait = Timing.CMD_TIMEOUT_MS
-            var sentDone = false
-            var out: DlEnd? = null
-            while (out == null) {
-                val ev: Any? = withTimeoutOrNull(wait) {
-                    select<Any> {
-                        frames.onReceiveCatching { it.getOrNull() ?: Closed }
-                        if (!sentDone) sent.onAwait { it }
+            withTimeoutOrNull(DOWNLOAD_CAP_MS) {
+                var wait = cmd.timeoutMs
+                var sentDone = false
+                var out: DlEnd? = null
+                while (out == null) {
+                    val ev: Any? = withTimeoutOrNull(wait) {
+                        select<Any> {
+                            frames.onReceiveCatching { it.getOrNull() ?: Closed }
+                            if (!sentDone) sent.onAwait { it }
+                        }
+                    }
+                    when (ev) {
+                        null -> out = DlEnd.Timeout
+                        is ByteArray -> when (val st = feed(ev)) {
+                            Step.More -> wait = Timing.HISTORY_IDLE_MS
+                            Step.Done -> out = DlEnd.Finished
+                            is Step.Error -> out = DlEnd.Bad(st.reason)
+                        }
+                        is CommandOutcome -> if (!ev.ok) out = DlEnd.Rejected(ev) else { sentDone = true; wait = Timing.HISTORY_IDLE_MS }
+                        else -> out = DlEnd.Rejected(CommandOutcome.failed(CommandFailure.DISCONNECTED))
                     }
                 }
-                when (ev) {
-                    null -> out = DlEnd.Timeout
-                    is ByteArray -> when (val st = feed(ev)) {
-                        Step.More -> wait = Timing.HISTORY_IDLE_MS
-                        Step.Done -> out = DlEnd.Finished
-                        is Step.Error -> out = DlEnd.Bad(st.reason)
-                    }
-                    is CommandOutcome -> if (!ev.ok) out = DlEnd.Rejected(ev) else { sentDone = true; wait = Timing.HISTORY_IDLE_MS }
-                    else -> out = DlEnd.Rejected(CommandOutcome.failed(CommandFailure.DISCONNECTED))
-                }
-            }
-            out
+                out
+            } ?: DlEnd.Timeout
         } finally {
             if (histSink === frames) histSink = null
+            downloading = false
             sent.cancel()
         }
     }
@@ -496,5 +531,6 @@ class GattSession(
     private companion object {
         const val CONNECT_TIMEOUT_MS = 15_000L
         const val DISCONNECT_WAIT_MS = 3_000L
+        const val DOWNLOAD_CAP_MS = 180_000L
     }
 }

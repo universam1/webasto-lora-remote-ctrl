@@ -34,12 +34,17 @@ class HistorySyncTest {
 
     private class Rig(val sync: HistorySync, val store: MemoryHistoryStore, val merged: MutableList<Pair<String, List<Trip>>>)
 
-    private fun TestScope.rig(store: MemoryHistoryStore = MemoryHistoryStore(), flushMs: Long = 30_000, session: () -> DeviceSession): Rig {
+    private fun TestScope.rig(
+        store: MemoryHistoryStore = MemoryHistoryStore(),
+        flushMs: Long = 30_000,
+        pauseGraceMs: Long = 0,
+        session: () -> DeviceSession,
+    ): Rig {
         val merged = mutableListOf<Pair<String, List<Trip>>>()
         val s = session()
         val sync = HistorySync(
             backgroundScope, { flowOf(s) }, store, TripSink { r, t -> merged.add(r to t) },
-            { base + currentTime }, StandardTestDispatcher(testScheduler), flushMs,
+            { base + currentTime }, StandardTestDispatcher(testScheduler), flushMs, pauseGraceMs = pauseGraceMs,
         )
         return Rig(sync, store, merged)
     }
@@ -227,5 +232,109 @@ class HistorySyncTest {
         advanceTimeBy(8000); runCurrent()
         assertEquals(2, spy.ages.size, "watch starts it again")
         assertTrue(r.sync.stats().size > inMemory, "the history stayed in memory")
+    }
+
+    // The cached rows of a unit; its tMs are before everything the fake produces.
+    private fun cached() = (1..3).map { HistorySample(base - 10 * 60000L - it * 5000L, interior = 19.0) }.reversed().toMutableList()
+
+    private class HookStore(val inner: MemoryHistoryStore = MemoryHistoryStore()) : HistoryStore {
+        var onLoad: (() -> Unit)? = null
+        var failLoad = false
+        var replaces = 0
+        override fun load(receiver: String): List<HistorySample> {
+            onLoad?.also { onLoad = null }?.invoke()
+            if (failLoad) throw IllegalStateException("db closed")
+            return inner.load(receiver)
+        }
+        override fun append(receiver: String, samples: List<HistorySample>, minTMs: Long) = inner.append(receiver, samples, minTMs)
+        override fun replace(receiver: String, samples: List<HistorySample>) { replaces++; inner.replace(receiver, samples) }
+        override fun clear(receiver: String) = inner.clear(receiver)
+    }
+
+    @Test
+    fun aLoadCancelledByPauseLeavesTheKeyUnloadedAndTheCacheIntact() = runTest {
+        val store = HookStore().also { it.inner.rows[addr] = cached() }
+        val f = fake()
+        lateinit var sync: HistorySync
+        sync = HistorySync(backgroundScope, { flowOf(f) }, store, TripSink { _, _ -> }, { base + currentTime }, StandardTestDispatcher(testScheduler), 30_000, pauseGraceMs = 0)
+        // the screen goes away while the rows are being read
+        store.onLoad = { sync.pause() }
+        sync.watch(addr, demo = false)
+        runCurrent()
+        assertEquals(0, sync.stats().size, "the cancelled load did not mark anything as loaded")
+
+        sync.watch(addr, demo = false)
+        f.start()
+        advanceTimeBy(8000); runCurrent()
+        assertIs<DownloadState.Done>(sync.download.value)
+        advanceTimeBy(65_000); runCurrent()
+        val rows = store.inner.rows.getValue(addr)
+        assertTrue(cached().all { c -> rows.any { it.tMs == c.tMs } }, "the cached rows survive the first persist")
+        assertTrue(sync.stats().size >= 3 + 8)
+    }
+
+    @Test
+    fun aFailedLoadNeverReplacesTheStore() = runTest {
+        val store = HookStore().also { it.inner.rows[addr] = cached(); it.failLoad = true }
+        val f = fake()
+        val sync = HistorySync(backgroundScope, { flowOf(f) }, store, TripSink { _, _ -> }, { base + currentTime }, StandardTestDispatcher(testScheduler), 30_000, pauseGraceMs = 0)
+        sync.watch(addr, demo = false)
+        f.start()
+        advanceTimeBy(8000); runCurrent()
+        advanceTimeBy(65_000); runCurrent()
+        assertIs<DownloadState.Done>(sync.download.value, "the download still works in memory")
+        assertEquals(0, store.replaces)
+        assertTrue(cached().all { c -> store.inner.rows.getValue(addr).any { it.tMs == c.tMs } })
+    }
+
+    @Test
+    fun malformedDownloadDataIsAFailureNotACrash() = runTest {
+        val f = fake()
+        val bad = object : DeviceSession by f {
+            override fun history(maxAgeMin: Int): Flow<HistoryEvent> {
+                val h = webasto.protocol.HistoryHeader(3, 1, 1, 1, 0, 0, 10_000, 120_000)
+                val recs = object : AbstractList<webasto.protocol.HistoryRecord>() {
+                    override val size = 1
+                    override fun get(index: Int): webasto.protocol.HistoryRecord = throw IllegalStateException("bad record")
+                }
+                return flowOf(HistoryEvent.Done(webasto.protocol.HistoryDownload(h, base + currentTime, recs)))
+            }
+        }
+        val r = rig { bad }
+        r.sync.watch(addr, demo = false)
+        f.start()
+        advanceTimeBy(8000); runCurrent()
+        val d = assertIs<DownloadState.Failed>(r.sync.download.value)
+        assertEquals(DownloadFailure.DATA, d.failure)
+        assertEquals(TripsKind.OK, r.sync.trips.value.kind, "the trips are still read")
+        assertTrue(r.sync.connected.value)
+    }
+
+    @Test
+    fun aQuickWatchAfterPauseKeepsTheRunningDownloadAndTheLink() = runTest {
+        val spy = Spy(fake())
+        val r = rig(pauseGraceMs = 2000) { spy }
+        r.sync.watch(addr, demo = false)
+        spy.start()
+        advanceTimeBy(8000); runCurrent()
+        assertEquals(1, spy.ages.size)
+        val done = r.sync.download.value
+
+        // a rotation: stop, start again within the grace time
+        r.sync.pause()
+        advanceTimeBy(500); runCurrent()
+        assertTrue(r.sync.connected.value, "still running during the grace time")
+        r.sync.watch(addr, demo = false)
+        advanceTimeBy(30_000); runCurrent()
+        assertEquals(1, spy.ages.size, "no new download")
+        assertTrue(r.sync.connected.value)
+        assertTrue(done === r.sync.download.value)
+
+        // a pause that is not cancelled takes effect after the grace time
+        r.sync.pause()
+        advanceTimeBy(1900); runCurrent()
+        assertTrue(r.sync.connected.value)
+        advanceTimeBy(200); runCurrent()
+        assertFalse(r.sync.connected.value)
     }
 }

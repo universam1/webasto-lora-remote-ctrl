@@ -42,7 +42,12 @@ object Links {
             real = { address ->
                 val key = KeyFile.forApp(app.noBackupFilesDir).load()
                 if (key == null) null else try {
-                    val device = app.getSystemService(BluetoothManager::class.java).adapter.getRemoteDevice(address)
+                    val adapter = app.getSystemService(BluetoothManager::class.java)?.adapter ?: throw LinkException(Texts.BLUETOOTH_UNAVAILABLE)
+                    val device = try {
+                        adapter.getRemoteDevice(address)
+                    } catch (e: IllegalArgumentException) {
+                        throw LinkException(Texts.ADDRESS_INVALID)
+                    }
                     GattSession(address, GattLink(app, device, log), key, scope, log = log)
                 } finally {
                     key.fill(0)

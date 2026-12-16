@@ -43,8 +43,12 @@ class OpsTest {
     fun climateSetClampsAndEncodesLittleEndian() {
         assertEquals("030918e001", hex(Commands.climateSet(9, 30, 480)))
         assertEquals("03090a0a00", hex(Commands.climateSet(9, 5, 10)))
-        assertEquals("03090aa00f", hex(Commands.climateSet(9, 5, 4000)))
-        assertEquals("030918ffff", hex(Commands.climateSet(9, 99, 999999)))
+        // duration 10..480 like the firmware (ble_cmd.h), target 10..24
+        assertEquals("03090a0a00", hex(Commands.climateSet(9, 5, 0)))
+        assertEquals("03090a0a00", hex(Commands.climateSet(9, 5, 4)))
+        assertEquals("03090ae001", hex(Commands.climateSet(9, 5, 4000)))
+        assertEquals("030918e001", hex(Commands.climateSet(9, 99, 999999)))
+        assertEquals("03090a0a00", hex(Commands.climateSet(9, 5, -3)))
     }
 
     @Test
