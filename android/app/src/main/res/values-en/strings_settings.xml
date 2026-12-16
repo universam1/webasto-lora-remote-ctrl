@@ -28,7 +28,6 @@
     <string name="settings_mqtt_user">User</string>
     <string name="settings_mqtt_password">Password</string>
     <string name="settings_mqtt_base">Topic base</string>
-    <string name="settings_forwarding_save">Save forwarding</string>
     <string name="settings_forwarding_saved">Forwarding saved.</string>
     <string name="settings_forwarding_invalid">Nextcloud: address, user, password and table ID required. MQTT: broker and port required.</string>
     <string name="settings_send_now">Send now</string>
@@ -36,15 +35,15 @@
     <string name="settings_sending">Sending …</string>
     <string name="settings_display">Display</string>
     <string name="settings_theme">Color scheme</string>
-    <string name="settings_theme_system">System</string>
+    <string name="settings_theme_system">Auto</string>
     <string name="settings_theme_light">Light</string>
     <string name="settings_theme_dark">Dark</string>
-    <string name="settings_theme_night">Night light (dimmed)</string>
+    <string name="settings_theme_night">Night light</string>
 
     <!-- Gerät -->
-    <string name="settings_device">Device</string>
+    <string name="settings_device">Devices</string>
     <string name="settings_device_demo">Demo mode is on: the values are sample data.</string>
-    <string name="settings_device_hint">The receiver sits in the vehicle, the sender is the remote that talks to the vehicle over radio. Associate each once, then the app connects by itself. To switch, pick the unit above.</string>
+    <string name="settings_device_hint">The receiver sits in the vehicle, the sender is the remote that talks to the vehicle over radio. Associate each once, then the app connects by itself. To switch, pick Receiver or Sender in the list under “On the device”.</string>
     <string name="settings_unit_receiver">Receiver (vehicle)</string>
     <string name="settings_unit_sender">Sender (remote)</string>
     <string name="settings_role_receiver">Receiver</string>
@@ -85,12 +84,10 @@
 
     <!-- Einrichten -->
     <string name="settings_setup">Set up device</string>
-    <string name="settings_setup_intro">New device: pick the unit above (associate it first), fill in everything, choose Setup in the device menu and enter the code below (2 minutes). To change WiFi and MQTT of a connected device that is already set up, use “Apply WiFi and MQTT”, no code needed.</string>
-    <string name="settings_setup_keys">Keys</string>
+    <string name="settings_setup_intro">New device: associate it under Devices first and select it in the list, fill in everything, choose Setup in the device menu and enter the code below (2 minutes). To change WiFi and MQTT of a connected device that is already set up, use “Apply WiFi and MQTT”, no code needed.</string>
     <string name="settings_setup_keys_both">The BLE and LoRa keys of the stored passphrase are sent along. Every device gets the same keys.</string>
     <string name="settings_setup_keys_ble">Only the BLE key is stored. Save the passphrase under Access once more so the LoRa key is sent too.</string>
     <string name="settings_setup_keys_none">No passphrase stored: the keys on the device stay unchanged. Generate or enter a passphrase under Access and save it to set them.</string>
-    <string name="settings_setup_net">WiFi and MQTT (optional)</string>
     <string name="settings_wifi_1">WiFi 1 (WPA2-Enterprise)</string>
     <string name="settings_wifi_2">WiFi 2</string>
     <string name="settings_wifi_3">WiFi 3</string>
@@ -122,7 +119,7 @@
     <string name="settings_victron_hint">VictronConnect shows the key under Product info, Instant readout. It is only sent to the device and not stored on this phone.</string>
 
     <!-- Log -->
-    <string name="settings_log">Log</string>
+    <string name="settings_log">Log and console</string>
     <string name="settings_log_start">Start log</string>
     <string name="settings_log_stop">Stop log</string>
     <string name="settings_log_console">Console command (status, can, can wake, update, txpower)</string>
@@ -140,7 +137,6 @@
     <string name="settings_firmware_ok">Update</string>
 
     <!-- Sendeleistung -->
-    <string name="settings_tx">LoRa transmit power of this device</string>
     <string name="settings_tx_device">Connected device: %1$s</string>
     <string name="settings_tx_auto_now">Auto, currently %1$d dBm</string>
     <string name="settings_tx_dbm">%1$d dBm</string>
@@ -220,7 +216,7 @@
     <string name="settings_msg_not_connected">Not connected.</string>
     <string name="settings_msg_connect_first_send">Connect first, then send.</string>
     <string name="settings_msg_connect_first_apply">Connect first, then apply.</string>
-    <string name="settings_msg_no_unit">Associate a unit above first.</string>
+    <string name="settings_msg_no_unit">Associate a unit under Devices first.</string>
     <string name="settings_msg_no_key">No passphrase stored.</string>
     <string name="settings_msg_wrong_role">The device reports another role than the association. Check the association.</string>
     <string name="settings_msg_assoc_sender_done">Sender associated.</string>
@@ -268,5 +264,38 @@
     <string name="settings_result_unknown">Result %1$d</string>
     <string name="settings_reason_no_answer">No answer, link dropped</string>
     <string name="settings_reason_failed">Failed</string>
+
+    <!-- Liste und Seiten -->
+    <string name="settings_back">Back</string>
+    <string name="settings_expand">Expand</string>
+    <string name="settings_collapse">Collapse</string>
+    <string name="settings_group_connection">Connection</string>
+    <string name="settings_group_device">On the device</string>
+    <string name="settings_device_demo_short">Demo mode on</string>
+    <string name="settings_not_associated_short">No unit associated</string>
+    <string name="settings_access_sum_ok">Keys stored</string>
+    <string name="settings_access_sum_ble">Only the BLE key is stored</string>
+    <string name="settings_access_sum_none">No passphrase stored</string>
+    <string name="settings_unit_target">Selected unit</string>
+    <string name="settings_tx_title">Transmit power</string>
+    <string name="settings_tx_current">now %1$d dBm</string>
+    <string name="settings_tx_offline">Not connected: the power can only be changed on a connected unit.</string>
+    <string name="settings_tx_mode_fixed">Fixed</string>
+    <string name="settings_setup_sum">New device, WiFi and MQTT</string>
+    <string name="settings_setup_target">Target: %1$s</string>
+    <string name="settings_victron_sum">Key for the SmartSolar</string>
+    <string name="settings_log_sum_on">Running</string>
+    <string name="settings_log_sum_off">Stopped</string>
+    <string name="settings_log_console_title">Console</string>
+    <string name="settings_fwd_sum_none">Not set up</string>
+    <string name="settings_fwd_sum_nc">Nextcloud %1$s</string>
+    <string name="settings_fwd_sum_mqtt">MQTT %1$s</string>
+    <string name="settings_forwarding_hint">Both targets are optional, an empty target is off. Save applies to both together.</string>
+    <string name="settings_save">Save</string>
+    <string name="settings_demo_sum">Sample data instead of a unit</string>
+    <string name="settings_theme_night_short">Night</string>
+    <string name="settings_display_sum">%1$s · Language %2$s</string>
+    <string name="settings_theme_hint">Night light is dimmed, amber on black. Auto follows the phone (light or dark).</string>
+    <string name="settings_about">About the app</string>
 
 </resources>

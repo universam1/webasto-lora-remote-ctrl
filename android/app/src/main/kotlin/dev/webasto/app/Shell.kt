@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -75,7 +76,9 @@ fun AppScreen(
         ) { pad ->
             Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 Column(Modifier.widthIn(max = WebastoDims.contentWidth).fillMaxSize()) {
-                    Text(
+                    // A detail page of Einstellungen has its own top bar with the back arrow.
+                    val detail = tab == AppTab.Settings && SettingsController.of(LocalContext.current).nav.page != SettingsPage.Home
+                    if (!detail) Text(
                         stringResource(R.string.shell_title), style = MaterialTheme.typography.titleLarge,
                         modifier = Modifier.padding(start = WebastoDims.screenPadding, end = WebastoDims.screenPadding, top = 10.dp, bottom = 4.dp),
                     )

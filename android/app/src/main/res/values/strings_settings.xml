@@ -28,7 +28,6 @@
     <string name="settings_mqtt_user">Benutzer</string>
     <string name="settings_mqtt_password">Passwort</string>
     <string name="settings_mqtt_base">Topic-Basis</string>
-    <string name="settings_forwarding_save">Weiterleitung speichern</string>
     <string name="settings_forwarding_saved">Weiterleitung gespeichert.</string>
     <string name="settings_forwarding_invalid">Nextcloud: Adresse, Benutzer, Passwort und Tabellen-ID nötig. MQTT: Broker und Port nötig.</string>
     <string name="settings_send_now">Jetzt senden</string>
@@ -36,15 +35,15 @@
     <string name="settings_sending">Sende …</string>
     <string name="settings_display">Anzeige</string>
     <string name="settings_theme">Farbschema</string>
-    <string name="settings_theme_system">System</string>
+    <string name="settings_theme_system">Auto</string>
     <string name="settings_theme_light">Hell</string>
     <string name="settings_theme_dark">Dunkel</string>
-    <string name="settings_theme_night">Nachtlicht (gedimmt)</string>
+    <string name="settings_theme_night">Nachtlicht</string>
 
     <!-- Gerät -->
-    <string name="settings_device">Gerät</string>
+    <string name="settings_device">Geräte</string>
     <string name="settings_device_demo">Demo-Modus aktiv: die Werte sind Beispieldaten.</string>
-    <string name="settings_device_hint">Der Receiver sitzt im Fahrzeug, der Sender ist die Fernbedienung, die über Funk mit dem Fahrzeug spricht. Beide werden einmal zugeordnet, danach verbindet sich die App von selbst. Zum Wechseln das Gerät oben wählen.</string>
+    <string name="settings_device_hint">Der Receiver sitzt im Fahrzeug, der Sender ist die Fernbedienung, die über Funk mit dem Fahrzeug spricht. Beide werden einmal zugeordnet, danach verbindet sich die App von selbst. Zum Wechseln in der Liste unter „Am Gerät“ Receiver oder Sender wählen.</string>
     <string name="settings_unit_receiver">Receiver (Fahrzeug)</string>
     <string name="settings_unit_sender">Sender (Fernbedienung)</string>
     <string name="settings_role_receiver">Receiver</string>
@@ -85,12 +84,10 @@
 
     <!-- Einrichten -->
     <string name="settings_setup">Gerät einrichten</string>
-    <string name="settings_setup_intro">Neues Gerät: oben das Gerät wählen (zuerst zuordnen), alles ausfüllen, am Gerät im Menü „Einrichten“ wählen und den Code unten eintragen (2 Minuten). WLAN und MQTT eines verbundenen, eingerichteten Geräts änderst du ohne Code mit „WLAN und MQTT übernehmen“.</string>
-    <string name="settings_setup_keys">Schlüssel</string>
+    <string name="settings_setup_intro">Neues Gerät: zuerst unter Geräte zuordnen und in der Liste auswählen, dann alles ausfüllen, am Gerät im Menü „Einrichten“ wählen und den Code unten eintragen (2 Minuten). WLAN und MQTT eines verbundenen, eingerichteten Geräts änderst du ohne Code mit „WLAN und MQTT übernehmen“.</string>
     <string name="settings_setup_keys_both">BLE- und LoRa-Schlüssel der gespeicherten Passphrase werden mitgesendet. Jedes Gerät bekommt dieselben Schlüssel.</string>
     <string name="settings_setup_keys_ble">Nur der BLE-Schlüssel ist gespeichert. Unter Zugang die Passphrase noch einmal speichern, damit auch der LoRa-Schlüssel mitgesendet wird.</string>
     <string name="settings_setup_keys_none">Keine Passphrase gespeichert: die Schlüssel auf dem Gerät bleiben unverändert. Unter Zugang eine Passphrase erzeugen oder eingeben und speichern, um sie zu setzen.</string>
-    <string name="settings_setup_net">WLAN und MQTT (optional)</string>
     <string name="settings_wifi_1">WLAN 1 (WPA2-Enterprise)</string>
     <string name="settings_wifi_2">WLAN 2</string>
     <string name="settings_wifi_3">WLAN 3</string>
@@ -122,7 +119,7 @@
     <string name="settings_victron_hint">Den Key zeigt VictronConnect unter Produktinfo, Instant Readout. Er wird nur an das Gerät gesendet und nicht auf diesem Telefon gespeichert.</string>
 
     <!-- Log -->
-    <string name="settings_log">Log</string>
+    <string name="settings_log">Log und Konsole</string>
     <string name="settings_log_start">Log starten</string>
     <string name="settings_log_stop">Log stoppen</string>
     <string name="settings_log_console">Konsolenbefehl (status, can, can wake, update, txpower)</string>
@@ -140,7 +137,6 @@
     <string name="settings_firmware_ok">Aktualisieren</string>
 
     <!-- Sendeleistung -->
-    <string name="settings_tx">Sendeleistung (LoRa) dieses Geräts</string>
     <string name="settings_tx_device">Verbundenes Gerät: %1$s</string>
     <string name="settings_tx_auto_now">Auto, gerade %1$d dBm</string>
     <string name="settings_tx_dbm">%1$d dBm</string>
@@ -220,7 +216,7 @@
     <string name="settings_msg_not_connected">Nicht verbunden.</string>
     <string name="settings_msg_connect_first_send">Erst verbinden, dann senden.</string>
     <string name="settings_msg_connect_first_apply">Erst verbinden, dann übernehmen.</string>
-    <string name="settings_msg_no_unit">Erst oben ein Gerät zuordnen.</string>
+    <string name="settings_msg_no_unit">Erst unter Geräte ein Gerät zuordnen.</string>
     <string name="settings_msg_no_key">Keine Passphrase gespeichert.</string>
     <string name="settings_msg_wrong_role">Das Gerät meldet eine andere Rolle als die Zuordnung. Zuordnung prüfen.</string>
     <string name="settings_msg_assoc_sender_done">Sender zugeordnet.</string>
@@ -268,5 +264,38 @@
     <string name="settings_result_unknown">Ergebnis %1$d</string>
     <string name="settings_reason_no_answer">Keine Antwort, Verbindung getrennt</string>
     <string name="settings_reason_failed">Fehlgeschlagen</string>
+
+    <!-- Liste und Seiten -->
+    <string name="settings_back">Zurück</string>
+    <string name="settings_expand">Aufklappen</string>
+    <string name="settings_collapse">Zuklappen</string>
+    <string name="settings_group_connection">Verbindung</string>
+    <string name="settings_group_device">Am Gerät</string>
+    <string name="settings_device_demo_short">Demo-Modus aktiv</string>
+    <string name="settings_not_associated_short">Kein Gerät zugeordnet</string>
+    <string name="settings_access_sum_ok">Schlüssel gespeichert</string>
+    <string name="settings_access_sum_ble">Nur BLE-Schlüssel gespeichert</string>
+    <string name="settings_access_sum_none">Keine Passphrase gespeichert</string>
+    <string name="settings_unit_target">Ausgewähltes Gerät</string>
+    <string name="settings_tx_title">Sendeleistung</string>
+    <string name="settings_tx_current">aktuell %1$d dBm</string>
+    <string name="settings_tx_offline">Nicht verbunden: die Sendeleistung lässt sich nur am verbundenen Gerät ändern.</string>
+    <string name="settings_tx_mode_fixed">Fest</string>
+    <string name="settings_setup_sum">Neues Gerät, WLAN und MQTT</string>
+    <string name="settings_setup_target">Ziel: %1$s</string>
+    <string name="settings_victron_sum">Key für den SmartSolar</string>
+    <string name="settings_log_sum_on">Läuft</string>
+    <string name="settings_log_sum_off">Gestoppt</string>
+    <string name="settings_log_console_title">Konsole</string>
+    <string name="settings_fwd_sum_none">Nicht eingerichtet</string>
+    <string name="settings_fwd_sum_nc">Nextcloud %1$s</string>
+    <string name="settings_fwd_sum_mqtt">MQTT %1$s</string>
+    <string name="settings_forwarding_hint">Beide Ziele sind optional, ein leeres Ziel ist aus. Speichern gilt für beide zusammen.</string>
+    <string name="settings_save">Speichern</string>
+    <string name="settings_demo_sum">Beispieldaten statt Gerät</string>
+    <string name="settings_theme_night_short">Nacht</string>
+    <string name="settings_display_sum">%1$s · Sprache %2$s</string>
+    <string name="settings_theme_hint">Nachtlicht ist gedimmt, bernsteinfarben auf Schwarz. Auto folgt dem Telefon (Hell oder Dunkel).</string>
+    <string name="settings_about">Über die App</string>
 
 </resources>
