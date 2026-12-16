@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="history_trips">Trips</string>
+    <string name="history_export_csv">Export CSV</string>
+    <string name="history_no_trips">No trips yet</string>
+    <string name="history_export_failed">Export failed: %1$s</string>
+</resources>

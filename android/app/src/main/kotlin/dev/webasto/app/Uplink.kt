@@ -56,7 +56,7 @@ class UplinkStore(private val file: SealedFile) {
 }
 
 // The text fields of the setup card. An empty group means the target is off; a half filled one is invalid.
-class ForwardingForm(
+data class ForwardingForm(
     val ncUrl: String = "", val ncUser: String = "", val ncPassword: String = "", val ncTable: String = "",
     val mqttHost: String = "", val mqttPort: String = "8883", val mqttTls: Boolean = true,
     val mqttUser: String = "", val mqttPassword: String = "", val mqttBase: String = UplinkConfig.DEFAULT_TOPIC_BASE,

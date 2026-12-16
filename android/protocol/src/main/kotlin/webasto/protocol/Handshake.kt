@@ -7,7 +7,23 @@ import java.security.SecureRandom
 
 class ProofResult(val message: ByteArray, val sk: ByteArray)
 
-class Info(val role: Int, val transport: Int, val fw: String)
+// Sealed Info frame. Unknown role or transport bytes are kept as they are (isReceiver and isSender are then both false).
+class Info(val role: Int, val transport: Int, val fw: String, val version: Int = Proto.INFO_VERSION) {
+    val isReceiver: Boolean get() = role == Role.RECEIVER
+    val isSender: Boolean get() = role == Role.SENDER
+    val roleName: String get() = ROLE_NAMES.getOrElse(role) { "?" }
+    val transportName: String get() = TRANSPORT_NAMES.getOrElse(transport) { "?" }
+
+    private companion object {
+        val ROLE_NAMES = listOf("Receiver", "Sender")
+        val TRANSPORT_NAMES = listOf("CAN", "W-BUS", "none")
+    }
+}
+
+// The plain Info characteristic: one byte, the profile version. True only for the version this client speaks.
+fun isCompatibleProfile(plainInfo: ByteArray): Boolean = plainInfo.isNotEmpty() && plainInfo[0].toInt() == Proto.PROFILE_VERSION
+
+fun parseInfo(b: ByteArray): Info? = Handshake.parseInfo(b)
 
 class Accepted(val session: Session, val info: Info)
 

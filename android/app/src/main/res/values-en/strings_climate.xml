@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="climate_title">Climate</string>
+    <string name="climate_placeholder">Climate control is coming.</string>
+</resources>

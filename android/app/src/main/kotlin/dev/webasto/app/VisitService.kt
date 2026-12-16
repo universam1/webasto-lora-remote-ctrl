@@ -45,7 +45,7 @@ class VisitService : Service() {
             store, System::currentTimeMillis,
             progress = notify,
             log = { AppLog.add(this, it) },
-            uplink = { receiver, status -> notify(Texts.SENDING); uplink.run(receiver, status) },
+            uplink = { receiver, status -> notify(getString(R.string.settings_sending)); uplink.run(receiver, status) },
         )
         val key = KeyFile.forApp(noBackupFilesDir).load()
         val now = System.currentTimeMillis()

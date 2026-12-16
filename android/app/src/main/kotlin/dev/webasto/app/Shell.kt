@@ -1,0 +1,133 @@
+package dev.webasto.app
+
+import androidx.annotation.StringRes
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import webasto.protocol.Trip
+
+enum class AppTab(@StringRes val label: Int, val icon: ImageVector) {
+    Overview(R.string.tab_overview, WebastoIcons.Home),
+    Climate(R.string.tab_climate, WebastoIcons.Climate),
+    History(R.string.tab_history, WebastoIcons.Chart),
+    Settings(R.string.tab_settings, WebastoIcons.Gear),
+}
+
+// Shell: title, the active tab and the bottom tab bar. The tab is plain state, no navigation library.
+@Composable
+fun AppScreen(
+    setup: SetupState,
+    visit: VisitEntity?,
+    trips: List<Trip>,
+    onSaveKey: (String) -> Unit,
+    onPermissions: () -> Unit,
+    onAssociate: () -> Unit,
+    onExport: (List<Trip>) -> Unit,
+    forwarding: ForwardingForm,
+    onSaveForwarding: (ForwardingForm, Boolean) -> Unit,
+    onSendNow: () -> Unit,
+    theme: ThemeChoice = ThemeChoice.System,
+    onTheme: (ThemeChoice) -> Unit = {},
+) {
+    val fmt = remember { TripFormat() }
+    var tab by rememberSaveable { mutableStateOf(AppTab.Overview) }
+    val lists = AppTab.entries.associateWith { rememberLazyListState() }
+    var passphrase by remember { mutableStateOf("") }
+    var form by remember(forwarding) { mutableStateOf(forwarding) }
+    var sendOld by remember { mutableStateOf(false) }
+    val draft = SettingsDraft(passphrase, { passphrase = it }, form, { form = it }, sendOld, { sendOld = it })
+
+    WebastoTheme(theme) {
+        Scaffold(
+            containerColor = WebastoColors.current.bg,
+            contentWindowInsets = WindowInsets.statusBars,
+            bottomBar = { TabBar(tab) { tab = it } },
+        ) { pad ->
+            Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                Column(Modifier.widthIn(max = WebastoDims.contentWidth).fillMaxSize()) {
+                    Text(
+                        stringResource(R.string.shell_title), style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.padding(start = WebastoDims.screenPadding, end = WebastoDims.screenPadding, top = 10.dp, bottom = 4.dp),
+                    )
+                    val list = lists.getValue(tab)
+                    when (tab) {
+                        AppTab.Overview -> OverviewScreen(visit, fmt, list)
+                        AppTab.Climate -> ClimateScreen(list)
+                        AppTab.History -> HistoryScreen(trips, fmt, onExport, list)
+                        AppTab.Settings -> SettingsScreen(
+                            setup, draft, onSaveKey, onPermissions, onAssociate, onSaveForwarding, onSendNow, theme, onTheme, list,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+// .tabbar of the PWA: card color, border on top, accent bar above the active tab.
+@Composable
+private fun TabBar(current: AppTab, onSelect: (AppTab) -> Unit) {
+    val c = WebastoColors.current
+    Column(Modifier.fillMaxWidth().background(c.card).navigationBarsPadding()) {
+        HorizontalDivider(color = c.border)
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Row(Modifier.widthIn(max = WebastoDims.contentWidth).fillMaxWidth()) {
+                for (t in AppTab.entries) TabItem(t, t == current, Modifier.weight(1f)) { onSelect(t) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabItem(tab: AppTab, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val c = WebastoColors.current
+    val color = if (selected) c.accent else c.muted
+    val bar by animateFloatAsState(if (selected) 1f else 0f, label = "tabBar")
+    Box(modifier.heightIn(min = WebastoDims.tabHeight).selectable(selected, role = Role.Tab, onClick = onClick), contentAlignment = Alignment.TopCenter) {
+        Box(
+            Modifier.fillMaxWidth(.4f).height(3.dp).graphicsLayer { scaleX = bar }
+                .background(c.accent, RoundedCornerShape(bottomStart = 3.dp, bottomEnd = 3.dp)),
+        )
+        Column(
+            Modifier.fillMaxWidth().heightIn(min = WebastoDims.tabHeight),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Icon(tab.icon, contentDescription = null, tint = color)
+            Text(stringResource(tab.label), color = color, style = WebastoType.tab, maxLines = 1)
+        }
+    }
+}

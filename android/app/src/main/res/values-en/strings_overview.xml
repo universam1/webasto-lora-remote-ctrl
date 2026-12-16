@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="overview_status">Status</string>
+    <string name="overview_last_visit">Last visit: %1$s</string>
+    <string name="overview_no_visit">No visit yet.</string>
+    <string name="overview_odometer">Odometer: %1$s km</string>
+    <string name="overview_odometer_unknown">Odometer: ?</string>
+    <string name="overview_ignition">Ignition: %1$s</string>
+    <string name="overview_on">on</string>
+    <string name="overview_off">off</string>
+</resources>

@@ -24,7 +24,7 @@ import webasto.logbook.TripCsv
 import webasto.protocol.Trip
 import webasto.protocol.deriveKey
 
-// One activity: setup, status of the last visit, trip list. The logic of a visit runs in VisitService.
+// One activity: the tab shell (overview, climate, history, settings). The logic of a visit runs in VisitService.
 class MainActivity : ComponentActivity() {
     private val permissions = arrayOf(
         Manifest.permission.BLUETOOTH_SCAN,
@@ -39,9 +39,13 @@ class MainActivity : ComponentActivity() {
     private var ui by mutableStateOf(SetupState())
     private var forwarding by mutableStateOf(ForwardingForm())
     private var assocHandled = false
+    private lateinit var themeStore: ThemeStore
+    private var theme by mutableStateOf(ThemeChoice.System)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        themeStore = ThemeStore.of(this)
+        theme = themeStore.load()
         keyFile = KeyFile.forApp(noBackupFilesDir)
         uplinkStore = UplinkStore(SealedFile.forUplink(noBackupFilesDir))
         forwarding = ForwardingForm.of(uplinkStore.load())
@@ -50,7 +54,7 @@ class MainActivity : ComponentActivity() {
                 val info = if (r.resultCode == RESULT_OK)
                     r.data?.getParcelableExtra(CompanionDeviceManager.EXTRA_ASSOCIATION, AssociationInfo::class.java) else null
                 // RESULT_OK without the extra: onAssociationCreated delivers the association.
-                if (info != null) onAssociated(info) else if (r.resultCode != RESULT_OK) message(Texts.ASSOCIATE_FAILED)
+                if (info != null) onAssociated(info) else if (r.resultCode != RESULT_OK) message(getString(R.string.settings_associate_failed))
             }
             val perms = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh() }
             // Room returns a new Flow per call; collecting a new one on every recomposition would loop.
@@ -67,6 +71,8 @@ class MainActivity : ComponentActivity() {
                 forwarding = forwarding,
                 onSaveForwarding = ::saveForwarding,
                 onSendNow = ::sendNow,
+                theme = theme,
+                onTheme = { theme = it; themeStore.save(it) },
             )
         }
     }
@@ -95,7 +101,7 @@ class MainActivity : ComponentActivity() {
     private fun saveKey(passphrase: String) {
         val p = passphrase.trim()
         if (p.length < MIN_PASSPHRASE) {
-            message(Texts.minChars(MIN_PASSPHRASE))
+            message(getString(R.string.settings_min_chars, MIN_PASSPHRASE))
             return
         }
         ui = ui.copy(busy = true)
@@ -105,7 +111,7 @@ class MainActivity : ComponentActivity() {
                 try { keyFile.save(k) } finally { k.fill(0) }
             }
             runOnUiThread {
-                ui = ui.copy(busy = false, message = if (result.isSuccess) Texts.KEY_STORED else result.exceptionOrNull()?.message ?: "Fehler")
+                ui = ui.copy(busy = false, message = if (result.isSuccess) getString(R.string.settings_key_stored) else result.exceptionOrNull()?.message ?: getString(R.string.shell_error))
                 refresh()
             }
         }
@@ -116,7 +122,7 @@ class MainActivity : ComponentActivity() {
     private fun saveForwarding(form: ForwardingForm, sendOld: Boolean) {
         val cfg = form.toConfig()
         if (cfg == null) {
-            ui = ui.copy(forwardingMessage = Texts.FORWARDING_INVALID)
+            ui = ui.copy(forwardingMessage = getString(R.string.settings_forwarding_invalid))
             return
         }
         val before = uplinkStore.load().nextcloud
@@ -137,21 +143,21 @@ class MainActivity : ComponentActivity() {
             }
             runOnUiThread {
                 forwarding = ForwardingForm.of(cfg)
-                ui = ui.copy(busy = false, forwardingMessage = if (result.isSuccess) Texts.FORWARDING_SAVED else result.exceptionOrNull()?.message ?: "Fehler")
+                ui = ui.copy(busy = false, forwardingMessage = if (result.isSuccess) getString(R.string.settings_forwarding_saved) else result.exceptionOrNull()?.message ?: getString(R.string.shell_error))
             }
         }
     }
 
     // Sends the journeys that are still open, outside a visit (there is no status then, so MQTT stays quiet).
     private fun sendNow() {
-        ui = ui.copy(busy = true, forwardingMessage = Texts.SENDING)
+        ui = ui.copy(busy = true, forwardingMessage = getString(R.string.settings_sending))
         thread(name = "send") {
             val text = runCatching {
                 val run = UplinkRunner(uplinkStore.load(), RoomUploadStore(dao), System::currentTimeMillis) { AppLog.add(this, it) }
                 dao.receivers().map { run.run(it, null) }.filter { it.isNotEmpty() }.joinToString("; ")
             }
             runOnUiThread {
-                ui = ui.copy(busy = false, forwardingMessage = text.getOrNull()?.ifEmpty { Texts.NOTHING_TO_SEND } ?: text.exceptionOrNull()?.message)
+                ui = ui.copy(busy = false, forwardingMessage = text.getOrNull()?.ifEmpty { getString(R.string.settings_nothing_to_send) } ?: text.exceptionOrNull()?.message)
             }
         }
     }
@@ -163,10 +169,10 @@ class MainActivity : ComponentActivity() {
             cdm.associate(Pairing.request(), mainExecutor, object : CompanionDeviceManager.Callback() {
                 override fun onAssociationPending(intentSender: IntentSender) = launch(intentSender)
                 override fun onAssociationCreated(associationInfo: AssociationInfo) = onAssociated(associationInfo)
-                override fun onFailure(error: CharSequence?) = message("${Texts.ASSOCIATE_FAILED}: $error")
+                override fun onFailure(error: CharSequence?) = message(getString(R.string.settings_associate_failed_why, error))
             })
         } catch (e: Exception) {
-            message("${Texts.ASSOCIATE_FAILED}: ${e.message}")
+            message(getString(R.string.settings_associate_failed_why, e.message))
         }
     }
 
@@ -182,7 +188,7 @@ class MainActivity : ComponentActivity() {
             Pairing.observe(this, info)
         } catch (e: Exception) {
             AppLog.add(this, "OBSERVE_FAIL ${e.javaClass.simpleName}: ${e.message}")
-            message("${Texts.ASSOCIATE_FAILED}: ${e.message}")
+            message(getString(R.string.settings_associate_failed_why, e.message))
         }
         refresh()
     }
@@ -198,9 +204,9 @@ class MainActivity : ComponentActivity() {
                 .setType("text/csv")
                 .putExtra(Intent.EXTRA_STREAM, uri)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            startActivity(Intent.createChooser(send, Texts.TRIPS))
+            startActivity(Intent.createChooser(send, getString(R.string.history_trips)))
         } catch (e: Exception) {
-            message("${Texts.EXPORT_FAILED}: ${e.message}")
+            message(getString(R.string.history_export_failed, e.message))
         }
     }
 

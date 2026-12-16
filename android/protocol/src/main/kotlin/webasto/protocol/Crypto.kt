@@ -38,6 +38,20 @@ internal fun pbkdf2(password: ByteArray, salt: ByteArray, iterations: Int, len: 
 fun deriveKey(passphrase: String): ByteArray =
     pbkdf2(passphrase.toByteArray(Charsets.UTF_8), Proto.SALT.toByteArray(Charsets.US_ASCII), Proto.PBKDF2_ITER, Proto.KEY_LEN)
 
+// Kp = PBKDF2-HMAC-SHA256(setup code, "webasto-prov-v1", 4000, 32 bytes). The code is the normalized 10 characters.
+fun deriveProvKey(code: String): ByteArray =
+    pbkdf2(code.toByteArray(Charsets.UTF_8), Proto.PROV_SALT.toByteArray(Charsets.US_ASCII), Proto.PROV_ITER, Proto.KEY_LEN)
+
+// LoRa key = PBKDF2-HMAC-SHA256(passphrase, "webasto-lora-v1", 600000, 16 bytes). The device never derives it.
+fun deriveLoraKey(passphrase: String): ByteArray =
+    pbkdf2(passphrase.toByteArray(Charsets.UTF_8), Proto.LORA_SALT.toByteArray(Charsets.US_ASCII), Proto.LORA_ITER, Proto.LORA_KEY_LEN)
+
+// A random passphrase of 24 characters from the 32 character alphabet without 0, 1, I, O: 120 bits.
+fun randomPassphrase(random: java.security.SecureRandom = java.security.SecureRandom()): String {
+    val rnd = ByteArray(Proto.PASSPHRASE_LEN).also { random.nextBytes(it) }
+    return String(CharArray(rnd.size) { Proto.PASSPHRASE_ALPHABET[rnd[it].toInt() and 31] })
+}
+
 // HMAC(K, label || cn || sn)
 internal fun label(k: ByteArray, label: String, cn: ByteArray, sn: ByteArray): ByteArray =
     hmacSha256(k, label.toByteArray(Charsets.US_ASCII) + cn + sn)

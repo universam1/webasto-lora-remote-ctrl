@@ -45,7 +45,45 @@ class Status(
     val linkAgeS get() = raw.linkAgeS
     val lastCmdId get() = raw.lastCmdId
     val lastCmdResult get() = raw.lastCmdResult
+
+    // Sender: the link age byte saturates at 255 s.
+    val linkAgeSaturated get() = raw.linkAgeS == 255
+    // Phase Heating started by the vehicle with the engine running (Zuheizer), not by the roof unit or the app.
+    val auxRunning get() = phase == Phase.HEATING && auxHeater
+    // The solar block carries a Victron record (board battery known).
+    val hasSolar get() = solar != null
 }
+
+// Heater phase (flags b0-2)
+object Phase { const val UNKNOWN = 0; const val OFF = 1; const val HEATING = 2; const val RUN_ON = 3; const val VENTILATING = 4; const val ERROR = 5 }
+
+// ClimateStatus (byte 3)
+object ClimateState {
+    const val OFF = 0; const val IDLE = 1; const val STARTING = 2; const val HEATER_RUNNING = 3
+    const val PAUSE = 4; const val SENSOR_FAULT = 5; const val LOW_BOARD_BATTERY = 6; const val FAILED = 7
+}
+
+// Error code (byte 2, b0-3)
+object ErrorCode {
+    const val NONE = 0; const val LOW_BOARD_BATTERY = 1; const val LOW_FUEL = 2; const val HEATER_DEFECT = 3
+    const val CRASH = 4; const val OTHER = 5; const val OVERHEAT = 6
+    const val NOT_ADOPTED = 8; const val UNSUPPORTED = 9; const val NO_BUS = 10
+}
+
+// Gear byte: 0 none, 1..3, 4 = 4th or 5th (derived in the firmware from rpm and speed)
+object Gear { const val NONE = 0; const val HIGHER = 4 }
+
+// Device state of the Victron charger (Solar.state)
+object SolarState {
+    const val OFF = 0; const val LOW_POWER = 1; const val FAULT = 2; const val BULK = 3; const val ABSORPTION = 4; const val FLOAT = 5
+    const val STORAGE = 6; const val EQUALIZE = 7; const val INVERTING = 9; const val POWER_SUPPLY = 11; const val STARTING_UP = 245
+    const val REPEATED_ABSORPTION = 247; const val RECONDITION = 248; const val BATTERY_SAFE = 249; const val EXTERNAL_CONTROL = 252
+    val KNOWN = setOf(0, 1, 2, 3, 4, 5, 6, 7, 9, 11, 245, 247, 248, 249, 252)
+}
+
+// Status older than this at the app is stale (pwa/util.js STALE_MS).
+const val STATUS_STALE_MS = 30000L
+fun isStale(ageMs: Long?): Boolean = ageMs == null || ageMs > STATUS_STALE_MS
 
 private const val TX_DBM_MIN = 2
 private const val TX_DBM_MAX = 20

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_setup">Einrichtung</string>
+    <string name="settings_passphrase_label">Passphrase (mindestens 12 Zeichen)</string>
+    <string name="settings_passphrase_save">Passphrase speichern</string>
+    <string name="settings_min_chars">Mindestens %1$d Zeichen</string>
+    <string name="settings_key_stored">Schlüssel gespeichert.</string>
+    <string name="settings_key_not_stored">Keine Passphrase gespeichert. Ohne sie lässt das Gerät keine Verbindung zu.</string>
+    <string name="settings_permissions">Berechtigungen anfordern</string>
+    <string name="settings_permissions_ok">Berechtigungen erteilt.</string>
+    <string name="settings_permissions_missing">Berechtigungen fehlen.</string>
+    <string name="settings_associate">Receiver zuordnen</string>
+    <string name="settings_associate_again">Receiver neu zuordnen</string>
+    <string name="settings_associated">Receiver zugeordnet: %1$s</string>
+    <string name="settings_not_associated">Kein Receiver zugeordnet.</string>
+    <string name="settings_associate_failed">Zuordnung fehlgeschlagen</string>
+    <string name="settings_associate_failed_why">Zuordnung fehlgeschlagen: %1$s</string>
+
+    <string name="settings_forwarding">Weiterleitung</string>
+    <string name="settings_nextcloud">Nextcloud Tables (Fahrtenbuch)</string>
+    <string name="settings_nc_url">Nextcloud-Adresse (https://…)</string>
+    <string name="settings_nc_user">Benutzer</string>
+    <string name="settings_nc_password">App-Passwort</string>
+    <string name="settings_nc_table">Tabellen-ID</string>
+    <string name="settings_nc_send_old">Vorhandene Fahrten auch senden</string>
+    <string name="settings_mqtt">MQTT (Status für Home Assistant)</string>
+    <string name="settings_mqtt_host">Broker</string>
+    <string name="settings_mqtt_port">Port</string>
+    <string name="settings_mqtt_tls">TLS</string>
+    <string name="settings_mqtt_user">Benutzer</string>
+    <string name="settings_mqtt_password">Passwort</string>
+    <string name="settings_mqtt_base">Topic-Basis</string>
+    <string name="settings_forwarding_save">Weiterleitung speichern</string>
+    <string name="settings_forwarding_saved">Weiterleitung gespeichert.</string>
+    <string name="settings_forwarding_invalid">Nextcloud: Adresse, Benutzer, Passwort und Tabellen-ID nötig. MQTT: Broker und Port nötig.</string>
+    <string name="settings_send_now">Jetzt senden</string>
+    <string name="settings_nothing_to_send">Nichts zu senden.</string>
+    <string name="settings_sending">Sende …</string>
+
+    <string name="settings_display">Anzeige</string>
+    <string name="settings_theme">Farbschema</string>
+    <string name="settings_theme_system">System</string>
+    <string name="settings_theme_light">Hell</string>
+    <string name="settings_theme_dark">Dunkel</string>
+    <string name="settings_theme_night">Nachtlicht (gedimmt)</string>
+</resources>
