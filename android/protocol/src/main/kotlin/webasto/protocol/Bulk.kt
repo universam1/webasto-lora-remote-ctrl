@@ -9,6 +9,8 @@ import java.util.zip.CRC32
 object Bulk {
     const val SUB_ABORT = 0
     const val SUB_TEST = 1
+    const val SUB_OTA_START = 2
+    const val SUB_OTA_FINISH = 3
 
     const val MODE_SINK = 0
     const val MODE_FLASH = 1
@@ -52,6 +54,32 @@ object Bulk {
 
     // CRC-32 (IEEE) of data[0 until len], the value the device reports in an ACK.
     fun crc(data: ByteArray, len: Int = data.size): Long = CRC32().also { it.update(data, 0, len) }.value
+}
+
+// OTA over the bulk transfer (docs/ble.md, Firmware update over Bluetooth). The OTA role byte differs from the Info
+// role: 1 receiver, 2 sender.
+object Ota {
+    const val ROLE_RECEIVER = 1
+    const val ROLE_SENDER = 2
+    const val FLAG_ZLIB = 1
+
+    // Measured parameters (docs/ble.md): payload 236 = frame 240 with the offset, window 16384, priority high.
+    const val WINDOW = 16384
+    const val PAYLOAD = 236
+    const val MTU = 247
+
+    // Speed assumed at worst for the transfer timeout (bytes per ms); the measured one is about 63.
+    const val MIN_BYTES_PER_MS = 20L
+    const val BASE_TIMEOUT_MS = 30_000L
+
+    // OTA role byte for an Info role (Role.RECEIVER, Role.SENDER); null for an unknown role.
+    fun roleOf(infoRole: Int): Int? = when (infoRole) {
+        Role.RECEIVER -> ROLE_RECEIVER
+        Role.SENDER -> ROLE_SENDER
+        else -> null
+    }
+
+    fun timeoutMs(wireSize: Long): Long = BASE_TIMEOUT_MS + wireSize / MIN_BYTES_PER_MS
 }
 
 sealed interface BulkNote {
@@ -103,6 +131,8 @@ data class BulkResult(
     val crc: BulkCrc,
     val failure: BulkFailure?,
     val detail: String? = null,
+    // The CmdResult code of the device when it answered the opening command with FAILED, else null.
+    val code: Int? = null,
 ) {
     val ok: Boolean get() = failure == null
 
@@ -110,8 +140,8 @@ data class BulkResult(
     val kbps: Double get() = if (failure != null || elapsedMs <= 0) 0.0 else bytes.toDouble() / elapsedMs
 
     companion object {
-        fun failed(p: BulkParams, f: BulkFailure, detail: String? = null, mtu: Int = 0) =
-            BulkResult(p, p.frame, mtu, 0, 0, 0, 0, 0, BulkCrc.NONE, f, detail)
+        fun failed(p: BulkParams, f: BulkFailure, detail: String? = null, mtu: Int = 0, code: Int? = null) =
+            BulkResult(p, p.frame, mtu, 0, 0, 0, 0, 0, BulkCrc.NONE, f, detail, code)
     }
 }
 

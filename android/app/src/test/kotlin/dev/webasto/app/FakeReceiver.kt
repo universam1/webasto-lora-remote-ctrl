@@ -16,7 +16,7 @@ import webasto.protocol.Transport
 class FakeReceiver(
     private val key: ByteArray,
     val role: Int = Role.RECEIVER,
-    val fw: String = "2.15.0",
+    var fw: String = "2.15.0",
     var profile: Int = 2,
     var hasHistory: Boolean = role == Role.RECEIVER,
     var hasLog: Boolean = role == Role.RECEIVER,
@@ -130,7 +130,23 @@ class FakeReceiver(
     val bulkWrites = mutableListOf<Int>()
     private var bulk: BulkDev? = null
 
-    private class BulkDev(val id: Int, val total: Long, val window: Int) {
+    // The OTA end of the spec (subs 2 and 3): the zlib stream is inflated when the last wire byte is in, the hash is
+    // checked at OtaFinish, then the unit "restarts" with otaNewFw (the link drops, the next connect shows the new version).
+    var otaRestart = true
+    var otaNewFw = "2.99.0"
+    var otaInstalled: ByteArray? = null
+        private set
+    var otaStarts = 0
+        private set
+    var otaFinishes = 0
+        private set
+    var aborts = 0
+        private set
+    private var otaReady: ByteArray? = null
+    private var otaSha: ByteArray? = null
+
+    private class BulkDev(val id: Int, val total: Long, val window: Int, val ota: Ota? = null) {
+        class Ota(val flags: Int, val image: Long)
         val crc = CRC32()
         var expected = 0L
         var sinceAck = 0
@@ -170,21 +186,98 @@ class FakeReceiver(
             notifyRaw(Proto.BULK_UUID, byteArrayOf(1) + u32(b.expected) + u32(if (bulkBadCrc) b.crc.value xor 1 else b.crc.value))
         }
         if (b.expected == b.total) {
+            val ota = b.ota
+            if (ota != null) {
+                val img = inflate(bulkData.toByteArray(), ota)
+                bulk = null
+                if (img == null) {
+                    bulkOpen = false
+                    result(b.id, 4, 4)
+                    return
+                }
+                otaReady = img
+            } else {
+                bulk = null
+                bulkOpen = false
+            }
             notifyRaw(Proto.BULK_UUID, byteArrayOf(3) + u32(b.total) + u32(1234) + u32(56))
-            bulk = null
-            bulkOpen = false
             result(b.id, 3, 1)
         }
         onBulkFrame(this)
     }
 
+    // null when the stream is no valid zlib stream or does not give exactly the announced size.
+    private fun inflate(wire: ByteArray, ota: BulkDev.Ota): ByteArray? {
+        if (ota.flags and 1 == 0) return wire.takeIf { it.size.toLong() == ota.image }
+        val inf = java.util.zip.Inflater()
+        return try {
+            inf.setInput(wire)
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            while (!inf.finished()) {
+                val n = inf.inflate(buf)
+                if (n == 0 && (inf.needsInput() || inf.needsDictionary())) return null
+                out.write(buf, 0, n)
+                if (out.size() > ota.image) return null
+            }
+            out.toByteArray().takeIf { it.size.toLong() == ota.image }
+        } catch (e: java.util.zip.DataFormatException) {
+            null
+        } finally {
+            inf.end()
+        }
+    }
+
+    private fun otaStart(id: Int, args: ByteArray) {
+        val refuse = bulkRefuse
+        if (refuse != null) return result(id, 4, refuse)
+        val roleByte = args[1].toInt() and 0xFF
+        val flags = args[2].toInt() and 0xFF
+        fun u32At(o: Int) = (0 until 4).sumOf { (args[o + it].toLong() and 0xFF) shl (8 * it) }
+        val wire = u32At(3)
+        val image = u32At(7)
+        val expectedRole = if (role == Role.RECEIVER) 1 else 2
+        if (roleByte != expectedRole || flags and 1.inv() != 0 || wire == 0L || image == 0L || args.size != 1 + 1 + 1 + 4 + 4 + 32 + 2) {
+            return result(id, 4, 4)
+        }
+        otaSha = args.copyOfRange(11, 43)
+        val window = (args[43].toInt() and 0xFF) or ((args[44].toInt() and 0xFF) shl 8)
+        otaStarts++
+        otaReady = null
+        bulkData.reset()
+        bulk = BulkDev(id, wire, window, BulkDev.Ota(flags, image))
+        bulkOpen = true
+        result(id, 0)
+    }
+
+    private fun otaFinish(id: Int) {
+        val img = otaReady
+        val sha = otaSha
+        otaFinishes++
+        if (img == null || sha == null) return result(id, 4, 5)
+        otaReady = null
+        bulkOpen = false
+        if (!java.security.MessageDigest.getInstance("SHA-256").digest(img).contentEquals(sha)) return result(id, 4, 4)
+        otaInstalled = img
+        result(id, 0)
+        result(id, 3, 1)
+        if (otaRestart) {
+            fw = otaNewFw
+            dropLink("Neustart")
+        }
+    }
+
     private fun bulkCommand(id: Int, args: ByteArray) {
         when (args.firstOrNull()?.toInt()) {
             0 -> {
+                aborts++
                 bulk = null
                 bulkOpen = false
+                otaReady = null
                 result(id, 3, 1)
             }
+            2 -> otaStart(id, args)
+            3 -> otaFinish(id)
             1 -> {
                 val refuse = bulkRefuse
                 if (refuse != null) {

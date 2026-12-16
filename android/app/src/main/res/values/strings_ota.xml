@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ota_title">Update über Bluetooth</string>
+    <string name="ota_installed">Installiert: %1$s</string>
+    <string name="ota_latest">Neueste Version: %1$s</string>
+    <string name="ota_check">Nach Update suchen</string>
+    <string name="ota_install">Über Bluetooth aktualisieren</string>
+    <string name="ota_cancel">Abbrechen</string>
+    <string name="ota_hint">Die Übertragung dauert etwa 15 bis 30 Sekunden, danach startet das Gerät neu. Nach einem Abbruch oder einer getrennten Verbindung beginnt sie von vorn. Der Bildschirm bleibt währenddessen an.</string>
+    <string name="ota_heater">Die Heizung läuft. Das Update ist erst möglich, wenn sie aus ist.</string>
+    <string name="ota_confirm_title">Firmware über Bluetooth aktualisieren?</string>
+    <string name="ota_confirm_text">Version %1$s wird übertragen und installiert. Das Gerät startet danach neu. Die Heizung muss aus sein.</string>
+    <string name="ota_confirm_ok">Aktualisieren</string>
+
+    <string name="ota_checking">Suche die neueste Version …</string>
+    <string name="ota_available">Version %1$s ist verfügbar.</string>
+    <string name="ota_current">Die Firmware ist aktuell.</string>
+    <string name="ota_downloading">Lade Version %1$s …</string>
+    <string name="ota_starting">Starte die Übertragung …</string>
+    <string name="ota_sending">Sende %1$d von %2$d kB</string>
+    <string name="ota_finishing">Das Gerät prüft und installiert das Image …</string>
+    <string name="ota_restarting">Das Gerät startet neu, warte auf die Verbindung …</string>
+    <string name="ota_done">Aktualisiert auf Version %1$s.</string>
+    <string name="ota_cancelled">Abgebrochen. Die laufende Firmware bleibt unverändert.</string>
+
+    <string name="ota_err_network">Keine Verbindung zu GitHub: %1$s</string>
+    <string name="ota_err_release">Die Release-Daten von GitHub sind nicht lesbar: %1$s</string>
+    <string name="ota_err_no_package">Dieses Release enthält kein Update-Paket für Bluetooth.</string>
+    <string name="ota_err_manifest">Das Update-Paket ist ungültig: %1$s</string>
+    <string name="ota_err_no_image">Das Release enthält keine Datei für dieses Gerät.</string>
+    <string name="ota_err_file">Die geladene Datei ist beschädigt: %1$s</string>
+    <string name="ota_err_not_connected">Keine Verbindung zum Gerät.</string>
+    <string name="ota_err_role">Die Rolle des Geräts ist unbekannt.</string>
+    <string name="ota_err_wrong_unit">Das verbundene Gerät hat eine andere Rolle als erwartet.</string>
+    <string name="ota_err_busy">Das Gerät ist beschäftigt: Heizung, Klimaregelung, Einrichtung, WLAN-Update oder eine andere Übertragung läuft.</string>
+    <string name="ota_err_refused">Das Gerät lehnt das Update ab: falsche Rolle, Image zu groß oder keine normale Verbindung.</string>
+    <string name="ota_err_image">Das Gerät hat das Image abgelehnt (Prüfsumme oder Format). Die laufende Firmware bleibt unverändert.</string>
+    <string name="ota_err_memory">Auf dem Gerät ist zu wenig Speicher frei.</string>
+    <string name="ota_err_timeout">Zeitüberschreitung bei der Übertragung.</string>
+    <string name="ota_err_link">Die Verbindung brach ab. Das Update beginnt beim nächsten Versuch von vorn.</string>
+    <string name="ota_err_crc">Prüfsummenfehler in der Übertragung.</string>
+    <string name="ota_err_other">Update fehlgeschlagen: %1$s</string>
+    <string name="ota_err_no_return">Das Gerät hat sich nicht wieder verbunden. Prüfe später die Firmware-Version.</string>
+    <string name="ota_err_version">Das Gerät läuft mit Version %1$s statt %2$s.</string>
+</resources>

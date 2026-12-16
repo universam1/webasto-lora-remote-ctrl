@@ -35,6 +35,7 @@ import webasto.protocol.CmdResult
 import webasto.protocol.CommandResult
 import webasto.protocol.Commands
 import webasto.protocol.Handshake
+import webasto.protocol.Ota
 import webasto.protocol.HistoryFeed
 import webasto.protocol.HistoryReader
 import webasto.protocol.LogStream
@@ -134,6 +135,8 @@ class GattSession(
     @Volatile private var connMtu = DEFAULT_MTU
     // A download stream is open: other commands get Busy so that they do not interleave with its frames.
     @Volatile private var downloading = false
+    // An OTA owns the link from its Start until the answer to its Finish (the device keeps the transfer open after DONE).
+    @Volatile private var otaOpen = false
     private var cmdId = 0
 
     // ---- lifecycle ----
@@ -368,7 +371,7 @@ class GattSession(
     ): CommandOutcome {
         val c = conn
         if (!isReady() || c == null) return CommandOutcome.failed(CommandFailure.NOT_CONNECTED)
-        if (pending != null || (downloading && !ofDownload)) return CommandOutcome.failed(CommandFailure.BUSY)
+        if (pending != null || ((downloading || otaOpen) && !ofDownload)) return CommandOutcome.failed(CommandFailure.BUSY)
         val id = fixedId ?: Commands.nextCmdId(cmdId)
         val data = frame(id) ?: return CommandOutcome.failed(CommandFailure.REFUSED)
         cmdId = id
@@ -556,7 +559,7 @@ class GattSession(
 
     override suspend fun bulkTest(p: BulkParams): BulkResult = withContext(dispatcher) {
         try {
-            bulkOnce(p)
+            bulkOnce(p) { Bulk.payload(p.total, image = p.mode == Bulk.MODE_FLASH) to Cmd.bulkTest(p.mode, p.total, p.window, p.timeoutMs) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -586,7 +589,13 @@ class GattSession(
         return withTimeoutOrNull(RECONNECT_WAIT_MS) { _state.first { it is ConnState.Ready && conn !== old } } != null
     }
 
-    private suspend fun bulkOnce(p: BulkParams): BulkResult {
+    // data and the opening command are made after the link checks, so a refused run builds nothing.
+    private suspend fun bulkOnce(
+        p: BulkParams,
+        onProgress: (Int) -> Unit = {},
+        onQueued: () -> Unit = {},
+        make: () -> Pair<ByteArray, Cmd>,
+    ): BulkResult {
         if (!isReady() || conn == null) return BulkResult.failed(p, BulkFailure.NOT_CONNECTED, Texts.NOT_CONNECTED)
         if (provisioning || !transport.hasCharacteristic(Proto.BULK_UUID)) return BulkResult.failed(p, BulkFailure.UNSUPPORTED, "no BULK characteristic")
         // The history sync of the screen starts commands on every Ready; wait for it instead of failing with Busy.
@@ -600,7 +609,8 @@ class GattSession(
                 if (!reconnectWithMtu(wantMtu)) return BulkResult.failed(p, BulkFailure.DISCONNECTED, "reconnect failed")
                 if (!awaitIdle()) return BulkResult.failed(p, BulkFailure.BUSY, Texts.COMMAND_RUNNING)
             }
-            return bulkRun(p)
+            val (data, start) = make()
+            return bulkRun(p, data, start, onProgress, onQueued)
         } finally {
             // Later reconnects take the normal MTU and the retry setting of the session again; the live link keeps what it has.
             if (changed) {
@@ -610,14 +620,14 @@ class GattSession(
         }
     }
 
-    private fun isIdle() = pending == null && !downloading && bulkSink == null
+    private fun isIdle() = pending == null && !downloading && bulkSink == null && !otaOpen
 
     private suspend fun awaitIdle(): Boolean = withTimeoutOrNull(IDLE_WAIT_MS) {
         while (!isIdle()) delay(IDLE_POLL_MS)
         true
     } ?: false
 
-    private suspend fun bulkRun(p: BulkParams): BulkResult {
+    private suspend fun bulkRun(p: BulkParams, data: ByteArray, start: Cmd, onProgress: (Int) -> Unit, onQueued: () -> Unit): BulkResult {
         val negotiated = transport.mtu
         val frame = minOf(p.frame, Bulk.MAX_FRAME - Bulk.HEADER, Bulk.maxPayload(negotiated))
         if (frame < 1) return BulkResult.failed(p, BulkFailure.PROTOCOL, "frame size", negotiated)
@@ -631,7 +641,7 @@ class GattSession(
             return BulkResult.failed(p, BulkFailure.SEND_FAILED, e.message, negotiated)
         }
         bulkSink = sink
-        val sender = BulkSender(Bulk.payload(p.total, image = p.mode == Bulk.MODE_FLASH), p.window, frame)
+        val sender = BulkSender(data, p.window, frame)
         var t0 = clock()
         var t1 = t0
         var aborted = false
@@ -641,9 +651,9 @@ class GattSession(
                 val queued = CompletableDeferred<Unit>()
                 val cmd = async {
                     sendFrame(
-                        { id -> runCatching { Cmd.bulkTest(p.mode, p.total, p.window, p.timeoutMs).encode(id) }.getOrNull() },
+                        { id -> runCatching { start.encode(id) }.getOrNull() },
                         null, p.timeoutMs + BULK_CMD_SLACK_MS, ofDownload = true,
-                    ) { if (it.queued) queued.complete(Unit) }
+                    ) { if (it.queued) { queued.complete(Unit); onQueued() } }
                 }
                 val ready = withTimeoutOrNull(BULK_READY_MS) {
                     select<Boolean> {
@@ -656,7 +666,7 @@ class GattSession(
                     if (o != null) sender.fail(bulkFailure(o), "test refused (${o.result?.result})") else sender.fail(BulkFailure.TIMEOUT, "no QUEUED")
                 } else {
                     t0 = clock()
-                    withTimeoutOrNull(p.timeoutMs) { bulkPump(sender, sink, cmd) { outcome = it } }
+                    withTimeoutOrNull(p.timeoutMs) { bulkPump(sender, sink, cmd, onProgress) { outcome = it } }
                     if (!sender.finished && sender.failure == null) sender.fail(BulkFailure.TIMEOUT, "no DONE in ${p.timeoutMs} ms")
                     t1 = clock()
                     // The final ACK (CRC of everything) may follow the DONE.
@@ -680,7 +690,7 @@ class GattSession(
                     sender.failure != BulkFailure.DISCONNECTED && sender.failure != BulkFailure.NOT_CONNECTED
                 ) {
                     aborted = true
-                    sendFrame({ id -> Commands.bulkAbort(id) }, null, 5_000) {}
+                    sendFrame({ id -> Commands.bulkAbort(id) }, null, 5_000, ofDownload = true) {}
                 }
                 bulkSink = null
                 sink.close()
@@ -694,14 +704,17 @@ class GattSession(
         log("BULK ${if (sender.failure == null) "ok" else sender.failure} frame=$frame mtu=$negotiated naks=${sender.naks}${if (aborted) " aborted" else ""}")
         return BulkResult(
             p, frame, negotiated, if (sender.finished) p.total else sender.acked, t1 - t0,
-            d?.rxMs ?: 0, d?.flashMs ?: 0, sender.naks, sender.crc, sender.failure, sender.failureDetail,
+            d?.rxMs ?: 0, d?.flashMs ?: 0, sender.naks, sender.crc, sender.failure, sender.failureDetail, outcome?.result?.result,
         )
     }
 
     // Writes frames while the window allows, feeds the notifications to the sender. Returns when the run is finished or
     // failed (also when the command ended with a failure or the link dropped).
-    private suspend fun bulkPump(sender: BulkSender, sink: Channel<ByteArray>, cmd: Deferred<CommandOutcome>, onOutcome: (CommandOutcome) -> Unit) {
+    private suspend fun bulkPump(
+        sender: BulkSender, sink: Channel<ByteArray>, cmd: Deferred<CommandOutcome>, onProgress: (Int) -> Unit, onOutcome: (CommandOutcome) -> Unit,
+    ) {
         var seen = false
+        var reported = 0
         fun outcome(o: CommandOutcome) {
             seen = true
             onOutcome(o)
@@ -713,6 +726,7 @@ class GattSession(
                 parseBulkNote(b)?.let(sender::onNote)
             }
             if (!seen && cmd.isCompleted) outcome(cmd.await())
+            if (sender.acked != reported) { reported = sender.acked; onProgress(reported) }
             if (sender.failure != null || sender.finished) break
             val f = sender.nextFrame()
             if (f != null) {
@@ -743,6 +757,47 @@ class GattSession(
         }
     }
 
+    // ---- OTA over the bulk transfer ----
+
+    override suspend fun ota(req: OtaRequest, onPhase: (OtaPhase) -> Unit, onProgress: (Int) -> Unit): OtaResult = withContext(dispatcher) {
+        try {
+            otaOnce(req, onPhase, onProgress)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            OtaResult(false, OtaStage.START, BulkFailure.PROTOCOL, null, e.javaClass.simpleName)
+        }
+    }
+
+    private suspend fun otaOnce(req: OtaRequest, onPhase: (OtaPhase) -> Unit, onProgress: (Int) -> Unit): OtaResult {
+        val p = BulkParams(Ota.MTU, Ota.PAYLOAD, Ota.WINDOW, highPriority = true, mode = Bulk.MODE_FLASH, total = req.wire.size, timeoutMs = Ota.timeoutMs(req.wire.size.toLong()))
+        var queued = false
+        var finishSent = false
+        var finishAnswered = false
+        try {
+            val r = bulkOnce(p, onProgress, { queued = true }) {
+                // Taken after the wait for an idle link, kept until the answer to Finish.
+                otaOpen = true
+                req.wire to Cmd.otaStart(req.role, req.flags, req.wire.size.toLong(), req.imageSize, req.sha256, Ota.WINDOW, p.timeoutMs)
+            }
+            if (!r.ok) return OtaResult(false, if (queued) OtaStage.SEND else OtaStage.START, r.failure, r.code, r.detail, bulk = r)
+            onPhase(OtaPhase.FINISHING)
+            finishSent = true
+            val o = sendFrame({ id -> Commands.otaFinish(id) }, null, OTA_FINISH_MS, ofDownload = true) {}
+            finishAnswered = true
+            log("OTA finish ok=${o.ok} failure=${o.failure} code=${o.result?.result}")
+            if (o.ok) return OtaResult(true, OtaStage.FINISH, null, null, null, bulk = r)
+            // No answer because the link dropped or ran out of time: the device may have installed the image.
+            val unconfirmed = o.result == null && (o.failure == CommandFailure.DISCONNECTED || o.failure == CommandFailure.TIMEOUT)
+            return OtaResult(false, OtaStage.FINISH, bulkFailure(o), o.result?.result, o.failure?.name, unconfirmed = unconfirmed, bulk = r)
+        } finally {
+            if (finishSent && !finishAnswered) {
+                withContext(NonCancellable) { if (isReady()) sendFrame({ id -> Commands.bulkAbort(id) }, null, 5_000, ofDownload = true) {} }
+            }
+            otaOpen = false
+        }
+    }
+
     private companion object {
         const val DEFAULT_MTU = 247
         const val RECONNECT_WAIT_MS = 30_000L
@@ -753,6 +808,7 @@ class GattSession(
         const val LOST_WAIT_MS = 1_000L
         const val BULK_CMD_SLACK_MS = 5_000L
         const val BULK_ACK_GRACE_MS = 500L
+        const val OTA_FINISH_MS = 30_000L
         const val CONNECT_TIMEOUT_MS = 15_000L
         const val DISCONNECT_WAIT_MS = 3_000L
         const val DOWNLOAD_CAP_MS = 180_000L

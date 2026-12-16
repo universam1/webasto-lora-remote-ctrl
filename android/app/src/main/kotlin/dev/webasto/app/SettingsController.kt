@@ -11,11 +11,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.util.concurrent.Executor
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,6 +27,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import webasto.protocol.MqttInput
 import webasto.protocol.Setup
 import webasto.protocol.SetupForm
@@ -217,7 +220,7 @@ class SettingsController private constructor(private val app: Context) {
     var victronBusy by mutableStateOf(false)
         private set
 
-    val anyRun: Boolean get() = setupBusy || victronBusy || fwBusy
+    val anyRun: Boolean get() = setupBusy || victronBusy || fwBusy || otaActive
 
     private fun form(withKeys: Boolean): SetupForm =
         SetupForm(code = fields.code, bleKey = if (withKeys) keyFile.load() else null, loraKey = if (withKeys) loraStore.load() else null, wifi = fields.wifi, mqtt = fields.mqtt)
@@ -406,6 +409,34 @@ class SettingsController private constructor(private val app: Context) {
             fwLine = res.line()
         }
     }
+
+    // ---- firmware over Bluetooth ----
+
+    private val otaRunner = OtaRunner.of(app)
+    val ota: StateFlow<OtaState> get() = otaRunner.state
+    var otaActive by mutableStateOf(false)
+        private set
+
+    init { scope.launch { otaRunner.state.collect { otaActive = it.active } } }
+
+    fun checkOta() {
+        val i = session.value?.info?.value
+        otaRunner.check(i?.fw, i?.role)
+    }
+
+    // The link stays held (like a visit) until the run ends, also when the tab or the screen is left meanwhile.
+    fun startOta() {
+        if (anyRun || demoFlow.value) return
+        val i = session.value?.info?.value
+        val address = addrFlow.value.of(unitFlow.value).address ?: return
+        val held = AtomicReference<String?>(null)
+        otaRunner.install(i?.fw, i?.role, release = { held.getAndSet(null)?.let { owner.releaseVisit(it) } }) {
+            // Not cancellable: a hold taken after a cancel would never be given back.
+            withContext(Dispatchers.IO + NonCancellable) { runCatching { owner.acquireVisit(address) }.getOrNull() }?.also { held.set(address) }
+        }
+    }
+
+    fun cancelOta() = otaRunner.cancel()
 
     // ---- TX power ----
 

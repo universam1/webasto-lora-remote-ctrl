@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -18,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import java.util.Locale
 import kotlin.math.roundToInt
 import webasto.protocol.Commands
+import webasto.protocol.FwVersion
 import webasto.protocol.Info
 import webasto.protocol.Role
 import webasto.protocol.filterLines
@@ -169,7 +172,17 @@ internal fun LogPage(c: SettingsController, session: DeviceSession?, onBack: () 
 @Composable
 internal fun FirmwarePage(c: SettingsController, info: Info?, session: DeviceSession?, onBack: () -> Unit) {
     val busy = session.observe(false) { this.busy }
+    val state = session.observe<ConnState>(ConnState.Disconnected()) { this.state }
+    val status = session.observe<StatusSample?>(null) { this.status }
+    val ota by c.ota.collectAsState()
     var ask by remember { mutableStateOf(false) }
+    var askOta by remember { mutableStateOf(false) }
+    val connected = state is ConnState.Ready
+    val heater = heaterRunning(status?.status)
+    val installed = info?.fw.orEmpty()
+    val latest = ota.latest
+    val newer = latest != null && FwVersion.isUpdate(installed, latest)
+    val idle = !ota.active && !c.fwBusy && !c.setupBusy && !c.victronBusy && !busy
     SettingsDetail(stringResource(R.string.settings_firmware), onBack) {
         WebastoCard {
             info?.let {
@@ -177,13 +190,42 @@ internal fun FirmwarePage(c: SettingsController, info: Info?, session: DeviceSes
                 Text(stringResource(R.string.settings_firmware_info, role, it.fw.ifEmpty { "?" }), style = MaterialTheme.typography.titleSmall)
             }
             MutedText(stringResource(R.string.settings_firmware_hint))
-            PrimaryButton(stringResource(R.string.settings_firmware_run), full, enabled = !c.fwBusy && !c.setupBusy && !busy) { ask = true }
+            PrimaryButton(stringResource(R.string.settings_firmware_run), full, enabled = !c.fwBusy && !c.setupBusy && !busy && !ota.active) { ask = true }
             LineText(c.fwLine)
+        }
+        WebastoCard {
+            CardTitle(stringResource(R.string.ota_title))
+            Text(stringResource(R.string.ota_installed, installed.ifEmpty { "?" }))
+            if (latest != null) Text(stringResource(R.string.ota_latest, latest))
+            if (heater && !ota.active) {
+                val col = WebastoColors.current
+                Text(stringResource(R.string.ota_heater), color = col.err)
+            }
+            if (ota.run == OtaRun.SENDING || ota.run == OtaRun.FINISHING || ota.run == OtaRun.RESTARTING) {
+                LinearProgressIndicator(progress = { if (ota.total > 0) (ota.sent.toFloat() / ota.total).coerceIn(0f, 1f) else 0f }, modifier = full)
+            } else if (ota.active) {
+                LinearProgressIndicator(modifier = full)
+            }
+            ota.message?.let {
+                val col = WebastoColors.current
+                Text(it.text(), color = when (ota.tone) { Tone.ERR -> col.err; Tone.OK -> col.ok; Tone.NEUTRAL -> col.text })
+            }
+            if (ota.active) {
+                if (ota.cancellable) SecondaryButton(stringResource(R.string.ota_cancel), full) { c.cancelOta() }
+            } else {
+                SecondaryButton(stringResource(R.string.ota_check), full, enabled = connected && idle) { c.checkOta() }
+                if (newer) PrimaryButton(stringResource(R.string.ota_install), full, enabled = connected && idle && !heater) { askOta = true }
+            }
+            MutedText(stringResource(R.string.ota_hint))
         }
     }
     if (ask) ConfirmDialog(
         stringResource(R.string.settings_firmware_title), stringResource(R.string.settings_firmware_text), stringResource(R.string.settings_firmware_ok),
         { ask = false; c.startUpdate() }, { ask = false },
+    )
+    if (askOta) ConfirmDialog(
+        stringResource(R.string.ota_confirm_title), stringResource(R.string.ota_confirm_text, latest.orEmpty()), stringResource(R.string.ota_confirm_ok),
+        { askOta = false; c.startOta() }, { askOta = false },
     )
 }
 

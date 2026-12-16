@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -351,7 +352,7 @@ class HistorySync(
                 HistorySync(
                     scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e -> AppLog.add(app, "HISTORY_FAIL ${e.javaClass.simpleName}: ${e.message}") }),
                     sessions = Links.of(app)::session,
-                    hold = BulkRunner.of(app).state.map { it.running },
+                    hold = combine(BulkRunner.of(app).state.map { it.running }, OtaRunner.of(app).state.map { it.active }) { a, b -> a || b },
                     store = RoomHistoryStore(db.history()),
                     tripSink = TripSink { receiver, trips -> db.log().mergeTrips(receiver, trips) },
                     log = { AppLog.add(app, it) },
