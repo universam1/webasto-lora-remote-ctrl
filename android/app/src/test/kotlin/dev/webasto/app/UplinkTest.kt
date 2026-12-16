@@ -88,7 +88,7 @@ class UplinkTest {
     @Test
     fun nextcloudSinkPostsTheRowWithBasicAuth() {
         var url = ""; var auth = ""; var body = ""
-        val sink = NextcloudSink(nc, ZoneId.of("UTC")) { u, a, b -> url = u; auth = a; body = b; 200 }
+        val sink = NextcloudSink(nc, ZoneId.of("UTC"), { _, _ -> (1L..9L).toList() }) { u, a, b -> url = u; auth = a; body = b; 200 }
         sink.push(Journey(t0, t0 + 10 * min, 1000, 1010, 10, false, true, 1))
         assertEquals("https://nc.example/index.php/apps/tables/api/1/tables/7/rows", url)
         assertEquals("Basic dTpwdw==", auth)
@@ -96,11 +96,28 @@ class UplinkTest {
     }
 
     @Test
+    fun nextcloudSinkUsesTheColumnIdsOfTheTable() {
+        var body = ""; var asked = ""
+        val sink = NextcloudSink(nc, ZoneId.of("UTC"), { u, _ -> asked = u; listOf(40L, 12L, 11L, 13L, 14L, 15L, 16L, 17L, 18L, 19L) }) { _, _, b -> body = b; 200 }
+        sink.push(Journey(t0, t0 + 10 * min, 1000, 1010, 10, false, true, 1))
+        assertEquals("https://nc.example/index.php/apps/tables/api/1/tables/7/columns", asked)
+        assertTrue(body.startsWith("{\"data\":{\"11\":1700000000,\"12\":"), body)
+        assertTrue(body.contains("\"19\":\"false\""), body)
+    }
+
+    @Test
+    fun nextcloudSinkNeedsNineColumns() {
+        val j = Journey(t0, t0 + min, null, null, null, false, false, 1)
+        val e = assertFailsWith<IOException> { NextcloudSink(nc, columns = { _, _ -> listOf(1L, 2L) }) { _, _, _ -> 200 }.push(j) }
+        assertEquals(Texts.nextcloudColumns(2, 9), e.message)
+    }
+
+    @Test
     fun nextcloudSinkMapsFailures() {
         val j = Journey(t0, t0 + min, null, null, null, false, false, 1)
-        assertEquals(Texts.nextcloudHttp(401), assertFailsWith<IOException> { NextcloudSink(nc) { _, _, _ -> 401 }.push(j) }.message)
-        assertEquals("HTTP 500", assertFailsWith<IOException> { NextcloudSink(nc) { _, _, _ -> 500 }.push(j) }.message)
-        NextcloudSink(nc) { _, _, _ -> 201 }.push(j)
+        assertEquals(Texts.nextcloudHttp(401), assertFailsWith<IOException> { NextcloudSink(nc, columns = { _, _ -> (1L..9L).toList() }) { _, _, _ -> 401 }.push(j) }.message)
+        assertEquals("HTTP 500", assertFailsWith<IOException> { NextcloudSink(nc, columns = { _, _ -> (1L..9L).toList() }) { _, _, _ -> 500 }.push(j) }.message)
+        NextcloudSink(nc, columns = { _, _ -> (1L..9L).toList() }) { _, _, _ -> 201 }.push(j)
     }
 
     @Test

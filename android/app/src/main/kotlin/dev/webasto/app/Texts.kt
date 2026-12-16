@@ -71,6 +71,8 @@ object Texts {
 
     fun nextcloudSent(n: Int) = "Nextcloud: $n gesendet"
     fun nextcloudFailed(sent: Int, pending: Int, why: String) = "Nextcloud: ${if (sent > 0) "$sent gesendet, " else ""}$pending offen ($why)"
+    fun nextcloudColumns(found: Int, need: Int) = "Tabelle hat $found Spalten, erwartet werden $need"
+
     fun nextcloudHttp(code: Int) = when (code) {
         401, 403 -> "Anmeldung abgelehnt"
         404 -> "Tabelle oder App nicht gefunden"

@@ -76,7 +76,7 @@ class UplinkNetworkTest {
         val t = serveOnce(server, "200 OK", got)
         val t0 = 1_700_000_000_000L
         val cfg = NextcloudConfig("http://127.0.0.1:${server.localPort}/", "u", "pw", 7)
-        NextcloudSink(cfg).push(webasto.logbook.Journey(t0, t0 + 600_000, 10, 20, 10, true, false, 1))
+        NextcloudSink(cfg, columns = { _, _ -> (1L..9L).toList() }).push(webasto.logbook.Journey(t0, t0 + 600_000, 10, 20, 10, true, false, 1))
         t.join(5_000)
         server.close()
         val head = got[0]
@@ -90,10 +90,10 @@ class UplinkNetworkTest {
     fun nextcloudErrorStatusIsReported() {
         val server = ServerSocket(0, 1, InetAddress.getLoopbackAddress())
         val t = serveOnce(server, "401 Unauthorized", mutableListOf())
-        val sink = NextcloudSink(NextcloudConfig("http://127.0.0.1:${server.localPort}", "u", "bad", 1))
+        val sink = NextcloudSink(NextcloudConfig("http://127.0.0.1:${server.localPort}", "u", "bad", 1), columns = { _, _ -> (1L..9L).toList() })
         val e = runCatching { sink.push(webasto.logbook.Journey(0, 60_000, null, null, null, false, false, 1)) }.exceptionOrNull()
         t.join(5_000)
         server.close()
-        assertEquals(Texts.nextcloudHttp(401), e?.message)
+        assertTrue(e?.message.orEmpty().startsWith(Texts.nextcloudHttp(401)), e?.message)
     }
 }
