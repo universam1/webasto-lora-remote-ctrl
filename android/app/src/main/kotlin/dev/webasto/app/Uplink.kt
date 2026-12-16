@@ -70,7 +70,7 @@ class ForwardingForm(
             if (ncFields.any { it.isEmpty() } || table == null || table < 0 || !(url.startsWith("https://") || url.startsWith("http://"))) return null
             NextcloudConfig(url, ncFields[1], ncPassword, table)
         }
-        val host = mqttHost.trim()
+        val host = mqttHost.trim().replace(Regex("^[A-Za-z][A-Za-z0-9+.-]*://"), "").trimEnd('/')
         val mqtt = if (host.isEmpty()) null else {
             val port = mqttPort.trim().toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
             MqttConfig(host, port, mqttTls, mqttUser.trim(), mqttPassword, mqttBase.trim().ifEmpty { UplinkConfig.DEFAULT_TOPIC_BASE })

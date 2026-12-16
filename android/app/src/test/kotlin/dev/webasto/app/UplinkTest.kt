@@ -108,6 +108,7 @@ class UplinkTest {
         assertNotNull(ForwardingForm().toConfig())
         assertNull(ForwardingForm().toConfig()!!.nextcloud)
         assertNull(ForwardingForm().toConfig()!!.mqtt)
+        assertEquals("broker.example", ForwardingForm(mqttHost = " tcp://broker.example/ ").toConfig()!!.mqtt!!.host)
         assertNull(ForwardingForm(ncUrl = "https://x").toConfig())
         assertNull(ForwardingForm(ncUrl = "ftp://x", ncUser = "u", ncPassword = "p", ncTable = "1").toConfig())
         assertNull(ForwardingForm(mqttHost = "b", mqttPort = "70000").toConfig())
