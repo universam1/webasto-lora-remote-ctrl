@@ -8,7 +8,7 @@ Package `dev.webasto.app`, minSdk 33, targetSdk 36. It replaces the wake spike (
 - `VisitPolicy` (`:logbook`) turns the repeated reports into visits. The first report of a visit starts `VisitService`, a foreground service of type `connectedDevice` (allowed from the background by the association, no battery optimization setting needed).
 - The visit: take the session of the receiver (the open screen's, or a new one that connects once), first Status (odometer, ignition), `TimeSet` with the phone clock, `TripsGet`, merge into the stored trips of that receiver (`TripMerge`), visit row, give the session back (the link closes unless the screen holds it), stop. `TimeSet` goes out on every visit because the Status carries no time-valid flag (the PWA does the same before each history download); NotAdopted is normal when the receiver has NTP time. The whole visit has a hard budget of 25 s. A failure is logged and shown in the status block, and is not retried.
 - After the link is closed the visit forwards data (`UplinkRunner`, see Forwarding). The result is appended to the visit message.
-- The screen has four tabs like the PWA (state-based, no navigation library). Übersicht: the status of the last visit (time, odometer, ignition, result). Klima: placeholder. Verlauf: the trip list newest first and the CSV export through the share sheet (`fahrten.csv`, same content as the PWA export). Einstellungen: Einrichtung (passphrase, permissions, association), Weiterleitung and Anzeige (color scheme).
+- The screen has four tabs like the PWA (state-based, no navigation library). Übersicht: the status of the last visit (time, odometer, ignition, result). Klima: placeholder. Verlauf: the trip list newest first and the CSV export through the share sheet (`fahrten.csv`, same content as the PWA export). Einstellungen: see the section Einstellungen.
 - Look: `WebastoTheme` (`Theme.kt`) has the three palettes of `pwa/styles.css` (Hell, Dunkel, Nachtlicht); System follows the phone for Hell and Dunkel, the stored choice (SharedPreferences `ui`, key `theme`) overrides it. The colors that Material3 has no slot for are in `WebastoColors.current`. Texts are in `res/values` (German) and `res/values-en`, one file per screen area; `StringResourcesTest` fails when an English string is missing. Visit messages and trip lines stay German (`Texts.kt`, `TripFormat`), because they are stored or covered by tests.
 
 ## Connection layer
@@ -17,6 +17,17 @@ Package `dev.webasto.app`, minSdk 33, targetSdk 36. It replaces the wake spike (
 - `LinkOwner` (one per process, `Links.of(context)`) holds one session per unit address. The open screen (`connect`, `release`) and the visit (`acquireVisit`, `releaseVisit`) share it; the link closes when neither holds it, the screen's release after 2 s so a rotation does not reconnect. A screen collects `owner.session(address)` and follows the session with `flatMapLatest`.
 - Demo mode: SharedPreferences `ui`, keys `demo` and `demoScenario` (`heat`, `vent`, `err`, `nosensor`, `stale`, `sender`, `aux`, empty for the default). `adb shell am start -n dev.webasto.app/.MainActivity --ez demo true --es scn heat` sets them. Only the screen gets the demo session; a visit always uses the real unit.
 - Tests: `FakeReceiver` (test sources) plays the unit with the protocol module's `Session`; the session tests run in virtual time.
+
+## Einstellungen
+
+`SettingsScreen.kt` holds the cards. `SettingsController.kt` holds state and runs; there is one per process, so a run survives a tab change. The flows are plain Kotlin in `SettingsFlows.kt` and return message ids (`Msg`) with arguments, which `SettingsText.kt` turns into text. `SettingsFlowsTest` mirrors `pwa/test/setup.test.js`.
+
+- Gerät: shows the selected unit (the receiver, or the sender once it is associated) with name, role, transport, firmware, BLE profile, address, TX power and connection state. Permissions and both associations are here. The sender association is a second CDM association (`Assoc` keys `senderId`, `senderAddress`). It is never observed, so it never starts a visit. The chooser lists every device with the service UUID: pick `Webasto-TX-...` for the sender. The receiver is refused.
+- Zugang: the passphrase becomes K and the LoRa key (`lora.key` in `noBackupFilesDir`, sealed like K). A generated passphrase stays in the field after saving, because the app does not keep it. Schlüssel vergessen deletes both keys.
+- Gerät einrichten: the selected unit is the target (associate a new unit first). The setup opens its own provisioning connection (`ProvLink`, key Kp from the code, outside `LinkOwner`); the normal link of that unit is stopped first and started again afterwards. A running visit blocks the setup. The form has WLAN 1 (PEAP), WLAN 2 and 3, MQTT (receiver only) and the code last. All fields are plain text, like in the PWA. "WLAN und MQTT übernehmen" uses the normal connection (NetSet, NetCommit), "Alles auf dem Gerät löschen" ProvClear and ProvCommit. The app sends the WLAN and MQTT values without storing them. They stay in memory while the app runs and are cleared after a successful run.
+- Victron, Log, Firmware: as in the PWA. Victron and Log are for the receiver only. The console takes only lines the firmware accepts (`Commands.normalizeConsole`). Setup, Victron, Log and Firmware are hidden in demo mode.
+- Sendeleistung: slider, quick choices and Set. Above 10 dBm a confirmation appears, as in the PWA; Auto needs none.
+- Anzeige: color scheme and language (`LocaleManager`, system by default). Daten: demo mode and scenario. App: version and a link to the repository.
 
 ## Forwarding
 
@@ -61,7 +72,7 @@ After a restore or a move to a new phone the logbook is back, including the reco
 - No home flag logic on the phone; the flags come from the receiver.
 - Presence observing is registered again each time the app is opened. Whether it survives a reboot or a Bluetooth restart without opening the app is not tested.
 - API 33 to 35 use the deprecated `startObservingDevicePresence(String)` and `onDeviceAppeared`, API 36 the `ObservingDevicePresenceRequest`; in the spike only the API 36 path ran, on one phone with Android 17; the other paths are untested.
-- No OTA, no provisioning (stay in the PWA).
+- Einstellungen has no fuel unit, 24 hour clock or keep-screen-on setting and no button that deletes the stored trips or history.
 - No retry between visits except the next visit and the button. A journey that ends while the phone has no network goes out with the next visit.
 - The release build is not minified and has not been installed on a phone.
 - Log: logcat tag `WEBASTO` and `files/app.log` (64 KB, `adb shell run-as dev.webasto.app cat files/app.log`).

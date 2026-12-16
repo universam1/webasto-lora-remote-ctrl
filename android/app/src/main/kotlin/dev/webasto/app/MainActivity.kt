@@ -133,6 +133,7 @@ class MainActivity : ComponentActivity() {
             val result = runCatching {
                 val k = deriveKey(p)
                 try { keyFile.save(k) } finally { k.fill(0) }
+                LoraKeyStore.of(this).savePassphrase(p)
                 Links.of(this).resetAll()
             }
             runOnUiThread {
