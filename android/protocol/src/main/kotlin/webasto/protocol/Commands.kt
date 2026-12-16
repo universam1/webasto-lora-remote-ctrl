@@ -68,6 +68,24 @@ object Commands {
             ByteArray(4) { (total ushr (8 * it)).toByte() } + byteArrayOf(window.toByte(), (window shr 8).toByte())
     }
 
+    // OTA start: [sub 2][role u8][flags u8][wireSize u32 LE][imageSize u32 LE][sha256 32 bytes][window u16 LE]. role is
+    // Ota.ROLE_RECEIVER or ROLE_SENDER, flags bit 0 Ota.FLAG_ZLIB. sha256 is the digest of the decompressed image.
+    fun otaStart(cmdId: Int, role: Int, flags: Int, wireSize: Long, imageSize: Long, sha256: ByteArray, window: Int): ByteArray {
+        checkId(cmdId)
+        require(role == Ota.ROLE_RECEIVER || role == Ota.ROLE_SENDER) { "invalid ota role $role" }
+        require(flags and Ota.FLAG_ZLIB.inv() == 0) { "invalid ota flags $flags" }
+        require(wireSize in 1..0xFFFFFFFFL) { "invalid ota wire size $wireSize" }
+        require(imageSize in 1..0xFFFFFFFFL) { "invalid ota image size $imageSize" }
+        require(sha256.size == 32) { "sha256 needs 32 bytes" }
+        require(window in 1..Bulk.MAX_WINDOW) { "invalid ota window $window" }
+        return byteArrayOf(Proto.OP_BULK.toByte(), cmdId.toByte(), Bulk.SUB_OTA_START.toByte(), role.toByte(), flags.toByte()) +
+            ByteArray(4) { (wireSize ushr (8 * it)).toByte() } + ByteArray(4) { (imageSize ushr (8 * it)).toByte() } +
+            sha256 + byteArrayOf(window.toByte(), (window shr 8).toByte())
+    }
+
+    // Finishes the OTA after DONE: the device checks the hash, sets the boot partition and restarts; no args.
+    fun otaFinish(cmdId: Int): ByteArray = frame(Proto.OP_BULK, cmdId, Bulk.SUB_OTA_FINISH)
+
     // Closes the open bulk transfer; no args.
     fun bulkAbort(cmdId: Int): ByteArray = frame(Proto.OP_BULK, cmdId, Bulk.SUB_ABORT)
 

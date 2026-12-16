@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ota_title">Update over Bluetooth</string>
+    <string name="ota_installed">Installed: %1$s</string>
+    <string name="ota_latest">Latest version: %1$s</string>
+    <string name="ota_check">Check for update</string>
+    <string name="ota_install">Update over Bluetooth</string>
+    <string name="ota_cancel">Cancel</string>
+    <string name="ota_hint">The transfer takes about 15 to 30 seconds, then the unit restarts. After a cancel or a lost connection it starts over. The screen stays on meanwhile.</string>
+    <string name="ota_heater">The heater is running. The update is possible once it is off.</string>
+    <string name="ota_confirm_title">Update firmware over Bluetooth?</string>
+    <string name="ota_confirm_text">Version %1$s is transferred and installed. The unit restarts afterwards. The heater must be off.</string>
+    <string name="ota_confirm_ok">Update</string>
+
+    <string name="ota_checking">Looking for the latest version …</string>
+    <string name="ota_available">Version %1$s is available.</string>
+    <string name="ota_current">The firmware is up to date.</string>
+    <string name="ota_downloading">Downloading version %1$s …</string>
+    <string name="ota_starting">Starting the transfer …</string>
+    <string name="ota_sending">Sending %1$d of %2$d kB</string>
+    <string name="ota_finishing">The unit checks and installs the image …</string>
+    <string name="ota_restarting">The unit restarts, waiting for the connection …</string>
+    <string name="ota_done">Updated to version %1$s.</string>
+    <string name="ota_cancelled">Cancelled. The running firmware is unchanged.</string>
+
+    <string name="ota_err_network">No connection to GitHub: %1$s</string>
+    <string name="ota_err_release">The release data from GitHub cannot be read: %1$s</string>
+    <string name="ota_err_no_package">This release has no update package for Bluetooth.</string>
+    <string name="ota_err_manifest">The update package is invalid: %1$s</string>
+    <string name="ota_err_no_image">The release has no file for this unit.</string>
+    <string name="ota_err_file">The downloaded file is corrupt: %1$s</string>
+    <string name="ota_err_not_connected">No connection to the unit.</string>
+    <string name="ota_err_role">The role of the unit is unknown.</string>
+    <string name="ota_err_wrong_unit">The connected unit has another role than expected.</string>
+    <string name="ota_err_busy">The unit is busy: the heater, the climate controller, a setup, a WLAN update or another transfer is running.</string>
+    <string name="ota_err_refused">The unit refuses the update: wrong role, image too large or not a normal connection.</string>
+    <string name="ota_err_image">The unit rejected the image (checksum or format). The running firmware is unchanged.</string>
+    <string name="ota_err_memory">The unit has too little free memory.</string>
+    <string name="ota_err_timeout">The transfer timed out.</string>
+    <string name="ota_err_link">The connection dropped. The update starts over on the next try.</string>
+    <string name="ota_err_crc">Checksum error in the transfer.</string>
+    <string name="ota_err_other">Update failed: %1$s</string>
+    <string name="ota_err_no_return">The unit did not reconnect. Check the firmware version later.</string>
+    <string name="ota_err_version">The unit runs version %1$s instead of %2$s.</string>
+</resources>

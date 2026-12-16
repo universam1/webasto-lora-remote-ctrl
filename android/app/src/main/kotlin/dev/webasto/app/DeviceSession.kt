@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import webasto.protocol.BulkFailure
 import webasto.protocol.BulkParams
 import webasto.protocol.BulkResult
 import webasto.protocol.CmdResult
@@ -54,6 +55,8 @@ class Cmd(
         fun bulkTest(mode: Int, total: Int, window: Int, timeoutMs: Long) =
             Cmd(Proto.OP_BULK, mode, window, timeoutMs) { Commands.bulkTest(it, mode, total.toLong(), window) }
         fun bulkAbort() = Cmd(Proto.OP_BULK, timeoutMs = 5_000) { Commands.bulkAbort(it) }
+        fun otaStart(role: Int, flags: Int, wireSize: Long, imageSize: Long, sha256: ByteArray, window: Int, timeoutMs: Long) =
+            Cmd(Proto.OP_BULK, role, window, timeoutMs) { Commands.otaStart(it, role, flags, wireSize, imageSize, sha256, window) }
     }
 }
 
@@ -163,6 +166,12 @@ interface DeviceSession {
     // Debug transfer test (bulk transfer v0): one run with the parameters, never throws. Reconnects first when the
     // requested MTU differs from the one of the link.
     suspend fun bulkTest(p: BulkParams): BulkResult
+
+    // Firmware update over the bulk transfer: OtaStart, the image in frames, OtaFinish. Never throws. onProgress gets the
+    // bytes of the wire data the device has confirmed. Cancelling the caller sends Abort. The link stays reserved for the
+    // OTA until the answer to Finish, so no other command interleaves.
+    suspend fun ota(req: OtaRequest, onPhase: (OtaPhase) -> Unit = {}, onProgress: (Int) -> Unit = {}): OtaResult =
+        OtaResult(false, OtaStage.START, BulkFailure.UNSUPPORTED, null, "not supported")
 
     // Sends ready frames (Setup.setupFrames, netFrames, clearFrames or a single command) one at a time.
     suspend fun setup(frames: List<ByteArray>): SetupOutcome
