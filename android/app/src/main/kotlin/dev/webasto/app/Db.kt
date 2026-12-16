@@ -90,6 +90,10 @@ abstract class LogDao {
         return merged.size
     }
 
+    // The trips of one receiver, newest first.
+    @Query("SELECT * FROM trips WHERE receiver = :receiver ORDER BY tripId DESC, startMs DESC")
+    abstract fun tripsOf(receiver: String): Flow<List<TripEntity>>
+
     @Query("SELECT DISTINCT receiver FROM trips")
     abstract fun receivers(): List<String>
 
@@ -113,9 +117,14 @@ abstract class LogDao {
     abstract fun currentTrips(): Flow<List<TripEntity>>
 }
 
-@Database(entities = [TripEntity::class, VisitEntity::class, UploadEntity::class], version = 2, exportSchema = false)
+// The schema JSON of each version goes to android/app/schemas; HistorySchemaTest compares the migration SQL with it.
+@Database(
+    entities = [TripEntity::class, VisitEntity::class, UploadEntity::class, HistorySampleEntity::class],
+    version = 3, exportSchema = true,
+)
 abstract class AppDb : RoomDatabase() {
     abstract fun log(): LogDao
+    abstract fun history(): HistoryDao
 
     companion object {
         @Volatile private var instance: AppDb? = null
@@ -129,9 +138,24 @@ abstract class AppDb : RoomDatabase() {
             }
         }
 
+        // The statements are the createSql of version 3 in schemas/dev.webasto.app.AppDb/3.json.
+        val HISTORY_SQL = listOf(
+            "CREATE TABLE IF NOT EXISTS `history_samples` (`receiver` TEXT NOT NULL, `tMs` INTEGER NOT NULL, `phase` INTEGER, " +
+                "`powerW` INTEGER, `fuelUsedMl` INTEGER, `coolant` REAL, `interior` REAL, `outside` REAL, `starterMv` INTEGER, " +
+                "`boardMv` INTEGER, `pvW` INTEGER, `yieldWh` INTEGER, `climateStatus` INTEGER, `targetC` INTEGER, " +
+                "`gap` INTEGER NOT NULL, `weight` INTEGER NOT NULL, `periodMs` INTEGER NOT NULL, `remote` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`receiver`, `tMs`))",
+        )
+
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                HISTORY_SQL.forEach(db::execSQL)
+            }
+        }
+
         fun get(ctx: Context): AppDb = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(ctx.applicationContext, AppDb::class.java, "logbook.db")
-                .addMigrations(MIGRATION_1_2).build().also { instance = it }
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
         }
     }
 }

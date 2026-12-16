@@ -86,17 +86,22 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        HistorySync.of(this).pause()
         Links.of(this).releaseAll()
         super.onStop()
     }
 
     private fun attachLink() {
         val owner = Links.of(this)
+        val sync = HistorySync.of(this)
         if (DemoStore.of(this).active() != null) {
+            sync.watch(null, demo = true)
             owner.connect(null)
             return
         }
-        val address = Assoc.address(this) ?: return
+        val address = Assoc.address(this)
+        sync.watch(address, demo = false)
+        if (address == null) return
         val granted = checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
         if (granted && keyFile.exists()) owner.connect(address)
     }

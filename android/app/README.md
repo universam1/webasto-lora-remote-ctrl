@@ -8,7 +8,7 @@ Package `dev.webasto.app`, minSdk 33, targetSdk 36. It replaces the wake spike (
 - `VisitPolicy` (`:logbook`) turns the repeated reports into visits. The first report of a visit starts `VisitService`, a foreground service of type `connectedDevice` (allowed from the background by the association, no battery optimization setting needed).
 - The visit: take the session of the receiver (the open screen's, or a new one that connects once), first Status (odometer, ignition), `TimeSet` with the phone clock, `TripsGet`, merge into the stored trips of that receiver (`TripMerge`), visit row, give the session back (the link closes unless the screen holds it), stop. `TimeSet` goes out on every visit because the Status carries no time-valid flag (the PWA does the same before each history download); NotAdopted is normal when the receiver has NTP time. The whole visit has a hard budget of 25 s. A failure is logged and shown in the status block, and is not retried.
 - After the link is closed the visit forwards data (`UplinkRunner`, see Forwarding). The result is appended to the visit message.
-- The screen has four tabs like the PWA (state-based, no navigation library). Übersicht: the status of the last visit (time, odometer, ignition, result). Klima: placeholder. Verlauf: the trip list newest first and the CSV export through the share sheet (`fahrten.csv`, same content as the PWA export). Einstellungen: Einrichtung (passphrase, permissions, association), Weiterleitung and Anzeige (color scheme).
+- The screen has four tabs like the PWA (state-based, no navigation library). Übersicht: the status of the last visit (time, odometer, ignition, result). Klima: placeholder. Verlauf: range chips, the five charts of the PWA on a Compose Canvas (see History), then the trip list newest first and its CSV export through the share sheet (`fahrten.csv`), and the history CSV and Verlauf löschen. Einstellungen: Einrichtung (passphrase, permissions, association), Weiterleitung and Anzeige (color scheme).
 - Look: `WebastoTheme` (`Theme.kt`) has the three palettes of `pwa/styles.css` (Hell, Dunkel, Nachtlicht); System follows the phone for Hell and Dunkel, the stored choice (SharedPreferences `ui`, key `theme`) overrides it. The colors that Material3 has no slot for are in `WebastoColors.current`. Texts are in `res/values` (German) and `res/values-en`, one file per screen area; `StringResourcesTest` fails when an English string is missing. Visit messages and trip lines stay German (`Texts.kt`, `TripFormat`), because they are stored or covered by tests.
 
 ## Connection layer
@@ -17,6 +17,12 @@ Package `dev.webasto.app`, minSdk 33, targetSdk 36. It replaces the wake spike (
 - `LinkOwner` (one per process, `Links.of(context)`) holds one session per unit address. The open screen (`connect`, `release`) and the visit (`acquireVisit`, `releaseVisit`) share it; the link closes when neither holds it, the screen's release after 2 s so a rotation does not reconnect. A screen collects `owner.session(address)` and follows the session with `flatMapLatest`.
 - Demo mode: SharedPreferences `ui`, keys `demo` and `demoScenario` (`heat`, `vent`, `err`, `nosensor`, `stale`, `sender`, `aux`, empty for the default). `adb shell am start -n dev.webasto.app/.MainActivity --ez demo true --es scn heat` sets them. Only the screen gets the demo session; a visit always uses the real unit.
 - Tests: `FakeReceiver` (test sources) plays the unit with the protocol module's `Session`; the session tests run in virtual time.
+
+## History
+
+`HistorySync` (process level, started by `MainActivity.attachLink`) records whichever tab is open. Per connection: every status becomes a sample (`HistoryRecorder`, 5 s or on a change of phase, climate or error), and after the first fresh status of a receiver it sends `TimeSet`, downloads the history for the minutes the cache misses (`Commands.historyMaxAgeMin`), fills only the holes of the own recording (`HistoryLog.fill`, `compact`: 2 h full resolution, 1 min buckets up to 30 days, at most 50000 samples) and then reads the trips into the logbook. A failed download shows its reason above the charts and keeps what is cached.
+
+The cache is the Room table `history_samples` (key receiver and time; migration 2 to 3). Live samples are appended every 30 s, a download replaces the rows of the receiver, so the table stays below about 50000 rows per receiver, a few MB inside the backup. The demo unit stays in memory. `app/schemas/dev.webasto.app.AppDb/3.json` is exported by Room (`room.schemaLocation`); `HistoryCacheTest` compares the migration SQL with it, so after a schema change export the new version and add its migration. The charts are laid out by `ChartGeometry.kt` (pure, tested in pixels) and drawn by `ChartView.kt`.
 
 ## Forwarding
 
@@ -49,7 +55,7 @@ A tag `vX.Y.Z` makes `.github/workflows/release.yml` build the firmware and, in 
 
 ## Backup and restore
 
-`allowBackup` is on. `data_extraction_rules.xml` and `backup_rules.xml` include only the Room database (`logbook.db`, trips and visits) and exclude shared preferences and files. The key file is in `noBackupFilesDir` and never leaves the phone; the association id and receiver address are in shared preferences and are not backed up either.
+`allowBackup` is on. `data_extraction_rules.xml` and `backup_rules.xml` include only the Room database (`logbook.db`: trips, visits, uploads and the history of each receiver) and exclude shared preferences and files. The key file is in `noBackupFilesDir` and never leaves the phone; the association id and receiver address are in shared preferences and are not backed up either.
 
 After a restore or a move to a new phone the logbook is back, including the record of the journeys already sent, but the CDM association does not exist any more, and there is no key and no forwarding setup. Set the passphrase again, associate the receiver again (steps 2 to 4) and enter the forwarding values again. The trip list shows the trips of the receiver of the newest visit, so it is visible before the new association.
 
