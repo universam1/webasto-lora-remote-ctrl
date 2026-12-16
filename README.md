@@ -4,7 +4,9 @@
 
 Start and stop the Webasto parking heater of a VW T5.2 from a phone or from a handheld remote. A TTGO LoRa32 board in the van talks to the heater over the vehicle's CAN bus. A second board is the pocket remote with a one-button menu, linked to the van over LoRa. The phone app talks to either board over Bluetooth.
 
-<!-- App screenshots go here -->
+<img src="docs/img/app-overview.png" alt="App overview while heating" width="260"> <img src="docs/img/app-klima.png" alt="App climate session" width="260">
+
+Overview and climate tab while the heater runs. Both screenshots come from demo mode, so the values are sample data.
 
 Install the Android app from `webasto-app.apk` on the latest GitHub release. Build, first start and limits are in [android/app/README.md](android/app/README.md), the board setup in [docs/ble.md](docs/ble.md).
 
