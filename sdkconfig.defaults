@@ -19,6 +19,11 @@ CONFIG_BT_ENABLED=y
 CONFIG_BT_NIMBLE_ENABLED=y
 CONFIG_BT_BLUEDROID_ENABLED=n
 CONFIG_BT_NIMBLE_MAX_CONNECTIONS=2
+# Bulk transfer test (docs/ble.md): ATT MTU 517 offered (the phone decides), and 40 mbuf blocks of 256 bytes instead
+# of 12 (+7 KB RAM). The host task copies every frame into the bulk ring at once, so the pool only has to hold
+# frames that arrived between two host task runs: about 13 reassembled frames of 517 bytes (3 blocks each).
+CONFIG_BT_NIMBLE_ATT_PREFERRED_MTU=517
+CONFIG_BT_NIMBLE_MSYS_1_BLOCK_COUNT=40
 CONFIG_BT_NIMBLE_ROLE_CENTRAL=y
 CONFIG_BT_NIMBLE_ROLE_OBSERVER=y
 # BLE modem sleep off: with it on, ~1 in 4 quick laptop reconnects failed (ATT 0x0E "Unlikely

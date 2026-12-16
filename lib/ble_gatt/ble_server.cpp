@@ -18,7 +18,14 @@ namespace {
 
 using namespace ble::auth;
 
-constexpr uint16_t kMtu = 247;
+constexpr uint16_t kMtu = 517;  // preferred; the client's request decides (the bulk transfer test asks for 247 and 512)
+constexpr uint16_t kDataLen = 251;  // data length extension: largest LL payload, set at connect
+// Connection parameters the bulk transfer asks for at TEST start: 7.5 to 15 ms interval (units of 1.25 ms), latency 0,
+// supervision timeout 5 s (units of 10 ms).
+constexpr uint16_t kBulkConnMin = 6;
+constexpr uint16_t kBulkConnMax = 12;
+constexpr uint16_t kBulkTimeout = 500;
+constexpr uint8_t kBulkPerTick = 8;  // notifications per service() call
 // Connection interval in 1.25 ms units: 24 = 30 ms, 40 = 50 ms. Timeout in 10 ms units.
 constexpr uint16_t kConnMin = 24;
 constexpr uint16_t kConnMax = 40;
@@ -33,6 +40,7 @@ class ServerCb : public NimBLEServerCallbacks {
   void onConnect(NimBLEServer* server, NimBLEConnInfo& info) override {
     s_->onConnected(info.getConnHandle());
     server->updateConnParams(info.getConnHandle(), kConnMin, kConnMax, kConnLatency, kConnTimeout);
+    server->setDataLen(info.getConnHandle(), kDataLen);
     // NimBLE stops advertising on connect; keep it up for further clients.
     if (server->getConnectedCount() < CONFIG_BT_NIMBLE_MAX_CONNECTIONS) NimBLEDevice::getAdvertising()->start();
   }
@@ -57,6 +65,19 @@ class WriteCb : public NimBLECharacteristicCallbacks {
  private:
   BleServer* s_;
   uint8_t chr_;
+};
+
+// Data frames of the bulk transfer: copied to the sink right here, no limit of kInMax.
+class BulkCb : public NimBLECharacteristicCallbacks {
+ public:
+  explicit BulkCb(BleServer* s) : s_(s) {}
+  void onWrite(NimBLECharacteristic* c, NimBLEConnInfo& info) override {
+    const NimBLEAttValue& v = c->getValue();
+    s_->onBulkWrite(info.getConnHandle(), v.data(), v.size());
+  }
+
+ private:
+  BleServer* s_;
 };
 
 class LogCb : public NimBLECharacteristicCallbacks {
@@ -123,10 +144,11 @@ void BleServer::stop() {
   for (uint16_t h : server_->getPeerDevices()) server_->disconnect(h);
   NimBLEDevice::deinit(true);  // deletes server, services and characteristics
   server_ = nullptr;
-  chrAuth_ = chrStatus_ = chrResult_ = chrHistory_ = chrLog_ = nullptr;
+  chrAuth_ = chrStatus_ = chrResult_ = chrHistory_ = chrLog_ = chrBulk_ = nullptr;
   for (auto& s : slots_) s.handle.store(-1);  // disconnect callbacks may not run during deinit
   connCount_.store(0);
   syncSlots(millis());
+  closeBulk();
   dl_.abort();
   histReq_ = 0;
   tripReq_ = 0;
@@ -149,6 +171,7 @@ bool BleServer::startStack() {
   static WriteCb* authCb = new WriteCb(this, kChrAuth);
   static StatusCb* statusCb = new StatusCb(this);
   static LogCb* logCb = new LogCb(this);
+  static BulkCb* bulkCb = new BulkCb(this);
 
   // mbedTLS 4 (IDF 6): the HMAC of the handshake runs through PSA and fails closed until it is initialised.
   if (psa_crypto_init() != PSA_SUCCESS) return false;
@@ -172,7 +195,8 @@ bool BleServer::startStack() {
   chrHistory_ = svc->createCharacteristic(BLE_CHR_HISTORY_UUID, NIMBLE_PROPERTY::NOTIFY);
   chrAuth_ = svc->createCharacteristic(BLE_CHR_AUTH_UUID, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::NOTIFY);
   chrLog_ = svc->createCharacteristic(BLE_CHR_LOG_UUID, NIMBLE_PROPERTY::NOTIFY);
-  if (!info || !chrStatus_ || !cmd || !chrResult_ || !chrHistory_ || !chrAuth_ || !chrLog_) return false;
+  chrBulk_ = svc->createCharacteristic(BLE_CHR_BULK_UUID, NIMBLE_PROPERTY::WRITE_NR | NIMBLE_PROPERTY::NOTIFY);
+  if (!info || !chrStatus_ || !cmd || !chrResult_ || !chrHistory_ || !chrAuth_ || !chrLog_ || !chrBulk_) return false;
 
   const uint8_t ver = ble::kInfoVersionAuth;
   info->setValue(&ver, 1);  // old clients read version 1 only and report "Firmware inkompatibel"
@@ -183,6 +207,7 @@ bool BleServer::startStack() {
   chrStatus_ = nullptr;  // running() only after a complete start
   status->setCallbacks(statusCb);
   chrLog_->setCallbacks(logCb);
+  chrBulk_->setCallbacks(bulkCb);
 
   // server start() also starts the services (NimBLE 2.x)
   if (!server_->start()) return false;
@@ -253,6 +278,11 @@ void BleServer::onLogSubscribed(uint16_t handle, bool on) {
   ev.len = on ? 1 : 0;
   ev.handle = handle;
   pushIn(ev);
+}
+
+void BleServer::onBulkWrite(uint16_t handle, const uint8_t* data, size_t len) {
+  BulkSink* b = bulk_;
+  if (b && (int32_t)handle == bulkHandle_.load()) b->onFrame(data, len);
 }
 
 void BleServer::pushIn(const InEvent& ev) {
@@ -407,6 +437,10 @@ void BleServer::handleCommand(ConnSlot& s, const uint8_t* d, size_t n) {
     notifyResult(ev);
     return;
   }
+  if (len >= 2 && pt[1] != 0 && pt[0] == ble::OP_BULK) {
+    handleBulk(s, pt, (size_t)len);
+    return;
+  }
   if (len >= 2 && pt[1] != 0 && pt[0] == ble::OP_UPDATE) {
     ev.tag = pt[1];
     if (len != 2 || s.prov || !updateHandler_) {
@@ -479,6 +513,92 @@ void BleServer::handleCommand(ConnSlot& s, const uint8_t* d, size_t n) {
   if (len >= 2 && pt[1] != 0) {  // cmdId known: tell the phone the command was rejected
     ev.tag = pt[1];
     ev.result = (uint8_t)wh::CmdResult::Unsupported;
+    notifyResult(ev);
+  }
+}
+
+// OP_BULK: [0x38][cmdId][sub][args]. Sub 0 ABORT, sub 1 TEST [mode u8][total u32][window u16].
+void BleServer::handleBulk(ConnSlot& s, const uint8_t* pt, size_t len) {
+  rt::CmdEvent ev{};
+  ev.src = rt::Source::Ble;
+  ev.tag = pt[1];
+  ev.stage = ble::STAGE_FAILED;
+  ev.result = (uint8_t)wh::CmdResult::Unsupported;
+  const uint8_t sub = len >= 3 ? pt[2] : 0xFF;
+  if (!bulk_ || s.prov || !chrBulk_) {
+    // sender or setup connection: Unsupported
+  } else if (sub == ble::BULK_ABORT && len == 3) {
+    closeBulk();
+    ev.stage = ble::STAGE_DONE;
+    ev.result = (uint8_t)wh::CmdResult::Ok;
+  } else if (sub == ble::BULK_TEST && len == 10) {
+    const uint8_t mode = pt[3];
+    const uint32_t total = wh::bulk::rd32(pt + 4);
+    const uint16_t window = (uint16_t)(pt[8] | (pt[9] << 8));
+    if (mode > ble::BULK_MODE_FLASH || total == 0 || window == 0) {
+      // Unsupported
+    } else if (bulkHandle_.load() >= 0) {
+      ev.result = (uint8_t)wh::CmdResult::Busy;
+    } else {
+      const uint8_t r = bulk_->start(mode, total, window);
+      if (r == (uint8_t)wh::CmdResult::Ok) {
+        bulkTag_ = pt[1];
+        bulkPendLen_ = 0;
+        bulkHandle_.store(s.seen);
+        if (server_) server_->updateConnParams((uint16_t)s.seen, kBulkConnMin, kBulkConnMax, kConnLatency, kBulkTimeout);
+        logBulkLink("");
+        ev.stage = ble::STAGE_QUEUED;
+        ev.result = (uint8_t)wh::CmdResult::Pending;
+      } else {
+        ev.result = r;
+      }
+    }
+  }
+  notifyResult(ev);
+}
+
+// One line with what the link has now (the parameter update asked at TEST start takes a few connection events).
+// The stack gives no read-back of the data length, so txoctets is the value requested at connect.
+void BleServer::logBulkLink(const char* what) {
+  const int32_t h = bulkHandle_.load();
+  if (!server_ || h < 0) return;
+  const NimBLEConnInfo ci = server_->getPeerInfoByHandle((uint16_t)h);
+  Serial.printf("[bulk] %smtu=%u interval=%u latency=%u timeout=%u txoctets=%u\n", what,
+                (unsigned)server_->getPeerMTU((uint16_t)h), (unsigned)ci.getConnInterval(), (unsigned)ci.getConnLatency(),
+                (unsigned)ci.getConnTimeout() * 10u, (unsigned)kDataLen);
+}
+
+void BleServer::closeBulk() {
+  bulkHandle_.store(-1);
+  bulkPendLen_ = 0;
+  if (bulk_) bulk_->stop();
+}
+
+// Owner task: hands the sink's notifications to the client (plain, to the connection that opened the transfer) and
+// turns the end of the transfer into the result. A link that dropped or lost authentication ends it silently.
+void BleServer::serviceBulk() {
+  const int32_t h = bulkHandle_.load();
+  if (h < 0 || !bulk_) return;
+  const ConnSlot* s = slotFor((uint16_t)h);
+  if (!s || s->state != AuthReady || !chrBulk_) {
+    closeBulk();
+    return;
+  }
+  for (uint8_t i = 0; i < kBulkPerTick; ++i) {
+    if (bulkPendLen_ == 0) bulkPendLen_ = bulk_->nextNotification(bulkPend_, sizeof bulkPend_);
+    if (bulkPendLen_ == 0) break;
+    if (!notifyTo(chrBulk_, (uint16_t)h, bulkPend_, bulkPendLen_)) return;  // retry next tick
+    bulkPendLen_ = 0;
+  }
+  uint8_t r;
+  if (bulkPendLen_ == 0 && bulk_->takeEnd(r)) {
+    logBulkLink("end ");
+    rt::CmdEvent ev{};
+    ev.src = rt::Source::Ble;
+    ev.tag = bulkTag_;
+    ev.stage = r == (uint8_t)wh::CmdResult::Ok ? ble::STAGE_DONE : ble::STAGE_FAILED;
+    ev.result = r;
+    closeBulk();
     notifyResult(ev);
   }
 }
@@ -692,6 +812,7 @@ void BleServer::service(uint32_t now) {
   while (popIn(ev)) handleIn(ev, now);
   serviceHistory(now);
   serviceLog();
+  serviceBulk();
   serviceStatus(now);
   if (burst_.tick(now, connected())) {
     NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();

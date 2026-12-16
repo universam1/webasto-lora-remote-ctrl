@@ -31,8 +31,9 @@ Service `7e5a0001-4b1d-4c5e-9a3f-2f6d0c1b8a10`. The characteristic UUIDs differ 
 | `7e5a0006-...` | History | notify, sealed | receiver only, see below |
 | `7e5a0007-...` | Auth | write, notify, plain | handshake |
 | `7e5a0008-...` | Log | notify, sealed (AAD 8) | log lines of the receiver (section Log and console) |
+| `7e5a0009-...` | Bulk | write without response, notify, plain | data frames and ACK / NAK / DONE of a bulk transfer (section Bulk transfer) |
 
-The service UUID is in the advertisement, the name in the scan response. ATT MTU is 247. Advertising interval is 1600..1680 units of 0.625 ms (1.00 to 1.05 s). The receiver starts with 160..176 units (100 to 110 ms) each time BLE starts and keeps it until the first connection or 60 s, so a phone scanning at a low duty cycle finds it within one scan window (`lib/webasto_core/adv_burst.h`); the sender always uses the slow interval. Connection interval is 30 to 50 ms, supervision timeout 4 s. UUIDs are fixed; changing them needs a change in `android/protocol` (`Proto.kt`).
+The service UUID is in the advertisement, the name in the scan response. The device offers ATT MTU 517, the phone's request decides. It asks for data length 251 at every connect. Advertising interval is 1600..1680 units of 0.625 ms (1.00 to 1.05 s). The receiver starts with 160..176 units (100 to 110 ms) each time BLE starts and keeps it until the first connection or 60 s, so a phone scanning at a low duty cycle finds it within one scan window (`lib/webasto_core/adv_burst.h`); the sender always uses the slow interval. Connection interval is 30 to 50 ms, supervision timeout 4 s; a bulk transfer asks for 7.5 to 15 ms and 5 s at its start. UUIDs are fixed; changing them needs a change in `android/protocol` (`Proto.kt`).
 
 Info (sealed, inside OK): `[ver u8 = 1][role u8: 0 receiver, 1 sender][transport u8: 0 CAN, 1 W-BUS, 2 none][fw: ASCII, up to 16 bytes]`.
 
@@ -96,8 +97,9 @@ Status notification timing: a change of flags, error, climate state, target, las
 | 7 | HistoryGet | `[maxAgeMin u16 LE, 0 = everything]`, receiver only |
 | 0x20 | TripsGet | `[]`, receiver only. The trip list arrives on History, see "Trip list" |
 | 8 | TimeSet | `[epoch u32 LE]` seconds since 1970 UTC, receiver only. Ok sets the time for the history anchors; NotAdopted when NTP already set it; Unsupported for a value before 2023-11 or on the sender. The app sends it before every history download |
+| 0x38 | Bulk | `[sub u8][args]`: sub 0 Abort, sub 1 Test `[mode u8][total u32 LE][window u16 LE]`. Receiver only, see "Bulk transfer" |
 
-`cmdId` is non-zero. Ops 0x30 to 0x32 are the provisioning ops (section Provisioning), 0x33 starts a firmware update (section Firmware update), 0x34 and 0x35 change WiFi and MQTT on the normal connection (section Provisioning), 0x36 sets the Victron key (section Victron SmartSolar), 0x37 runs a console command (section Log and console), the others from 0x20 up are reserved. Result stages: 0 QUEUED, 1 SENT, 2 ACKED, 3 DONE, 4 FAILED. Result codes (`CmdResult`): 0 Pending, 1 Ok, 2 OkUnconfirmed, 3 NotAdopted, 4 Unsupported, 5 Busy, 6 NoBus, 7 BusOff, 8 Timeout, 9 LowMemory. The detail byte is 0. A command with an unknown op, bad length or out-of-range argument is answered FAILED with Unsupported when the cmdId is known. A full command queue answers Busy. Ventilation is not available over CAN.
+`cmdId` is non-zero. Ops 0x30 to 0x32 are the provisioning ops (section Provisioning), 0x33 starts a firmware update (section Firmware update), 0x34 and 0x35 change WiFi and MQTT on the normal connection (section Provisioning), 0x36 sets the Victron key (section Victron SmartSolar), 0x37 runs a console command (section Log and console), 0x38 runs a bulk transfer test (section Bulk transfer), the others from 0x20 up are reserved. Result stages: 0 QUEUED, 1 SENT, 2 ACKED, 3 DONE, 4 FAILED. Result codes (`CmdResult`): 0 Pending, 1 Ok, 2 OkUnconfirmed, 3 NotAdopted, 4 Unsupported, 5 Busy, 6 NoBus, 7 BusOff, 8 Timeout, 9 LowMemory. The detail byte is 0. A command with an unknown op, bad length or out-of-range argument is answered FAILED with Unsupported when the cmdId is known. A full command queue answers Busy. Ventilation is not available over CAN.
 
 ### History download (receiver)
 
@@ -207,9 +209,45 @@ Status: in the tree, builds, not flashed, not tested on a device or against GitH
 - Trust: HTTPS to github.com only. Images are not signed, so whoever can publish a release in the repository can flash the devices.
 - The images of a release carry no secrets ([firmware.md](firmware.md), section Release images). An update leaves NVS alone, so the device keeps its keys, WLAN and MQTT values.
 
+## Bulk transfer
+
+Status: built, host-tested, not run on a device.
+
+The bulk transfer measures BLE write throughput from the phone to the receiver with the real stack. Its frame and acknowledgement protocol is the one a later over-the-air update will reuse. The sender has the characteristic but answers op `0x38` with FAILED + Unsupported. Data frames and notifications on the Bulk characteristic are plain, not sealed: the content is public, and integrity will come from a hash at the end of the later update. Only the connection that opened the transfer may write frames, and only while the transfer is open.
+
+Op `0x38` on the sealed Command characteristic, `[0x38][cmdId][sub u8][args]`, normal connection only:
+
+| Sub | Name | Args | Answer |
+| --- | --- | --- | --- |
+| 0 | Abort | none | closes the transfer, DONE + Ok |
+| 1 | Test | `[mode u8][total u32 LE][window u16 LE]` | QUEUED when ready for frames |
+| 2, 3 | OTA start, finish | | reserved, Unsupported |
+
+- Mode 0 sink counts the bytes, runs the CRC and discards them. Mode 1 flash writes them into the inactive OTA slot with `esp_ota_begin(OTA_WITH_SEQUENTIAL_WRITES)` and `esp_ota_write` in 4 KB sectors, never sets the slot as boot partition and ends with `esp_ota_abort`. `esp_ota_write` checks the first byte of an app image, so in mode 1 the first byte of the content must be `0xE9`, otherwise the transfer fails with Unsupported at the first sector. Mode 1 needs `total` not above the slot size.
+- `window` is the number of bytes the client may have in flight beyond the last ACK (up to 65535).
+- Result stages as for other ops: QUEUED (ready), DONE + Ok after `total` bytes arrived in order, FAILED + Busy (heater runs, setup window, update, or another transfer is open or still closing), Unsupported (sender, bad mode, `total` or `window` 0, `total` above the slot size, a setup connection, mode 1 first byte not `0xE9`), LowMemory (ring or sector buffer not available, less than 24 KB heap would stay free, or a flash write failed), Timeout (10 s without a frame, counted from the Test).
+
+Data frame (write without response on Bulk): `[offset u32 LE][payload]`. The device accepts a frame only when `offset` equals the number of bytes received in order; a longer last frame is cut at `total`. A frame is at most 512 bytes (the ATT value limit of the stack), so the payload is at most `min(MTU - 3, 512) - 4`.
+
+Notifications on Bulk, first byte is the type, little endian:
+
+| Type | Layout | Sent |
+| --- | --- | --- |
+| 1 ACK | `[1][offset u32][crc32 u32]` | when at least `window / 2` bytes were accepted since the last ACK, and at the end. `offset` = bytes received in order, `crc32` = running CRC-32 (IEEE, `java.util.zip.CRC32`) over all of them |
+| 2 NAK | `[2][expected u32]` | on a gap or a duplicate, at most one per 100 ms; the client resumes from `expected` |
+| 3 DONE | `[3][bytes u32][rxMs u32][flashMs u32]` | after the last byte, once the final sector is written. `rxMs` is the time from the first to the last frame on the device, `flashMs` the time spent inside `esp_ota_write` (0 in mode 0) |
+
+Device rules:
+
+- The NimBLE host callback only copies the frame into a single-producer ring (`wh::bulk::Ring`, `lib/webasto_core/bulk_rx.h`); it never notifies, does no CRC and no flash access. The task `bulkTask` (core 1, priority 2, stack 4096) takes frames out, checks the offset, runs the CRC, buffers 4 KB sectors and writes them (mode 1), and queues ACK, NAK and DONE for `bleTask`, which sends them (`BleServer::serviceBulk`, the only caller of notify). While a transfer is open `bleTask` runs every 10 ms instead of 100 ms, so ACKs do not wait for the slow tick. A notification the stack could not take is retried on the next tick.
+- Memory, taken at Test and given back at the end: the ring of `window + window / 4 + 1024` bytes (21.5 KB for a window of 16 KB; a frame that finds no room is dropped, the client sees a gap and gets a NAK), 4 KB of sector buffer in mode 1 and the 4 KB task stack. The mbuf pool `CONFIG_BT_NIMBLE_MSYS_1_BLOCK_COUNT` is 40 blocks of 256 bytes (default 12, about 7 KB more RAM, permanent).
+- The connection asks for data length 251 at connect. At Test it asks for a 7.5 to 15 ms interval, latency 0 and a 5 s supervision timeout, and logs `[bulk] mtu=<n> interval=<units of 1.25 ms> latency=<n> timeout=<ms> txoctets=<n>` (serial only). The parameter update takes a few connection events, so this line shows the values from before it. A second line, `[bulk] end mtu=...` with the same fields, comes at the end of the transfer and shows what the link had by then. The stack cannot read back the data length, so `txoctets` is the requested 251. Two more lines, at start and at end, give mode, size, window and heap, then bytes, `rxMs`, `flashMs` and dropped frames.
+- A connected client keeps the receiver out of Sleep ([power](power.md)). The transfer ends silently when the link drops or the stack stops.
+- Mode 1 overwrites the inactive OTA slot, which then holds no valid image until the next update.
+
 ## Threading
 
-NimBLE callbacks never notify and never do crypto. They claim or free a connection slot (atomic handle) and copy every incoming write (Auth, Command) and subscribe event into one single-producer ring of 8 entries; a full ring drops the write and the client times out. `service()` in `bleTask` (core 0, priority 2, 100 ms tick, 4096 byte stack) is the only caller of NimBLE notify. It owns all session state: it picks up connects and disconnects, runs the handshake, opens commands, seals and notifies, and applies the 5 s auth timeout. `CONFIG_BT_NIMBLE_MAX_CONNECTIONS` is 2; `BleServer` has 3 session slots. Advertising restarts after a connect while a connection is free, and after every disconnect.
+NimBLE callbacks never notify and never do crypto. They claim or free a connection slot (atomic handle) and copy every incoming write (Auth, Command) and subscribe event into one single-producer ring of 8 entries (the Bulk data frames go straight into their own ring, see Bulk transfer); a full ring drops the write and the client times out. `service()` in `bleTask` (core 0, priority 2, 100 ms tick, 4096 byte stack) is the only caller of NimBLE notify. It owns all session state: it picks up connects and disconnects, runs the handshake, opens commands, seals and notifies, and applies the 5 s auth timeout. `CONFIG_BT_NIMBLE_MAX_CONNECTIONS` is 2; `BleServer` has 3 session slots. Advertising restarts after a connect while a connection is free, and after every disconnect.
 
 ## Device names and connecting
 
@@ -259,6 +297,6 @@ The reference vector is checked in `android/protocol` (`CryptoTest.kt`) and in `
 | SK | `b56d4be6e014f52587193d7cc8dd89c4` |
 | command `01 07`, counter 1 | `01000000dcb9380023ee0b32df63ba7c6190dceeac9d` |
 
-Host tests for the firmware logic: `test/test_ble_session`, `test_ble_cmd`, `test_ble_name`, `test_sender_ble_map` (run with `tools/run_native_tests.sh`).
+Host tests for the firmware logic: `test/test_ble_session`, `test_ble_cmd`, `test_ble_name`, `test_sender_ble_map`, `test_bulk_rx` (run with `tools/run_native_tests.sh`).
 
 Open items: see [ideas](ideas.md).

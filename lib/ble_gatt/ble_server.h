@@ -23,6 +23,7 @@
 #include "../webasto_core/adv_burst.h"
 #include "../webasto_core/ble_profile.h"
 #include "../webasto_core/ble_session.h"
+#include "../webasto_core/bulk_rx.h"
 #include "../rt/command_queue.h"
 #include "../rt/commands.h"
 #include "../webasto_core/history_download.h"
@@ -41,6 +42,28 @@ class NimBLECharacteristic;
 
 class BleServer {
  public:
+  // Bulk transfer (OP_BULK, docs/ble.md). The role installs one sink; without it OP_BULK is answered Unsupported
+  // (sender). Threads as in the header comment: onFrame() runs in the NimBLE host task and only copies; everything
+  // else runs in the owner task and must not block.
+  class BulkSink {
+   public:
+    virtual ~BulkSink() {}
+    // TEST accepted? Returns a wh::CmdResult value, Ok = ready for frames.
+    virtual uint8_t start(uint8_t mode, uint32_t total, uint16_t window) = 0;
+    // ABORT, link lost or stack stop: end the transfer without a result. Idempotent.
+    virtual void stop() = 0;
+    // Host task. A data frame [offset u32][payload] of the connection that opened the transfer.
+    virtual void onFrame(const uint8_t* d, size_t n) = 0;
+    // Next ACK / NAK / DONE for the client (ble::BulkNotif first byte), its length, 0 when none.
+    virtual size_t nextNotification(uint8_t* out, size_t max) = 0;
+    // True once when the transfer ended by itself and all notifications were handed out; result is a wh::CmdResult
+    // value (Ok after DONE, Timeout, LowMemory ...).
+    virtual bool takeEnd(uint8_t& result) = 0;
+  };
+  void setBulkSink(BulkSink* s) { bulk_ = s; }
+  // True while a transfer is open: the owner task should call service() every few ms instead of every 100 ms.
+  bool bulkOpen() const { return bulkHandle_.load() >= 0; }
+
   using CommandQueue = rt::CommandQueue<rt::Command, 8>;
   using StatusProvider = bool (*)(uint8_t out[ble::kStatusLen]);
 
@@ -107,6 +130,7 @@ class BleServer {
   void onDisconnected(uint16_t handle);
   void onWrite(uint8_t chr, uint16_t handle, const uint8_t* data, size_t len);
   void onSubscribed(uint16_t handle, bool on);
+  void onBulkWrite(uint16_t handle, const uint8_t* data, size_t len);
   void onLogSubscribed(uint16_t handle, bool on);
   void touch();
 
@@ -149,6 +173,10 @@ class BleServer {
   bool sealNotify(ConnSlot& s, NimBLECharacteristic* chr, uint8_t aad, const uint8_t* pt, size_t n);
   void drop(ConnSlot& s);
   void serviceStatus(uint32_t now);
+  void handleBulk(ConnSlot& s, const uint8_t* pt, size_t len);
+  void serviceBulk();
+  void closeBulk();
+  void logBulkLink(const char* what);
 
   NimBLEServer* server_ = nullptr;
   NimBLECharacteristic* chrAuth_ = nullptr;
@@ -156,6 +184,7 @@ class BleServer {
   NimBLECharacteristic* chrResult_ = nullptr;
   NimBLECharacteristic* chrHistory_ = nullptr;
   NimBLECharacteristic* chrLog_ = nullptr;
+  NimBLECharacteristic* chrBulk_ = nullptr;
   CommandQueue* queue_ = nullptr;
   StatusProvider provider_ = nullptr;
   uint8_t key_[ble::auth::kKeyLen] = {0};
@@ -187,6 +216,13 @@ class BleServer {
   InEvent ring_[kRing];
   std::atomic<uint8_t> ringHead_{0};  // written by consumer
   std::atomic<uint8_t> ringTail_{0};  // written by producer
+
+  // Bulk transfer. bulkHandle_: connection that opened it (-1 none), written by the owner task, read by the host task.
+  BulkSink* bulk_ = nullptr;
+  std::atomic<int32_t> bulkHandle_{-1};
+  uint8_t bulkTag_ = 0;       // cmdId of the TEST
+  uint8_t bulkPend_[wh::bulk::kNotifMax];    // notification the stack could not take, retried next tick
+  size_t bulkPendLen_ = 0;
 
   // History download, owner task only. histReq_: 0 = none, else bit 24 set | cmdId << 16 | maxAgeMin.
   wh::hist::Source* history_ = nullptr;

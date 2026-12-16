@@ -10,6 +10,7 @@
 
 #include "ble_name.h"
 #include "ble_server.h"
+#include "bulk_task.h"
 #include "log_stream.h"
 #include "can_monitor.h"
 #include "fw_update.h"
@@ -29,6 +30,7 @@ namespace rx {
 namespace {
 
 constexpr uint32_t kPeriodMs = 100;
+constexpr uint32_t kBulkPeriodMs = 10;  // while a bulk transfer is open: ACKs must not wait for the 100 ms tick
 
 BleServer g_ble;
 
@@ -117,6 +119,7 @@ uint8_t handleConsole(uint8_t, const uint8_t* args, size_t n) {
 void bleTaskFn(void*) {
   Ctx& c = ctx();
   rt::LoopTimer timer(kPeriodMs);
+  bool fast = false;
   for (;;) {
     const uint32_t now = millis();
     const bool wanted = c.bleWanted.load();
@@ -133,7 +136,14 @@ void bleTaskFn(void*) {
     rt::CmdEvent ev;
     while (c.bleEvents.pop(ev)) g_ble.notifyResult(ev);
     c.bleConnected.store(g_ble.connected());
-    timer.waitNext();
+    if (g_ble.bulkOpen()) {
+      vTaskDelay(pdMS_TO_TICKS(kBulkPeriodMs));
+      fast = true;
+    } else {
+      if (fast) timer = rt::LoopTimer(kPeriodMs);  // restart the drift-free period after the fast phase
+      fast = false;
+      timer.waitNext();
+    }
   }
 }
 
@@ -173,6 +183,7 @@ void startBleTask() {
   g_ble.setTripSource(tripSource());
   g_ble.setLogSource(blelog::popChunk, blelog::setEnabled);
   g_ble.setConsoleHandler(handleConsole);
+  g_ble.setBulkSink(bulkSink());
   ctx().bleOk.store(true);
   rt::TaskSpec spec = {"bleTask", bleTaskFn, rt::kStackBle, 2, 0, nullptr};
   rt::startTask(spec);

@@ -32,6 +32,7 @@ What the firmware decides on its own: which builds exist, how the receiver and s
 | `loraTask` | 1 | 4 | 5120 (`kStackLora`) | 10 ms | SX1276 and SPI |
 | `ctrlTask` | 1 | 3 | 6144 (`kStackCtrl`) | 100 ms | DS18B20 (OneWire), NVS, battery ADC, climate controller, command router |
 | `bleTask` | 0 | 2 | 4096 (`kStackBle`) | 100 ms | NimBLE server API, Victron scan results (`src/receiver/victron_scan.cpp`) |
+| `bulkTask` | 1 | 2 | 4096 (`kStackBulk`) | event driven, 5 ms poll | BLE bulk transfer: CRC, OTA slot writes; exists only while a transfer is open ([ble.md](ble.md), section Bulk transfer) |
 | `netTask` | 0 | 2 | 7168 (`kStackNet`) | 50 ms | WiFi and MQTT client |
 | `powerTask` | 0 | 2 | 3072 (`kStack` in `power_task.cpp`) | 200 ms | Power state, light sleep, wake sources |
 | `uiTask` | 1 | 1 | 4096 (`kStackUi`) | 20 ms | OLED (I2C), button, LED, serial console |
