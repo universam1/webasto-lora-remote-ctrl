@@ -13,6 +13,7 @@ constexpr uint32_t kStackUi = 4096;    // peak 2496 (OLED page Strings, U8g2/I2C
 constexpr uint32_t kStackBle = 8192;   // peak 1660; NimBLE calls of service()/notify: not cut
 constexpr uint32_t kStackBleSender = 8192;  // sender bleTask (same work as the receiver's)
 constexpr uint32_t kStackBulk = 4096;  // bulk transfer task (only while a transfer is open); watermark not measured
+constexpr uint32_t kStackBulkOta = 8192;  // same task for an update: inflate, PSA hash, esp_ota_end (image verify); not measured
 constexpr uint32_t kStackNet = 7168;   // peak 5092 with 2 x 512 B state JSON locals, about 5600 with 2 x 768 B (not measured)
 constexpr uint32_t kStackCan = 3072;   // peak 956: pure decode/FSM logic, no printf, no large locals
 constexpr uint32_t kStackWbus = 6144;

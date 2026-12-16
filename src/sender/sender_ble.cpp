@@ -8,6 +8,7 @@
 #include <esp_mac.h>
 
 #include "ble_server.h"
+#include "bulk_task.h"
 #include "fw_update.h"
 #include "prov_control.h"
 #include "secrets.h"
@@ -22,6 +23,7 @@ namespace sbl {
 namespace {
 
 constexpr uint32_t kPeriodMs = 100;
+constexpr uint32_t kBulkPeriodMs = 10;  // while a bulk transfer is open: ACKs must not wait for the 100 ms tick
 
 BleServer g_ble;
 uint32_t g_staleAfterMs = 30000;
@@ -39,6 +41,7 @@ bool provideStatus(uint8_t out[ble::kStatusLen]) {
 void bleTaskFn(void*) {
   Shared& c = shared();
   rt::LoopTimer timer(kPeriodMs);
+  bool fast = false;
   for (;;) {
     const uint32_t now = millis();
     g_ble.service(now);
@@ -47,7 +50,14 @@ void bleTaskFn(void*) {
     while (c.events.pop(ev)) g_ble.notifyResult(ev);
     c.connected.store(g_ble.connected());
     c.lastActivityMs.store(g_ble.lastActivityMs());
-    timer.waitNext();
+    if (g_ble.bulkOpen()) {
+      vTaskDelay(pdMS_TO_TICKS(kBulkPeriodMs));
+      fast = true;
+    } else {
+      if (fast) timer = rt::LoopTimer(kPeriodMs);  // restart the drift-free period after the fast phase
+      fast = false;
+      timer.waitNext();
+    }
   }
 }
 
@@ -85,6 +95,7 @@ bool start(uint32_t staleAfterMs) {
   g_ble.setProvHandler(prov::handle);
   g_ble.setUpdateHandler(fwu::requestBle);
   g_ble.setNetHandler(prov::handleNet);
+  g_ble.setBulkSink(xfer::bulkSink());
   rt::TaskSpec spec = {"bleTask", bleTaskFn, rt::kStackBleSender, 2, 0, nullptr};
   if (!rt::startTask(spec)) return false;
   c.ok.store(true);

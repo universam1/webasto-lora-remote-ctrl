@@ -29,7 +29,7 @@ namespace ble {
 #define BLE_CHR_LOG_UUID "7e5a0008-4b1d-4c5e-9a3f-2f6d0c1b8a10"
 // Bulk transfer (OP_BULK, docs/ble.md "Bulk transfer"): write without response (client to device data frames
 // [offset u32 LE][payload]) and notify (device to client ACK / NAK / DONE), both plain. Used only on a connection
-// that opened a transfer with OP_BULK TEST. Sender: exists, answers OP_BULK with Unsupported.
+// that opened a transfer with OP_BULK TEST or OTA_START (both roles).
 #define BLE_CHR_BULK_UUID "7e5a0009-4b1d-4c5e-9a3f-2f6d0c1b8a10"
 
 constexpr uint8_t kStatusVersion = 1;
@@ -135,13 +135,14 @@ enum Op : uint8_t {
   // arrives on BLE_CHR_LOG_UUID. DONE + Ok = handed over, FAILED + Unsupported (not on the list or sender), Busy
   // (previous command still pending).
   OP_CONSOLE = 0x37,
-  // Bulk transfer test, receiver only (sender: Unsupported). [sub u8][args], sub BULK_ABORT (no args) or
-  // BULK_TEST [mode u8][total u32 LE][window u16 LE]. QUEUED = ready for frames, DONE + Ok after `total` bytes,
+  // Bulk transfer and over-the-air update, both roles. [sub u8][args], sub BULK_ABORT (no args), BULK_TEST
+  // [mode u8][total u32 LE][window u16 LE], BULK_OTA_START [role u8][flags u8][wireSize u32 LE][imageSize u32 LE]
+  // [sha256 32][window u16 LE] or BULK_OTA_FINISH (no args). QUEUED = ready for frames, DONE + Ok after all bytes,
   // FAILED + Busy / Unsupported / LowMemory / Timeout. Frames and ACK / NAK / DONE travel on BLE_CHR_BULK_UUID.
   OP_BULK = 0x38,
 };
 
-enum BulkSub : uint8_t { BULK_ABORT = 0, BULK_TEST = 1 /* 2 OTA_START and 3 FINISH are reserved */ };
+enum BulkSub : uint8_t { BULK_ABORT = 0, BULK_TEST = 1, BULK_OTA_START = 2, BULK_OTA_FINISH = 3 };
 enum BulkMode : uint8_t { BULK_MODE_SINK = 0, BULK_MODE_FLASH = 1 };
 // First byte of a notification on BLE_CHR_BULK_UUID: ACK [1][offset u32][crc32 u32], NAK [2][expected u32],
 // DONE [3][bytes u32][rxMs u32][flashMs u32], all little endian.

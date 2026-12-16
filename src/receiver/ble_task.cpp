@@ -183,7 +183,7 @@ void startBleTask() {
   g_ble.setTripSource(tripSource());
   g_ble.setLogSource(blelog::popChunk, blelog::setEnabled);
   g_ble.setConsoleHandler(handleConsole);
-  g_ble.setBulkSink(bulkSink());
+  g_ble.setBulkSink(xfer::bulkSink());
   ctx().bleOk.store(true);
   rt::TaskSpec spec = {"bleTask", bleTaskFn, rt::kStackBle, 2, 0, nullptr};
   rt::startTask(spec);

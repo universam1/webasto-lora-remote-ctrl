@@ -97,9 +97,9 @@ Status notification timing: a change of flags, error, climate state, target, las
 | 7 | HistoryGet | `[maxAgeMin u16 LE, 0 = everything]`, receiver only |
 | 0x20 | TripsGet | `[]`, receiver only. The trip list arrives on History, see "Trip list" |
 | 8 | TimeSet | `[epoch u32 LE]` seconds since 1970 UTC, receiver only. Ok sets the time for the history anchors; NotAdopted when NTP already set it; Unsupported for a value before 2023-11 or on the sender. The app sends it before every history download |
-| 0x38 | Bulk | `[sub u8][args]`: sub 0 Abort, sub 1 Test `[mode u8][total u32 LE][window u16 LE]`. Receiver only, see "Bulk transfer" |
+| 0x38 | Bulk | `[sub u8][args]`: sub 0 Abort, sub 1 Test `[mode u8][total u32 LE][window u16 LE]`, sub 2 OtaStart, sub 3 OtaFinish. Both roles, see "Bulk transfer" |
 
-`cmdId` is non-zero. Ops 0x30 to 0x32 are the provisioning ops (section Provisioning), 0x33 starts a firmware update (section Firmware update), 0x34 and 0x35 change WiFi and MQTT on the normal connection (section Provisioning), 0x36 sets the Victron key (section Victron SmartSolar), 0x37 runs a console command (section Log and console), 0x38 runs a bulk transfer test (section Bulk transfer), the others from 0x20 up are reserved. Result stages: 0 QUEUED, 1 SENT, 2 ACKED, 3 DONE, 4 FAILED. Result codes (`CmdResult`): 0 Pending, 1 Ok, 2 OkUnconfirmed, 3 NotAdopted, 4 Unsupported, 5 Busy, 6 NoBus, 7 BusOff, 8 Timeout, 9 LowMemory. The detail byte is 0. A command with an unknown op, bad length or out-of-range argument is answered FAILED with Unsupported when the cmdId is known. A full command queue answers Busy. Ventilation is not available over CAN.
+`cmdId` is non-zero. Ops 0x30 to 0x32 are the provisioning ops (section Provisioning), 0x33 starts a firmware update (section Firmware update), 0x34 and 0x35 change WiFi and MQTT on the normal connection (section Provisioning), 0x36 sets the Victron key (section Victron SmartSolar), 0x37 runs a console command (section Log and console), 0x38 runs a bulk transfer test or a firmware update over BLE (section Bulk transfer), the others from 0x20 up are reserved. Result stages: 0 QUEUED, 1 SENT, 2 ACKED, 3 DONE, 4 FAILED. Result codes (`CmdResult`): 0 Pending, 1 Ok, 2 OkUnconfirmed, 3 NotAdopted, 4 Unsupported, 5 Busy, 6 NoBus, 7 BusOff, 8 Timeout, 9 LowMemory. The detail byte is 0. A command with an unknown op, bad length or out-of-range argument is answered FAILED with Unsupported when the cmdId is known. A full command queue answers Busy. Ventilation is not available over CAN.
 
 ### History download (receiver)
 
@@ -211,9 +211,9 @@ Status: in the tree, builds, not flashed, not tested on a device or against GitH
 
 ## Bulk transfer
 
-Status: built, host-tested, not run on a device.
+Status: the transfer test is measured on the dummy board (see Measured). The update over BLE (OtaStart, OtaFinish) is built for receiver, sender and dummy and host-tested, not run on a device.
 
-The bulk transfer measures BLE write throughput from the phone to the receiver with the real stack. Its frame and acknowledgement protocol is the one a later over-the-air update will reuse. The sender has the characteristic but answers op `0x38` with FAILED + Unsupported. Data frames and notifications on the Bulk characteristic are plain, not sealed: the content is public, and integrity will come from a hash at the end of the later update. Only the connection that opened the transfer may write frames, and only while the transfer is open.
+The bulk transfer moves a stream of bytes from the phone to the device over the Bulk characteristic. Test mode measures the write throughput with the real stack. OtaStart and OtaFinish use the same frame and acknowledgement protocol to install a firmware image over BLE (section Firmware update over BLE below). Receiver and sender run the same code (`lib/common/bulk_task.cpp`). Data frames and notifications on the Bulk characteristic are plain, not sealed: the content is public, and the integrity of an update comes from its SHA-256. Only the connection that opened the transfer may write frames, and only while the transfer is open.
 
 Op `0x38` on the sealed Command characteristic, `[0x38][cmdId][sub u8][args]`, normal connection only:
 
@@ -221,11 +221,12 @@ Op `0x38` on the sealed Command characteristic, `[0x38][cmdId][sub u8][args]`, n
 | --- | --- | --- | --- |
 | 0 | Abort | none | closes the transfer, DONE + Ok. From a connection that does not own the open transfer it changes nothing and answers FAILED + Busy |
 | 1 | Test | `[mode u8][total u32 LE][window u16 LE]` | QUEUED when ready for frames |
-| 2, 3 | OTA start, finish | | reserved, Unsupported |
+| 2 | OtaStart | `[role u8][flags u8][wireSize u32 LE][imageSize u32 LE][sha256 32 bytes][window u16 LE]` | QUEUED when ready for frames, see Firmware update over BLE |
+| 3 | OtaFinish | none | QUEUED, then DONE + Ok when the image is installed. Only after the transfer's DONE notification, from the owning connection |
 
 - Mode 0 sink counts the bytes, runs the CRC and discards them. Mode 1 flash writes them into the inactive OTA slot with `esp_ota_begin(OTA_WITH_SEQUENTIAL_WRITES)` and `esp_ota_write` in 4 KB sectors, never sets the slot as boot partition and ends with `esp_ota_abort`. `esp_ota_write` checks the first byte of an app image, so in mode 1 the first byte of the content must be `0xE9`, otherwise the transfer fails with Unsupported at the first sector. Mode 1 needs `total` not above the slot size.
 - `window` is the number of bytes the client may have in flight beyond the last ACK (up to 65535).
-- Result stages as for other ops: QUEUED (ready), DONE + Ok after `total` bytes arrived in order, FAILED + Busy (heater runs, setup window, a WLAN update runs, or another transfer is open or still closing), Unsupported (sender, bad mode, `total` or `window` 0, `total` above the slot size, a setup connection, mode 1 first byte not `0xE9`), LowMemory (ring or sector buffer not available, less than 24 KB heap would stay free, or a flash write failed), Timeout (10 s without an accepted in-order frame, counted from the Test; duplicate and gap frames do not restart the clock, or 5 s after the last byte without DONE reaching the client, for example because it is not subscribed to Bulk). Mode 1 also ends FAILED + Busy as soon as the heater, the climate controller or a setup window becomes active during the transfer.
+- Result stages as for other ops: QUEUED (ready), DONE + Ok after `total` bytes arrived in order, FAILED + Busy (heater runs, setup window, a WLAN update runs, or another transfer is open or still closing), Unsupported (bad mode, `total` or `window` 0, `total` above the slot size, a setup connection, mode 1 first byte not `0xE9`), LowMemory (ring or sector buffer not available, less than 24 KB heap would stay free, or a flash write failed), Timeout (10 s without an accepted in-order frame, counted from the Test; duplicate and gap frames do not restart the clock, or 5 s after the last byte without DONE reaching the client, for example because it is not subscribed to Bulk). Mode 1 also ends FAILED + Busy as soon as the heater, the climate controller or a setup window becomes active during the transfer.
 
 Data frame (write without response on Bulk): `[offset u32 LE][payload]`. The device accepts a frame only when `offset` equals the number of bytes received in order; a longer last frame is cut at `total`. A frame is at most 512 bytes (the ATT value limit of the stack), so the payload is at most `min(MTU - 3, 512) - 4`.
 
@@ -239,13 +240,36 @@ Notifications on Bulk, first byte is the type, little endian:
 
 Device rules:
 
-- The NimBLE host callback only copies the frame into a single-producer ring (`wh::bulk::Ring`, `lib/webasto_core/bulk_rx.h`); it never notifies, does no CRC and no flash access. The task `bulkTask` (core 1, priority 2, stack 4096) takes frames out, checks the offset, runs the CRC, buffers 4 KB sectors and writes them (mode 1), and queues ACK, NAK and DONE for `bleTask`, which sends them (`BleServer::serviceBulk`, the only caller of notify). While a transfer is open `bleTask` runs every 10 ms instead of 100 ms, so ACKs do not wait for the slow tick. A notification the stack could not take is retried on the next tick.
+- The NimBLE host callback only copies the frame into a single-producer ring (`wh::bulk::Ring`, `lib/webasto_core/bulk_rx.h`); it never notifies, does no CRC and no flash access. The task `bulkTask` (core 1, priority 2, stack 4096, 8192 for an update) takes frames out, checks the offset, runs the CRC, buffers 4 KB sectors and writes them (mode 1, update), and queues ACK, NAK and DONE for `bleTask`, which sends them (`BleServer::serviceBulk`, the only caller of notify). While a transfer is open `bleTask` runs every 10 ms instead of 100 ms, so ACKs do not wait for the slow tick. A notification the stack could not take is retried on the next tick.
 - Memory, taken at Test and given back at the end: the ring of `window + window / 4 + 1024` bytes (21.5 KB for a window of 16 KB; a frame that finds no room is dropped, the client sees a gap and gets a NAK), 4 KB of sector buffer in mode 1 and the 4 KB task stack. The mbuf pool `CONFIG_BT_NIMBLE_MSYS_1_BLOCK_COUNT` is 40 blocks of 256 bytes (default 12, about 7 KB more RAM, permanent).
 - The connection asks for data length 251 at connect. At Test it asks for a 7.5 to 15 ms interval, latency 0 and a 5 s supervision timeout, and logs `[bulk] mtu=<n> interval=<units of 1.25 ms> latency=<n> timeout=<ms> txoctets=<n>` (serial only). The parameter update takes a few connection events, so this line shows the values from before it. A second line, `[bulk] end mtu=...` with the same fields, comes at the end of the transfer and shows what the link had by then. The stack cannot read back the data length, so `txoctets` is the requested 251. Two more lines, at start and at end, give mode, size, window and heap, then bytes, `rxMs`, `flashMs` and dropped frames.
-- A transfer and a WLAN firmware update exclude each other: both want the inactive OTA slot, so the update answers Busy while a transfer is open (`lib/common/transfer_guard.h`).
+- Both roles run `bleTask` on the 10 ms tick while a transfer is open. A transfer and a WLAN firmware update exclude each other: both want the inactive OTA slot, so the update answers Busy while a transfer is open (`lib/common/transfer_guard.h`).
 - A connected client keeps the receiver out of Sleep ([power](power.md)). The transfer ends silently when the link drops or the stack stops. When a transfer closes (end, abort, link not authenticated any more) the connection gets its normal parameters back: 30 to 50 ms interval, latency 0, 4 s supervision timeout.
 - Mode 1 overwrites the inactive OTA slot, which then holds no valid image until the next update.
+- The sender answers Test too (mode 0 and 1), so the throughput can be measured on both boards.
 - Measured (2026-12-16, one phone against `receiver_dummy`, 262144 bytes, adb matrices `quick` and `tune`): 50 to 66 kB/s with no NAK and a matching CRC in every run. Android negotiates ATT MTU 517 whatever the app requests (247 or 512), so the MTU rows do not differ. A window of 4096 bytes gives 50 to 59 kB/s, 8192 to 32768 bytes give 60 to 66 kB/s, priority high or balanced makes no difference. Frames of 240 bytes were as fast as 505 bytes. Mode 1 (flash into the slot) is as fast as the sink: the 4 KB sector writes overlap with reception and only the last flush shows, `flashMs` about 1.1 s per 256 KB. A 1.63 MB image takes about 26 s at 63 kB/s. Not measured: a real receiver or sender, a second phone, the car environment, a requested MTU of 23.
+
+### Firmware update over BLE
+
+`OtaStart` and `OtaFinish` install a release image from the phone, on the receiver and on the sender. The phone downloads `receiver.bin.z` or `sender.bin.z` (zlib, level 9) and `ota-manifest.json` from the GitHub release, checks them and streams the file. Both devices need no WLAN for this. There is no resume: a cut link aborts the update, the running image is untouched and the client starts over (about 15 s for the compressed image at 63 kB/s).
+
+OtaStart arguments: `role` 1 receiver, 2 sender (a device refuses the other role with FAILED + Unsupported, so a wrong image is never written); `flags` bit 0 means the stream is zlib (RFC 1950, 32 KB window), otherwise raw, all other bits must be 0; `wireSize` the bytes the client sends in the data frames (the compressed size with bit 0, otherwise equal to `imageSize`); `imageSize` the size of the decompressed image; `sha256` of the decompressed image (the value in `SHA256SUMS` for `receiver.bin` or `sender.bin`); `window` as in Test. Parsing and checks: `wh::ota::parseStart` (`lib/webasto_core/ota_xfer.h`).
+
+Answers to OtaStart: QUEUED when ready; FAILED + Busy (heater or climate controller active, setup window, a WLAN update runs, or another transfer is open or still closing), Unsupported (wrong role, bad flags, a size or the window 0, `imageSize` above the slot size, a setup connection), LowMemory (ring, sector buffer, inflate state or dictionary not available, or less than 24 KB plus the task stack would stay free).
+
+Data phase, as in Test with `total = wireSize`: the DONE notification comes after the last wire byte arrived and every decompressed byte was written to flash (`flashMs` is the time inside `esp_ota_write`). When it went out, the OtaStart command also gets DONE + Ok, and the transfer stays open for OtaFinish.
+
+Pipeline in `bulkTask`: ring, then for zlib the ROM function `tinfl_decompress` (ESP32 mask ROM, `miniz.h` of `esp_rom`, no malloc: the state and a 32 KB dictionary used as circular output buffer belong to the caller; `wh::ota::Inflater`), then a running SHA-256 over the decompressed bytes (PSA, `psa_hash_*`), a 4 KB sector buffer and `esp_ota_write` into the inactive slot opened with `OTA_WITH_SEQUENTIAL_WRITES`. The decompressed size must equal `imageSize` exactly and the stream must end with its zlib trailer exactly at the last wire byte. A zlib error, a size mismatch, output above `imageSize`, bytes after the end of the stream or a first image byte that is not `0xE9` end the update FAILED + Unsupported, and the reason is logged as `[ota] ...`. A flash write error ends it FAILED + LowMemory.
+
+OtaFinish (only after the DONE notification, from the connection that owns the transfer; otherwise FAILED + Busy while data is still coming, Busy from another connection, Unsupported when no update is open): `bulkTask` compares the SHA-256 with the one of OtaStart (mismatch: `esp_ota_abort`, FAILED + Unsupported, log `[ota] hash mismatch`), runs `esp_ota_end` (image validation, reads the whole slot, about a second), `esp_ota_set_boot_partition`, then answers DONE + Ok and restarts 2 s later. The restart waits while the heater or a setup window is active, which cannot start here because OtaStart refuses them. On any failure the running slot is untouched. Rollback applies as for the WLAN update (`fwu::markValid()` after 20 s of running).
+
+Abort and timeouts: Abort (sub 0), a dropped link, or a link that is not authenticated any more ends the update with `esp_ota_abort`. The Test timeouts apply to the data phase (10 s without an in-order frame, 5 s for DONE to reach the client). If OtaFinish does not arrive within 60 s after DONE, the update ends FAILED + Timeout. The heater, the climate controller or a setup window becoming active at any time before OtaFinish ends it FAILED + Busy.
+
+Memory, only while an update runs: the ring (21.5 KB for a window of 16384), the 4 KB sector buffer, the inflate state (about 11 KB) with its 32 KB dictionary, and the 8 KB task stack. The ring, sector buffer and dictionary are freed when DONE went out, so the wait for OtaFinish holds the flash handle only. The start line `[bulk] start ... heap=<free> block=<largest block>` shows the heap at that moment. Not measured on a device.
+
+Authenticity: the SHA-256 in OtaStart protects against a damaged transfer and against a wrong file, not against a hostile one. The images are not signed ([Firmware update](#firmware-update): Trust).
+
+Host tests: `test/test_ota_xfer` (arguments, role and flag checks, phase, sector pipe, inflate driver with a fake step: partial input, more output, dictionary wrap, errors), `test/test_bulk_rx` (frames, ACK, ring).
 
 ## Threading
 
@@ -269,6 +293,7 @@ Auto-connect behavior:
 
 - Status: the last status the sender received over LoRa, with the sender's own RSSI and SNR and the age of that status in the link-age byte. Before the first LoRa status all values are unknown, the stale flag is set and the link age is 255. The stale flag is also set when the status is older than 3 receiver status intervals (30 s, `SENDER_STATUS_INTERVAL_MS` 10000). Vehicle and body blocks other than b4 come only from the receiver and are unknown on the sender.
 - Commands: Heat becomes LoRa `Start` (with the sender's last run time), Stop `Stop`, ClimateSet `ClimateSet` (10..24 degC, 10..480 min), ClimateOff `ClimateOff`, Query `QueryWake` (the receiver wakes the vehicle bus and sends fresh values). Each goes over LoRa with the existing retry and ACK job. Result stages: queued, sent, acked, then done or failed (NotAdopted, Unsupported, NoBus and Timeout come from the receiver or the job timeout). While a job runs further commands get Busy. Commands without a LoRa equivalent (HistoryGet) get Unsupported; TxPower sets the sender's own radio.
+- Update over BLE: the sender takes OtaStart with role 2 and OtaFinish like the receiver (section Bulk transfer). A running command job or range test counts as heater active (Busy). A connected client keeps the sender out of deep sleep.
 - `bleTask` shares data with the main loop only through a snapshot buffer and two queues (`src/sender/sender_ble.h`), so LoRa timing is unaffected. BLE activity counts as user activity for the keep-alive. Host logic: `lib/webasto_core/sender_ble_map.h`.
 
 ## Android app
@@ -299,6 +324,6 @@ The reference vector is checked in `android/protocol` (`CryptoTest.kt`) and in `
 | SK | `b56d4be6e014f52587193d7cc8dd89c4` |
 | command `01 07`, counter 1 | `01000000dcb9380023ee0b32df63ba7c6190dceeac9d` |
 
-Host tests for the firmware logic: `test/test_ble_session`, `test_ble_cmd`, `test_ble_name`, `test_sender_ble_map`, `test_bulk_rx` (run with `tools/run_native_tests.sh`).
+Host tests for the firmware logic: `test/test_ble_session`, `test_ble_cmd`, `test_ble_name`, `test_sender_ble_map`, `test_bulk_rx`, `test_ota_xfer` (run with `tools/run_native_tests.sh`).
 
 Open items: see [ideas](ideas.md).
