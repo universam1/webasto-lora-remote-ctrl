@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="settings_setup">Einrichtung</string>
     <string name="settings_passphrase_label">Passphrase (mindestens 12 Zeichen)</string>
     <string name="settings_passphrase_save">Passphrase speichern</string>
     <string name="settings_min_chars">Mindestens %1$d Zeichen</string>
@@ -15,7 +14,6 @@
     <string name="settings_not_associated">Kein Receiver zugeordnet.</string>
     <string name="settings_associate_failed">Zuordnung fehlgeschlagen</string>
     <string name="settings_associate_failed_why">Zuordnung fehlgeschlagen: %1$s</string>
-
     <string name="settings_forwarding">Weiterleitung</string>
     <string name="settings_nextcloud">Nextcloud Tables (Fahrtenbuch)</string>
     <string name="settings_nc_url">Nextcloud-Adresse (https://…)</string>
@@ -36,11 +34,239 @@
     <string name="settings_send_now">Jetzt senden</string>
     <string name="settings_nothing_to_send">Nichts zu senden.</string>
     <string name="settings_sending">Sende …</string>
-
     <string name="settings_display">Anzeige</string>
     <string name="settings_theme">Farbschema</string>
     <string name="settings_theme_system">System</string>
     <string name="settings_theme_light">Hell</string>
     <string name="settings_theme_dark">Dunkel</string>
     <string name="settings_theme_night">Nachtlicht (gedimmt)</string>
+
+    <!-- Gerät -->
+    <string name="settings_device">Gerät</string>
+    <string name="settings_device_demo">Demo-Modus aktiv: die Werte sind Beispieldaten.</string>
+    <string name="settings_device_hint">Der Receiver sitzt im Fahrzeug, der Sender ist die Fernbedienung, die über Funk mit dem Fahrzeug spricht. Beide werden einmal zugeordnet, danach verbindet sich die App von selbst. Zum Wechseln das Gerät oben wählen.</string>
+    <string name="settings_unit_receiver">Receiver (Fahrzeug)</string>
+    <string name="settings_unit_sender">Sender (Fernbedienung)</string>
+    <string name="settings_role_receiver">Receiver</string>
+    <string name="settings_role_sender">Sender</string>
+    <string name="settings_info_name">Name</string>
+    <string name="settings_info_role">Rolle</string>
+    <string name="settings_info_transport">Anbindung</string>
+    <string name="settings_info_firmware">Firmware</string>
+    <string name="settings_info_profile">BLE-Profil</string>
+    <string name="settings_info_mac">Adresse (MAC)</string>
+    <string name="settings_info_tx">Sendeleistung</string>
+    <string name="settings_info_connection">Verbindung</string>
+    <string name="settings_transport_none">keine</string>
+    <string name="settings_conn_none">Nicht verbunden</string>
+    <string name="settings_conn_retry">Getrennt, neuer Versuch in %1$d s</string>
+    <string name="settings_conn_connecting">Verbinde …</string>
+    <string name="settings_conn_auth">Anmeldung …</string>
+    <string name="settings_conn_ready">Verbunden</string>
+    <string name="settings_conn_wrong_passphrase">Passphrase falsch</string>
+    <string name="settings_conn_incompatible">Firmware inkompatibel</string>
+    <string name="settings_conn_timeout">Zeitüberschreitung</string>
+    <string name="settings_reconnect">Erneut verbinden</string>
+    <string name="settings_no_unit">Kein Gerät zugeordnet. Unten zuordnen, am besten bei eingeschalteter Zündung (der Receiver wirbt nur im Zustand Aktiv).</string>
+    <string name="settings_sender_associated">Sender zugeordnet: %1$s</string>
+    <string name="settings_sender_not_associated">Kein Sender zugeordnet.</string>
+    <string name="settings_sender_associate">Sender zuordnen</string>
+    <string name="settings_sender_associate_again">Sender neu zuordnen</string>
+    <string name="settings_sender_forget">Sender-Zuordnung entfernen</string>
+
+    <!-- Zugang -->
+    <string name="settings_access">Zugang</string>
+    <string name="settings_keys_ble_only">Nur der BLE-Schlüssel ist gespeichert. Die Passphrase noch einmal speichern, damit auch der LoRa-Schlüssel mitgesendet wird.</string>
+    <string name="settings_access_wrong">Das Gerät lehnt die Passphrase ab. Hier neu eingeben und speichern. War das Gerät früher mit einem Code gekoppelt, kann die alte Kopplung in den Android-Bluetooth-Einstellungen entfernt werden.</string>
+    <string name="settings_access_generate">Passphrase erzeugen</string>
+    <string name="settings_access_generated">Passphrase erzeugt. Notieren und speichern: die App behält sie nicht, jedes weitere Telefon und jedes neue Gerät braucht dieselbe.</string>
+    <string name="settings_access_forget">Schlüssel vergessen</string>
+    <string name="settings_access_hint">Aus der Passphrase werden zwei Schlüssel abgeleitet (BLE und LoRa). Nur die Schlüssel bleiben auf diesem Telefon, die Passphrase nicht. Ein zweites Telefon und jedes neue Gerät braucht dieselbe Passphrase.</string>
+
+    <!-- Einrichten -->
+    <string name="settings_setup">Gerät einrichten</string>
+    <string name="settings_setup_intro">Neues Gerät: oben das Gerät wählen (zuerst zuordnen), alles ausfüllen, am Gerät im Menü „Einrichten“ wählen und den Code unten eintragen (2 Minuten). WLAN und MQTT eines verbundenen, eingerichteten Geräts änderst du ohne Code mit „WLAN und MQTT übernehmen“.</string>
+    <string name="settings_setup_keys">Schlüssel</string>
+    <string name="settings_setup_keys_both">BLE- und LoRa-Schlüssel der gespeicherten Passphrase werden mitgesendet. Jedes Gerät bekommt dieselben Schlüssel.</string>
+    <string name="settings_setup_keys_ble">Nur der BLE-Schlüssel ist gespeichert. Unter Zugang die Passphrase noch einmal speichern, damit auch der LoRa-Schlüssel mitgesendet wird.</string>
+    <string name="settings_setup_keys_none">Keine Passphrase gespeichert: die Schlüssel auf dem Gerät bleiben unverändert. Unter Zugang eine Passphrase erzeugen oder eingeben und speichern, um sie zu setzen.</string>
+    <string name="settings_setup_net">WLAN und MQTT (optional)</string>
+    <string name="settings_wifi_1">WLAN 1 (WPA2-Enterprise)</string>
+    <string name="settings_wifi_2">WLAN 2</string>
+    <string name="settings_wifi_3">WLAN 3</string>
+    <string name="settings_ssid">SSID</string>
+    <string name="settings_user">Benutzer</string>
+    <string name="settings_anonymous">Anonyme Identität</string>
+    <string name="settings_password">Passwort</string>
+    <string name="settings_mqtt_title">MQTT</string>
+    <string name="settings_broker">Broker</string>
+    <string name="settings_setup_net_hint">Leere Felder werden nicht gesendet und lassen den Wert auf dem Gerät unverändert. MQTT gilt nur für den Receiver.</string>
+    <string name="settings_setup_net_hint_sender">Der Sender nutzt das WLAN nur für Firmware-Updates. Leere Felder werden nicht gesendet und lassen den Wert auf dem Gerät unverändert.</string>
+    <string name="settings_setup_code">Einrichtungscode (10 Zeichen vom Display, Groß- und Kleinschreibung egal)</string>
+    <string name="settings_setup_run">Einrichten</string>
+    <string name="settings_setup_net_apply">WLAN und MQTT übernehmen</string>
+    <string name="settings_setup_clear">Alles auf dem Gerät löschen</string>
+    <string name="settings_cancel">Abbrechen</string>
+    <string name="settings_clear_title">Alles auf dem Gerät löschen?</string>
+    <string name="settings_clear_text">Alle gespeicherten Schlüssel, WLAN- und MQTT-Daten werden vom Gerät gelöscht. Das Gerät startet neu und hat danach keine Schlüssel, kein WLAN und kein MQTT. Erreichbar ist es dann nur über eine neue Einrichtung (am Gerät im Menü „Einrichten“).</string>
+    <string name="settings_clear_ok">Löschen</string>
+    <string name="settings_net_title">WLAN und MQTT übernehmen?</string>
+    <string name="settings_net_text">Das Gerät speichert die Werte und startet neu. Die Schlüssel bleiben unverändert.</string>
+    <string name="settings_net_ok">Übernehmen</string>
+
+    <!-- Victron -->
+    <string name="settings_victron">Victron SmartSolar</string>
+    <string name="settings_victron_key">Victron-Key (32 Hex-Zeichen)</string>
+    <string name="settings_victron_send">Victron-Key senden</string>
+    <string name="settings_victron_clear">Victron-Key löschen</string>
+    <string name="settings_victron_hint">Den Key zeigt VictronConnect unter Produktinfo, Instant Readout. Er wird nur an das Gerät gesendet und nicht auf diesem Telefon gespeichert.</string>
+
+    <!-- Log -->
+    <string name="settings_log">Log</string>
+    <string name="settings_log_start">Log starten</string>
+    <string name="settings_log_stop">Log stoppen</string>
+    <string name="settings_log_console">Konsolenbefehl (status, can, can wake, update, txpower)</string>
+    <string name="settings_log_send">Befehl senden</string>
+    <string name="settings_log_filter">Filter (Tag, z. B. can)</string>
+    <string name="settings_log_hint">Solange das Log läuft, bleibt der Receiver wach. Die Konsole nimmt nur Befehle an, die das Gerät kennt: status, can, can wake, update und txpower (min, std, power, auto oder 2 bis 20).</string>
+
+    <!-- Firmware -->
+    <string name="settings_firmware">Firmware</string>
+    <string name="settings_firmware_info">%1$s, Firmware %2$s</string>
+    <string name="settings_firmware_run">Auf neueste Version aktualisieren</string>
+    <string name="settings_firmware_hint">Das Gerät lädt die neueste Version von GitHub über ein eingerichtetes WLAN.</string>
+    <string name="settings_firmware_title">Firmware aktualisieren?</string>
+    <string name="settings_firmware_text">Das Gerät lädt die neueste Version von GitHub. Es braucht dafür ein eingerichtetes WLAN mit Internet in Reichweite. Die Heizung muss aus sein. Das Gerät startet danach neu.</string>
+    <string name="settings_firmware_ok">Aktualisieren</string>
+
+    <!-- Sendeleistung -->
+    <string name="settings_tx">Sendeleistung (LoRa) dieses Geräts</string>
+    <string name="settings_tx_device">Verbundenes Gerät: %1$s</string>
+    <string name="settings_tx_auto_now">Auto, gerade %1$d dBm</string>
+    <string name="settings_tx_dbm">%1$d dBm</string>
+    <string name="settings_tx_over">über dem Standard (10 dBm)</string>
+    <string name="settings_tx_chip_auto">Auto</string>
+    <string name="settings_tx_chip_min">Min 2</string>
+    <string name="settings_tx_chip_default">Standard 10</string>
+    <string name="settings_tx_chip_power">Power 20</string>
+    <string name="settings_tx_set">Setzen</string>
+    <string name="settings_tx_no_display">Anzeige erst ab neuer Firmware.</string>
+    <string name="settings_tx_hint">Gilt nur für das verbundene Gerät, nichts geht über Funk. Auto beginnt mit 5 dBm und geht bei fehlender Antwort in 5-dB-Schritten bis 20 dBm; das Fahrzeug folgt der Fernbedienung. Nach einem Neustart gilt wieder Auto.</string>
+    <string name="settings_tx_confirm_title">Sendeleistung %1$d dBm?</string>
+    <string name="settings_tx_confirm_text">%1$d dBm sind etwa %2$s mW und liegen über dem Standard von 10 dBm (erlaubt sind 10 mW ERP im 433-MHz-Band, je nach Antennengewinn). Nur für den Antennentest verwenden. Nach einem Neustart gilt wieder Standard.</string>
+    <string name="settings_tx_confirm_ok">%1$d dBm setzen</string>
+
+    <!-- Anzeige, Daten, App -->
+    <string name="settings_language">Sprache</string>
+    <string name="settings_language_system">System</string>
+    <string name="settings_language_de">Deutsch</string>
+    <string name="settings_language_en">English</string>
+    <string name="settings_data">Daten</string>
+    <string name="settings_demo">Demo-Modus</string>
+    <string name="settings_demo_scenario">Szenario</string>
+    <string name="settings_demo_default">Standard</string>
+    <string name="settings_demo_heat">Heizt</string>
+    <string name="settings_demo_vent">Lüftet</string>
+    <string name="settings_demo_err">Fehler</string>
+    <string name="settings_demo_nosensor">Kein Innensensor</string>
+    <string name="settings_demo_stale">Daten veraltet</string>
+    <string name="settings_demo_sender">Sender (Fernbedienung)</string>
+    <string name="settings_demo_aux">Zuheizer des Fahrzeugs</string>
+    <string name="settings_app">App</string>
+    <string name="settings_app_version">Version</string>
+    <string name="settings_app_repository">Quellcode auf GitHub</string>
+
+    <!-- Meldungen -->
+    <string name="settings_msg_plain">%1$s</string>
+    <string name="settings_msg_code_missing">Einrichtungscode fehlt: am Gerät im Menü Einrichten starten und den Code vom Display eintragen</string>
+    <string name="settings_msg_code_chars">Einrichtungscode: ungültig sind %1$s (erlaubt: A bis Z ohne I und O, 2 bis 9)</string>
+    <string name="settings_msg_code_length">Einrichtungscode: %1$d von %2$d Zeichen</string>
+    <string name="settings_msg_ssid_missing">WLAN %1$d: SSID fehlt</string>
+    <string name="settings_msg_broker_missing">MQTT: Broker fehlt</string>
+    <string name="settings_msg_port">MQTT: Port 1 bis 65535</string>
+    <string name="settings_msg_too_long">%1$s: %2$s ist länger als %3$d Byte</string>
+    <string name="settings_msg_nothing_entered">Nichts zum Einrichten eingetragen.</string>
+    <string name="settings_msg_victron_hex">Victron-Key: genau 32 Hex-Zeichen (0 bis 9, A bis F)</string>
+    <string name="settings_msg_victron_zero">Victron-Key: nur Nullen sind ungültig</string>
+    <string name="settings_msg_victron_missing">Victron-Key fehlt. Zum Löschen „Victron-Key löschen“ wählen.</string>
+    <string name="settings_label_lora">LoRa-Schlüssel</string>
+    <string name="settings_label_ble">BLE-Schlüssel</string>
+    <string name="settings_label_wifi">WLAN %1$d</string>
+    <string name="settings_label_mqtt">MQTT</string>
+    <string name="settings_label_victron">Victron-Key</string>
+    <string name="settings_label_clear">Löschen</string>
+    <string name="settings_limit_ssid">SSID</string>
+    <string name="settings_limit_user">Benutzer</string>
+    <string name="settings_limit_password">Passwort</string>
+    <string name="settings_limit_anonymous">Anonyme Identität</string>
+    <string name="settings_limit_broker">Broker</string>
+    <string name="settings_msg_connecting">Verbinde mit dem Gerät …</string>
+    <string name="settings_msg_connect_failed">Verbindung fehlgeschlagen: %1$s</string>
+    <string name="settings_msg_code_wrong">Code falsch oder Gerät nicht im Einrichtungsmodus</string>
+    <string name="settings_msg_sending_step">Sende %1$s (%2$d von %3$d) …</string>
+    <string name="settings_msg_applying">Übernehme und starte das Gerät neu …</string>
+    <string name="settings_msg_clearing">Lösche die Werte auf dem Gerät …</string>
+    <string name="settings_msg_step_failed">%1$s: %2$s</string>
+    <string name="settings_msg_apply_failed">Übernehmen fehlgeschlagen: %1$s</string>
+    <string name="settings_msg_unconfirmed_setup">Keine Bestätigung vom Gerät. Es hat möglicherweise neu gestartet, die Werte sind dann übernommen.</string>
+    <string name="settings_msg_unconfirmed_net">Keine Bestätigung vom Gerät. Es hat möglicherweise neu gestartet.</string>
+    <string name="settings_msg_setup_done">Fertig. Das Gerät startet neu.</string>
+    <string name="settings_msg_net_done">Übernommen. Das Gerät startet neu.</string>
+    <string name="settings_msg_clear_done">Alles gelöscht. Das Gerät startet neu, ohne Schlüssel, WLAN und MQTT. Zum Verbinden neu einrichten (am Gerät im Menü „Einrichten“).</string>
+    <string name="settings_msg_mqtt_skipped">MQTT wurde übersprungen, es gilt nur für den Receiver.</string>
+    <string name="settings_msg_no_keys_sent">Achtung: keine Schlüssel gesendet, das Gerät behält seine bisherigen. Unter Zugang die Passphrase speichern und erneut einrichten.</string>
+    <string name="settings_msg_nothing_to_send">Nichts zu senden: MQTT gilt nur für den Receiver.</string>
+    <string name="settings_msg_device_busy">Gerät beschäftigt (Heizung läuft oder Einrichtung offen). Später erneut versuchen.</string>
+    <string name="settings_msg_not_connected">Nicht verbunden.</string>
+    <string name="settings_msg_connect_first_send">Erst verbinden, dann senden.</string>
+    <string name="settings_msg_connect_first_apply">Erst verbinden, dann übernehmen.</string>
+    <string name="settings_msg_no_unit">Erst oben ein Gerät zuordnen.</string>
+    <string name="settings_msg_no_key">Keine Passphrase gespeichert.</string>
+    <string name="settings_msg_wrong_role">Das Gerät meldet eine andere Rolle als die Zuordnung. Zuordnung prüfen.</string>
+    <string name="settings_msg_assoc_sender_done">Sender zugeordnet.</string>
+    <string name="settings_msg_assoc_is_receiver">Dieses Gerät ist schon als Receiver zugeordnet. Bitte den Sender wählen (Webasto-TX-…).</string>
+    <string name="settings_msg_keys_forgotten">Schlüssel vergessen. Ohne Passphrase lässt das Gerät keine Verbindung zu.</string>
+    <string name="settings_msg_log_unavailable">Log nicht verfügbar. Das Gerät braucht die Firmware 2.15 oder neuer.</string>
+    <string name="settings_msg_victron_sending">Sende den Victron-Key …</string>
+    <string name="settings_msg_victron_clearing">Lösche den Victron-Key …</string>
+    <string name="settings_msg_victron_sent">Victron-Key gesendet. Das Gerät nutzt ihn sofort.</string>
+    <string name="settings_msg_victron_cleared">Victron-Key gelöscht.</string>
+    <string name="settings_msg_victron_rejected">Victron-Key abgelehnt: nur der Receiver nimmt ihn an, und er darf nicht nur aus Nullen bestehen.</string>
+    <string name="settings_msg_victron_not_stored">Das Gerät konnte den Victron-Key nicht speichern.</string>
+    <string name="settings_msg_fw_sending">Sende Befehl …</string>
+    <string name="settings_msg_fw_running">Läuft, das kann bis zu 5 Minuten dauern</string>
+    <string name="settings_msg_fw_installed">Installiert. Das Gerät startet in etwa 2 s neu.</string>
+    <string name="settings_msg_fw_up_to_date">Schon auf dem neuesten Stand</string>
+    <string name="settings_msg_fw_no_network">Kein eingerichtetes WLAN in Reichweite, oder keins eingerichtet (unter „Gerät einrichten“)</string>
+    <string name="settings_msg_fw_busy">Gerät beschäftigt (Heizung läuft, ein Befehl oder eine Einrichtung ist in Arbeit)</string>
+    <string name="settings_msg_fw_timeout">WLAN oder Download: Zeitüberschreitung</string>
+    <string name="settings_msg_fw_failed">Download oder Installation fehlgeschlagen, das Gerät behält seine bisherige Firmware</string>
+    <string name="settings_msg_fw_other">%1$s: %2$s</string>
+    <string name="settings_msg_console_refused">Nur status, can, can wake, update und txpower sind erlaubt.</string>
+    <string name="settings_msg_cmd_running">Befehl läuft noch</string>
+    <string name="settings_msg_timeout">Zeitüberschreitung</string>
+    <string name="settings_msg_disconnected">Verbindung getrennt</string>
+    <string name="settings_msg_send_failed">Senden fehlgeschlagen: %1$s</string>
+    <string name="settings_msg_tx_auto_sending">Sendeleistung Auto …</string>
+    <string name="settings_msg_tx_sending">Sendeleistung %1$d dBm …</string>
+    <string name="settings_stage_queued">Eingereiht</string>
+    <string name="settings_stage_sent">Gesendet</string>
+    <string name="settings_stage_acked">Bestätigt</string>
+    <string name="settings_stage_done">Fertig</string>
+    <string name="settings_stage_failed">Fehlgeschlagen</string>
+    <string name="settings_stage_unknown">Stufe %1$d</string>
+    <string name="settings_result_pending">Ausstehend</string>
+    <string name="settings_result_ok">OK</string>
+    <string name="settings_result_ok_unconfirmed">OK, unbestätigt</string>
+    <string name="settings_result_not_adopted">Nicht übernommen</string>
+    <string name="settings_result_unsupported">Nicht unterstützt</string>
+    <string name="settings_result_busy">Belegt</string>
+    <string name="settings_result_no_bus">Kein Bus</string>
+    <string name="settings_result_bus_off">Bus-Off</string>
+    <string name="settings_result_timeout">Zeitüberschreitung</string>
+    <string name="settings_result_low_memory">Zu wenig Speicher</string>
+    <string name="settings_result_unknown">Ergebnis %1$d</string>
+    <string name="settings_reason_no_answer">Keine Antwort, Verbindung getrennt</string>
+    <string name="settings_reason_failed">Fehlgeschlagen</string>
+
 </resources>

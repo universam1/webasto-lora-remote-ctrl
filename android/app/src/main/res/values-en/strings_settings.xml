@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="settings_setup">Setup</string>
     <string name="settings_passphrase_label">Passphrase (at least 12 characters)</string>
     <string name="settings_passphrase_save">Save passphrase</string>
     <string name="settings_min_chars">At least %1$d characters</string>
@@ -15,7 +14,6 @@
     <string name="settings_not_associated">No receiver associated.</string>
     <string name="settings_associate_failed">Association failed</string>
     <string name="settings_associate_failed_why">Association failed: %1$s</string>
-
     <string name="settings_forwarding">Forwarding</string>
     <string name="settings_nextcloud">Nextcloud Tables (logbook)</string>
     <string name="settings_nc_url">Nextcloud address (https://…)</string>
@@ -36,11 +34,239 @@
     <string name="settings_send_now">Send now</string>
     <string name="settings_nothing_to_send">Nothing to send.</string>
     <string name="settings_sending">Sending …</string>
-
     <string name="settings_display">Display</string>
     <string name="settings_theme">Color scheme</string>
     <string name="settings_theme_system">System</string>
     <string name="settings_theme_light">Light</string>
     <string name="settings_theme_dark">Dark</string>
     <string name="settings_theme_night">Night light (dimmed)</string>
+
+    <!-- Gerät -->
+    <string name="settings_device">Device</string>
+    <string name="settings_device_demo">Demo mode is on: the values are sample data.</string>
+    <string name="settings_device_hint">The receiver sits in the vehicle, the sender is the remote that talks to the vehicle over radio. Associate each once, then the app connects by itself. To switch, pick the unit above.</string>
+    <string name="settings_unit_receiver">Receiver (vehicle)</string>
+    <string name="settings_unit_sender">Sender (remote)</string>
+    <string name="settings_role_receiver">Receiver</string>
+    <string name="settings_role_sender">Sender</string>
+    <string name="settings_info_name">Name</string>
+    <string name="settings_info_role">Role</string>
+    <string name="settings_info_transport">Transport</string>
+    <string name="settings_info_firmware">Firmware</string>
+    <string name="settings_info_profile">BLE profile</string>
+    <string name="settings_info_mac">Address (MAC)</string>
+    <string name="settings_info_tx">Transmit power</string>
+    <string name="settings_info_connection">Connection</string>
+    <string name="settings_transport_none">none</string>
+    <string name="settings_conn_none">Not connected</string>
+    <string name="settings_conn_retry">Disconnected, retrying in %1$d s</string>
+    <string name="settings_conn_connecting">Connecting …</string>
+    <string name="settings_conn_auth">Signing in …</string>
+    <string name="settings_conn_ready">Connected</string>
+    <string name="settings_conn_wrong_passphrase">Wrong passphrase</string>
+    <string name="settings_conn_incompatible">Firmware incompatible</string>
+    <string name="settings_conn_timeout">Timed out</string>
+    <string name="settings_reconnect">Connect again</string>
+    <string name="settings_no_unit">No unit associated. Associate one below, ideally with the ignition on (the receiver advertises only while Active).</string>
+    <string name="settings_sender_associated">Sender associated: %1$s</string>
+    <string name="settings_sender_not_associated">No sender associated.</string>
+    <string name="settings_sender_associate">Associate sender</string>
+    <string name="settings_sender_associate_again">Associate sender again</string>
+    <string name="settings_sender_forget">Remove sender association</string>
+
+    <!-- Zugang -->
+    <string name="settings_access">Access</string>
+    <string name="settings_keys_ble_only">Only the BLE key is stored. Save the passphrase once more so the LoRa key is sent too.</string>
+    <string name="settings_access_wrong">The device rejects the passphrase. Enter it again here and save. If the device was paired with a code before, the old pairing can be removed in the Android Bluetooth settings.</string>
+    <string name="settings_access_generate">Generate passphrase</string>
+    <string name="settings_access_generated">Passphrase generated. Write it down and save it: the app does not keep it, and every other phone and every new device needs the same one.</string>
+    <string name="settings_access_forget">Forget keys</string>
+    <string name="settings_access_hint">Two keys are derived from the passphrase (BLE and LoRa). Only the keys stay on this phone, not the passphrase. A second phone and every new device need the same passphrase.</string>
+
+    <!-- Einrichten -->
+    <string name="settings_setup">Set up device</string>
+    <string name="settings_setup_intro">New device: pick the unit above (associate it first), fill in everything, choose Setup in the device menu and enter the code below (2 minutes). To change WiFi and MQTT of a connected device that is already set up, use “Apply WiFi and MQTT”, no code needed.</string>
+    <string name="settings_setup_keys">Keys</string>
+    <string name="settings_setup_keys_both">The BLE and LoRa keys of the stored passphrase are sent along. Every device gets the same keys.</string>
+    <string name="settings_setup_keys_ble">Only the BLE key is stored. Save the passphrase under Access once more so the LoRa key is sent too.</string>
+    <string name="settings_setup_keys_none">No passphrase stored: the keys on the device stay unchanged. Generate or enter a passphrase under Access and save it to set them.</string>
+    <string name="settings_setup_net">WiFi and MQTT (optional)</string>
+    <string name="settings_wifi_1">WiFi 1 (WPA2-Enterprise)</string>
+    <string name="settings_wifi_2">WiFi 2</string>
+    <string name="settings_wifi_3">WiFi 3</string>
+    <string name="settings_ssid">SSID</string>
+    <string name="settings_user">User</string>
+    <string name="settings_anonymous">Anonymous identity</string>
+    <string name="settings_password">Password</string>
+    <string name="settings_mqtt_title">MQTT</string>
+    <string name="settings_broker">Broker</string>
+    <string name="settings_setup_net_hint">Empty fields are not sent and leave the value on the device unchanged. MQTT applies to the receiver only.</string>
+    <string name="settings_setup_net_hint_sender">The sender uses the WiFi only for firmware updates. Empty fields are not sent and leave the value on the device unchanged.</string>
+    <string name="settings_setup_code">Setup code (10 characters from the display, upper or lower case)</string>
+    <string name="settings_setup_run">Set up</string>
+    <string name="settings_setup_net_apply">Apply WiFi and MQTT</string>
+    <string name="settings_setup_clear">Erase everything on the device</string>
+    <string name="settings_cancel">Cancel</string>
+    <string name="settings_clear_title">Erase everything on the device?</string>
+    <string name="settings_clear_text">All stored keys, WiFi and MQTT data are erased from the device. The device restarts and then has no keys, no WiFi and no MQTT. It can then only be reached through a new setup (Setup in the device menu).</string>
+    <string name="settings_clear_ok">Erase</string>
+    <string name="settings_net_title">Apply WiFi and MQTT?</string>
+    <string name="settings_net_text">The device stores the values and restarts. The keys stay unchanged.</string>
+    <string name="settings_net_ok">Apply</string>
+
+    <!-- Victron -->
+    <string name="settings_victron">Victron SmartSolar</string>
+    <string name="settings_victron_key">Victron key (32 hex characters)</string>
+    <string name="settings_victron_send">Send Victron key</string>
+    <string name="settings_victron_clear">Clear Victron key</string>
+    <string name="settings_victron_hint">VictronConnect shows the key under Product info, Instant readout. It is only sent to the device and not stored on this phone.</string>
+
+    <!-- Log -->
+    <string name="settings_log">Log</string>
+    <string name="settings_log_start">Start log</string>
+    <string name="settings_log_stop">Stop log</string>
+    <string name="settings_log_console">Console command (status, can, can wake, update, txpower)</string>
+    <string name="settings_log_send">Send command</string>
+    <string name="settings_log_filter">Filter (tag, e.g. can)</string>
+    <string name="settings_log_hint">The receiver stays awake while the log runs. The console takes only commands the device knows: status, can, can wake, update and txpower (min, std, power, auto or 2 to 20).</string>
+
+    <!-- Firmware -->
+    <string name="settings_firmware">Firmware</string>
+    <string name="settings_firmware_info">%1$s, firmware %2$s</string>
+    <string name="settings_firmware_run">Update to the latest version</string>
+    <string name="settings_firmware_hint">The device downloads the latest version from GitHub over a WiFi network that is set up.</string>
+    <string name="settings_firmware_title">Update firmware?</string>
+    <string name="settings_firmware_text">The device downloads the latest version from GitHub. It needs a WiFi network that is set up, with internet access in range. The heater must be off. The device restarts afterwards.</string>
+    <string name="settings_firmware_ok">Update</string>
+
+    <!-- Sendeleistung -->
+    <string name="settings_tx">LoRa transmit power of this device</string>
+    <string name="settings_tx_device">Connected device: %1$s</string>
+    <string name="settings_tx_auto_now">Auto, currently %1$d dBm</string>
+    <string name="settings_tx_dbm">%1$d dBm</string>
+    <string name="settings_tx_over">above the default (10 dBm)</string>
+    <string name="settings_tx_chip_auto">Auto</string>
+    <string name="settings_tx_chip_min">Min 2</string>
+    <string name="settings_tx_chip_default">Default 10</string>
+    <string name="settings_tx_chip_power">Power 20</string>
+    <string name="settings_tx_set">Set</string>
+    <string name="settings_tx_no_display">Display needs newer firmware.</string>
+    <string name="settings_tx_hint">Applies to the connected device only, nothing goes over radio. Auto starts at 5 dBm and rises in 5 dB steps up to 20 dBm when there is no answer; the vehicle follows the remote. After a restart Auto applies again.</string>
+    <string name="settings_tx_confirm_title">Transmit power %1$d dBm?</string>
+    <string name="settings_tx_confirm_text">%1$d dBm is about %2$s mW and above the default of 10 dBm (10 mW ERP is allowed in the 433 MHz band, depending on antenna gain). Use it for the antenna test only. After a restart the default applies again.</string>
+    <string name="settings_tx_confirm_ok">Set %1$d dBm</string>
+
+    <!-- Anzeige, Daten, App -->
+    <string name="settings_language">Language</string>
+    <string name="settings_language_system">System</string>
+    <string name="settings_language_de">Deutsch</string>
+    <string name="settings_language_en">English</string>
+    <string name="settings_data">Data</string>
+    <string name="settings_demo">Demo mode</string>
+    <string name="settings_demo_scenario">Scenario</string>
+    <string name="settings_demo_default">Default</string>
+    <string name="settings_demo_heat">Heating</string>
+    <string name="settings_demo_vent">Ventilating</string>
+    <string name="settings_demo_err">Error</string>
+    <string name="settings_demo_nosensor">No interior sensor</string>
+    <string name="settings_demo_stale">Data outdated</string>
+    <string name="settings_demo_sender">Sender (remote)</string>
+    <string name="settings_demo_aux">Vehicle auxiliary heater</string>
+    <string name="settings_app">App</string>
+    <string name="settings_app_version">Version</string>
+    <string name="settings_app_repository">Source code on GitHub</string>
+
+    <!-- Meldungen -->
+    <string name="settings_msg_plain">%1$s</string>
+    <string name="settings_msg_code_missing">Setup code missing: start Setup in the device menu and enter the code from its display</string>
+    <string name="settings_msg_code_chars">Setup code: %1$s not allowed (allowed: A to Z without I and O, 2 to 9)</string>
+    <string name="settings_msg_code_length">Setup code: %1$d of %2$d characters</string>
+    <string name="settings_msg_ssid_missing">WiFi %1$d: SSID missing</string>
+    <string name="settings_msg_broker_missing">MQTT: broker missing</string>
+    <string name="settings_msg_port">MQTT: port 1 to 65535</string>
+    <string name="settings_msg_too_long">%1$s: %2$s is longer than %3$d bytes</string>
+    <string name="settings_msg_nothing_entered">Nothing entered to set up.</string>
+    <string name="settings_msg_victron_hex">Victron key: exactly 32 hex characters (0 to 9, A to F)</string>
+    <string name="settings_msg_victron_zero">Victron key: all zeros is invalid</string>
+    <string name="settings_msg_victron_missing">Victron key missing. To remove it, choose “Clear Victron key”.</string>
+    <string name="settings_label_lora">LoRa key</string>
+    <string name="settings_label_ble">BLE key</string>
+    <string name="settings_label_wifi">WiFi %1$d</string>
+    <string name="settings_label_mqtt">MQTT</string>
+    <string name="settings_label_victron">Victron key</string>
+    <string name="settings_label_clear">Erase</string>
+    <string name="settings_limit_ssid">SSID</string>
+    <string name="settings_limit_user">User</string>
+    <string name="settings_limit_password">Password</string>
+    <string name="settings_limit_anonymous">Anonymous identity</string>
+    <string name="settings_limit_broker">Broker</string>
+    <string name="settings_msg_connecting">Connecting to the device …</string>
+    <string name="settings_msg_connect_failed">Connection failed: %1$s</string>
+    <string name="settings_msg_code_wrong">Wrong code or device not in setup mode</string>
+    <string name="settings_msg_sending_step">Sending %1$s (%2$d of %3$d) …</string>
+    <string name="settings_msg_applying">Applying and restarting the device …</string>
+    <string name="settings_msg_clearing">Erasing the values on the device …</string>
+    <string name="settings_msg_step_failed">%1$s: %2$s</string>
+    <string name="settings_msg_apply_failed">Applying failed: %1$s</string>
+    <string name="settings_msg_unconfirmed_setup">No confirmation from the device. It may have restarted, in which case the values are applied.</string>
+    <string name="settings_msg_unconfirmed_net">No confirmation from the device. It may have restarted.</string>
+    <string name="settings_msg_setup_done">Done. The device restarts.</string>
+    <string name="settings_msg_net_done">Applied. The device restarts.</string>
+    <string name="settings_msg_clear_done">All erased. The device restarts without keys, WiFi and MQTT. Set it up again to connect (Setup in the device menu).</string>
+    <string name="settings_msg_mqtt_skipped">MQTT was skipped, it applies to the receiver only.</string>
+    <string name="settings_msg_no_keys_sent">Note: no keys were sent, the device keeps its old ones. Save the passphrase under Access and set it up again.</string>
+    <string name="settings_msg_nothing_to_send">Nothing to send: MQTT applies to the receiver only.</string>
+    <string name="settings_msg_device_busy">Device busy (heater running or setup open). Try again later.</string>
+    <string name="settings_msg_not_connected">Not connected.</string>
+    <string name="settings_msg_connect_first_send">Connect first, then send.</string>
+    <string name="settings_msg_connect_first_apply">Connect first, then apply.</string>
+    <string name="settings_msg_no_unit">Associate a unit above first.</string>
+    <string name="settings_msg_no_key">No passphrase stored.</string>
+    <string name="settings_msg_wrong_role">The device reports another role than the association. Check the association.</string>
+    <string name="settings_msg_assoc_sender_done">Sender associated.</string>
+    <string name="settings_msg_assoc_is_receiver">This device is already associated as the receiver. Pick the sender (Webasto-TX-…).</string>
+    <string name="settings_msg_keys_forgotten">Keys forgotten. Without a passphrase the device accepts no connection.</string>
+    <string name="settings_msg_log_unavailable">Log not available. The device needs firmware 2.15 or newer.</string>
+    <string name="settings_msg_victron_sending">Sending the Victron key …</string>
+    <string name="settings_msg_victron_clearing">Clearing the Victron key …</string>
+    <string name="settings_msg_victron_sent">Victron key sent. The device uses it at once.</string>
+    <string name="settings_msg_victron_cleared">Victron key cleared.</string>
+    <string name="settings_msg_victron_rejected">Victron key rejected: only the receiver accepts it, and it must not be all zeros.</string>
+    <string name="settings_msg_victron_not_stored">The device could not store the Victron key.</string>
+    <string name="settings_msg_fw_sending">Sending command …</string>
+    <string name="settings_msg_fw_running">Running, this can take up to 5 minutes</string>
+    <string name="settings_msg_fw_installed">Installed. The device restarts in about 2 s.</string>
+    <string name="settings_msg_fw_up_to_date">Already up to date</string>
+    <string name="settings_msg_fw_no_network">No set-up WiFi in range, or none set up (under “Set up device”)</string>
+    <string name="settings_msg_fw_busy">Device busy (heater running, a command or a setup in progress)</string>
+    <string name="settings_msg_fw_timeout">WiFi or download timed out</string>
+    <string name="settings_msg_fw_failed">Download or installation failed, the device keeps its current firmware</string>
+    <string name="settings_msg_fw_other">%1$s: %2$s</string>
+    <string name="settings_msg_console_refused">Only status, can, can wake, update and txpower are allowed.</string>
+    <string name="settings_msg_cmd_running">A command is still running</string>
+    <string name="settings_msg_timeout">Timed out</string>
+    <string name="settings_msg_disconnected">Link dropped</string>
+    <string name="settings_msg_send_failed">Sending failed: %1$s</string>
+    <string name="settings_msg_tx_auto_sending">Transmit power Auto …</string>
+    <string name="settings_msg_tx_sending">Transmit power %1$d dBm …</string>
+    <string name="settings_stage_queued">Queued</string>
+    <string name="settings_stage_sent">Sent</string>
+    <string name="settings_stage_acked">Acknowledged</string>
+    <string name="settings_stage_done">Done</string>
+    <string name="settings_stage_failed">Failed</string>
+    <string name="settings_stage_unknown">Stage %1$d</string>
+    <string name="settings_result_pending">Pending</string>
+    <string name="settings_result_ok">OK</string>
+    <string name="settings_result_ok_unconfirmed">OK, unconfirmed</string>
+    <string name="settings_result_not_adopted">Not adopted</string>
+    <string name="settings_result_unsupported">Not supported</string>
+    <string name="settings_result_busy">Busy</string>
+    <string name="settings_result_no_bus">No bus</string>
+    <string name="settings_result_bus_off">Bus off</string>
+    <string name="settings_result_timeout">Timed out</string>
+    <string name="settings_result_low_memory">Low memory</string>
+    <string name="settings_result_unknown">Result %1$d</string>
+    <string name="settings_reason_no_answer">No answer, link dropped</string>
+    <string name="settings_reason_failed">Failed</string>
+
 </resources>
