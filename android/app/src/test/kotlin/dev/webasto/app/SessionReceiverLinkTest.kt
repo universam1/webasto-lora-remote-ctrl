@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.toList
@@ -37,6 +38,12 @@ class SessionReceiverLinkTest {
     @AfterTest
     fun tearDown() { scope.cancel() }
 
+    // connect() loads the session in the background; it appears in session().
+    private fun screenOf(o: LinkOwner): DeviceSession {
+        o.connect(address)
+        return runBlocking { o.session(address).filterNotNull().first() }
+    }
+
     private fun link(budgetMs: Long = 10_000) = SessionReceiverLink(owner, address, Deadline(budgetMs, System::currentTimeMillis))
 
     @Test
@@ -57,7 +64,7 @@ class SessionReceiverLinkTest {
 
     @Test
     fun theVisitSharesTheConnectionOfTheScreenAndLeavesItOpen() {
-        val screen = owner.connect(address)!!
+        val screen = screenOf(owner)
         runBlocking { screen.awaitReady() }
         val v = VisitRunner(Store(), System::currentTimeMillis).run(link(), address)
 
@@ -88,7 +95,7 @@ class SessionReceiverLinkTest {
                 true
             } else false
         }
-        val screen = owner.connect(address)!!
+        val screen = screenOf(owner)
         runBlocking { screen.awaitReady() }
         val download = scope.launch { screen.history(0).toList() }
         Thread.sleep(200)
@@ -99,6 +106,53 @@ class SessionReceiverLinkTest {
         assertEquals(1, rx.connects)
         runBlocking { download.join() }
         assertTrue(screen.state.value is ConnState.Ready)
+    }
+
+    @Test
+    fun aVisitDuringALongDownloadLeavesTheHistoryToTheScreenAndStillSucceeds() {
+        var finished = false
+        rx.handler = { op, id, _ ->
+            if (op == Proto.OP_HISTORY_GET) {
+                rx.result(id, 0)
+                Thread {
+                    Thread.sleep(2500)
+                    synchronized(rx) {
+                        rx.historyFrames(id).forEach { rx.notifySealed(Proto.CHR_HISTORY, Proto.HISTORY_UUID, it) }
+                        rx.result(id, 3, 1)
+                        finished = true
+                    }
+                }.start()
+                true
+            } else false
+        }
+        val screen = screenOf(owner)
+        runBlocking { screen.awaitReady() }
+        val download = scope.launch { screen.history(0).toList() }
+        Thread.sleep(200)
+        assertTrue(screen.busy.value)
+
+        val store = Store()
+        val t0 = System.currentTimeMillis()
+        // a short deadline would have failed the old visit that waited for the download
+        val l = SessionReceiverLink(owner, address, Deadline(2_000, System::currentTimeMillis), coverWaitMs = 400)
+        val v = VisitRunner(store, System::currentTimeMillis).run(l, address)
+        assertTrue(v.ok, v.message)
+        assertEquals(Texts.SCREEN_COVERS, v.message)
+        assertEquals(123_456L, v.odometerKm)
+        assertTrue(System.currentTimeMillis() - t0 < 2_000)
+        assertTrue(store.merged.isEmpty())
+        assertFalse(finished)
+        assertEquals(listOf(Proto.OP_HISTORY_GET), rx.ops(), "no TimeSet and no TripsGet into the stream")
+        runBlocking { download.join() }
+        assertTrue(screen.state.value is ConnState.Ready)
+    }
+
+    @Test
+    fun aVisitThatCannotOpenTheSessionReportsWhyInsteadOfCrashing() {
+        val o = LinkOwner(scope, real = { throw LinkException(Texts.BLUETOOTH_UNAVAILABLE) }, graceMs = 0)
+        val v = VisitRunner(Store(), System::currentTimeMillis).run(SessionReceiverLink(o, address, Deadline(10_000, System::currentTimeMillis)), address)
+        assertFalse(v.ok)
+        assertEquals(Texts.BLUETOOTH_UNAVAILABLE, v.message)
     }
 
     @Test

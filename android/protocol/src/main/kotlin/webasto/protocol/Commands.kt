@@ -22,11 +22,11 @@ object Commands {
     fun climateOff(cmdId: Int): ByteArray = frame(Proto.OP_CLIMATE_OFF, cmdId)
     fun query(cmdId: Int): ByteArray = frame(Proto.OP_QUERY, cmdId)
 
-    // [targetC u8][durationMin u16 LE]. Clamped like the PWA: target 10..24, duration 0..65535
-    // (the firmware answers Unsupported for a duration outside 10..480).
+    // [targetC u8][durationMin u16 LE]. Clamped to what the firmware accepts (lib/ble_gatt/ble_cmd.h): target 10..24,
+    // duration 10..480.
     fun climateSet(cmdId: Int, targetC: Int, durationMin: Int): ByteArray {
         val t = targetC.coerceIn(10, 24)
-        val d = durationMin.coerceIn(0, 65535)
+        val d = durationMin.coerceIn(10, 480)
         return frame(Proto.OP_CLIMATE_SET, cmdId, t, d and 255, d shr 8)
     }
 

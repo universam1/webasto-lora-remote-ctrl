@@ -16,6 +16,9 @@ class Deadline(totalMs: Long, private val now: () -> Long) {
     }
 }
 
+// The screen is using the link for its own download; the visit leaves TimeSet and TripsGet to it (HistorySync does both).
+class ScreenCoversException : Exception(Texts.SCREEN_COVERS)
+
 // One authenticated connection to the receiver. All methods block and throw LinkException; close() ends the link.
 interface ReceiverLink : AutoCloseable {
     // Connect, handshake, first Status.
@@ -66,15 +69,20 @@ class VisitRunner(
                 ignition = st.ignitionOn
                 log("STATUS odo=${st.odometerKm ?: "?"} ignition=${st.ignitionOn}")
 
-                progress(Texts.SETTING_TIME)
-                log("TIMESET result=${it.setTime(clockMs() / 1000)}")
+                try {
+                    progress(Texts.SETTING_TIME)
+                    log("TIMESET result=${it.setTime(clockMs() / 1000)}")
 
-                progress(Texts.READING_TRIPS)
-                val trips = it.getTrips()
+                    progress(Texts.READING_TRIPS)
+                    val trips = it.getTrips()
 
-                progress(Texts.STORING_TRIPS)
-                val total = store.mergeTrips(receiver, trips)
-                Visit(receiver, startMs, odometer, ignition, true, Texts.visitOk(trips.size, total))
+                    progress(Texts.STORING_TRIPS)
+                    val total = store.mergeTrips(receiver, trips)
+                    Visit(receiver, startMs, odometer, ignition, true, Texts.visitOk(trips.size, total))
+                } catch (e: ScreenCoversException) {
+                    log("SCREEN_COVERS")
+                    Visit(receiver, startMs, odometer, ignition, true, Texts.SCREEN_COVERS)
+                }
             }
         } catch (e: Exception) {
             log("FAIL ${e.javaClass.simpleName}: ${e.message}")
