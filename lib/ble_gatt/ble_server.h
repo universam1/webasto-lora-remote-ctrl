@@ -59,6 +59,10 @@ class BleServer {
     // True once when the transfer ended by itself and all notifications were handed out; result is a wh::CmdResult
     // value (Ok after DONE, Timeout, LowMemory ...).
     virtual bool takeEnd(uint8_t& result) = 0;
+    // True while the end is a failure: undelivered notifications are dropped and takeEnd() does not wait for them.
+    virtual bool endForced() const = 0;
+    // The DONE notification went out.
+    virtual void doneDelivered() = 0;
   };
   void setBulkSink(BulkSink* s) { bulk_ = s; }
   // True while a transfer is open: the owner task should call service() every few ms instead of every 100 ms.

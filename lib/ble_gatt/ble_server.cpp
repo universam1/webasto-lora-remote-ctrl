@@ -528,9 +528,14 @@ void BleServer::handleBulk(ConnSlot& s, const uint8_t* pt, size_t len) {
   if (!bulk_ || s.prov || !chrBulk_) {
     // sender or setup connection: Unsupported
   } else if (sub == ble::BULK_ABORT && len == 3) {
-    closeBulk();
-    ev.stage = ble::STAGE_DONE;
-    ev.result = (uint8_t)wh::CmdResult::Ok;
+    const int32_t owner = bulkHandle_.load();
+    if (owner >= 0 && owner != (int32_t)s.seen) {
+      ev.result = (uint8_t)wh::CmdResult::Busy;  // another connection owns the transfer
+    } else {
+      closeBulk();
+      ev.stage = ble::STAGE_DONE;
+      ev.result = (uint8_t)wh::CmdResult::Ok;
+    }
   } else if (sub == ble::BULK_TEST && len == 10) {
     const uint8_t mode = pt[3];
     const uint32_t total = wh::bulk::rd32(pt + 4);
@@ -568,10 +573,12 @@ void BleServer::logBulkLink(const char* what) {
                 (unsigned)ci.getConnTimeout() * 10u, (unsigned)kDataLen);
 }
 
+// Ends the transfer and puts the connection back to the parameters set at connect (30 to 50 ms, latency 0, 4 s).
 void BleServer::closeBulk() {
-  bulkHandle_.store(-1);
+  const int32_t h = bulkHandle_.exchange(-1);
   bulkPendLen_ = 0;
   if (bulk_) bulk_->stop();
+  if (h >= 0 && server_) server_->updateConnParams((uint16_t)h, kConnMin, kConnMax, kConnLatency, kConnTimeout);
 }
 
 // Owner task: hands the sink's notifications to the client (plain, to the connection that opened the transfer) and
@@ -584,10 +591,13 @@ void BleServer::serviceBulk() {
     closeBulk();
     return;
   }
-  for (uint8_t i = 0; i < kBulkPerTick; ++i) {
+  const bool forced = bulk_->endForced();
+  if (forced) bulkPendLen_ = 0;
+  for (uint8_t i = 0; i < kBulkPerTick && !forced; ++i) {
     if (bulkPendLen_ == 0) bulkPendLen_ = bulk_->nextNotification(bulkPend_, sizeof bulkPend_);
     if (bulkPendLen_ == 0) break;
     if (!notifyTo(chrBulk_, (uint16_t)h, bulkPend_, bulkPendLen_)) return;  // retry next tick
+    if (bulkPend_[0] == ble::BULK_DONE) bulk_->doneDelivered();
     bulkPendLen_ = 0;
   }
   uint8_t r;

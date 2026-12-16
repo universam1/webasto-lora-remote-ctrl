@@ -16,6 +16,7 @@
 #include "../webasto_core/heater_types.h"
 #include "project_config.h"
 #include "secrets.h"
+#include "transfer_guard.h"
 #include "ui_text.h"
 #include "update_logic.h"
 #if defined(ENABLE_MQTT_CONTROL)
@@ -316,7 +317,7 @@ void taskFn(void*) {
 uint8_t start(bool viaBle, uint8_t tag) {
   bool expected = false;
   if (!g_active.compare_exchange_strong(expected, true)) return (uint8_t)wh::CmdResult::Busy;
-  if ((g_blocked && g_blocked())) {
+  if (xfer::bulkOpen() || (g_blocked && g_blocked())) {  // a bulk transfer holds the OTA slot
     g_active.store(false);
     return (uint8_t)wh::CmdResult::Busy;
   }

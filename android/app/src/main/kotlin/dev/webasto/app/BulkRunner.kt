@@ -34,12 +34,13 @@ class BulkRunner(
     val state: StateFlow<BulkRunState> get() = _state
     private var job: Job? = null
 
-    // False while a matrix runs. session returns the connected session or null.
+    // False while a matrix runs. session returns the connected session or null; release runs when the matrix ends
+    // (finished, failed or stopped), to give back what session took.
     @Synchronized
-    fun start(runs: List<BulkParams>, session: suspend () -> DeviceSession?): Boolean {
+    fun start(runs: List<BulkParams>, release: () -> Unit = {}, session: suspend () -> DeviceSession?): Boolean {
         if (job?.isActive == true) return false
         _state.value = BulkRunState(running = true, planned = runs.size)
-        job = scope.launch { run(runs, session) }.also { j ->
+        job = scope.launch { run(runs, release, session) }.also { j ->
             // A stop before the first line runs the body not at all.
             j.invokeOnCompletion { _state.update { if (it.running) BulkRunState(false, it.planned, it.results, it.message) else it } }
         }
@@ -49,7 +50,7 @@ class BulkRunner(
     @Synchronized
     fun stop() { job?.cancel() }
 
-    private suspend fun run(runs: List<BulkParams>, session: suspend () -> DeviceSession?) {
+    private suspend fun run(runs: List<BulkParams>, release: () -> Unit, session: suspend () -> DeviceSession?) {
         begin()
         var message: String? = null
         try {
@@ -76,6 +77,7 @@ class BulkRunner(
                 }
             }
         } finally {
+            runCatching(release)
             _state.value = BulkRunState(false, runs.size, _state.value.results, message)
         }
     }

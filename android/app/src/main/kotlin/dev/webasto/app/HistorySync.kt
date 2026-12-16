@@ -20,6 +20,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -71,6 +73,8 @@ class HistorySync(
     // pause() takes effect after this time; a watch() of the same unit before that cancels it (a rotation stops and
     // starts the screen within a moment and must not restart the download).
     private val pauseGraceMs: Long = 2000,
+    // True while something else needs the link for itself (a bulk transfer run): no download starts meanwhile.
+    private val hold: Flow<Boolean> = flowOf(false),
 ) {
     private val lock = Any()
     private val logs = HashMap<String, HistoryLog>()
@@ -274,6 +278,7 @@ class HistorySync(
     private suspend fun download(key: String, session: DeviceSession, downAt: Long, lastBefore: Long?) {
         session.status.first { it != null && it.receivedAtMs >= downAt }
         if (session.role != Role.RECEIVER) return
+        hold.first { !it }
         cacheReady.await()
         ensureLoaded(key)
         downloadHistory(key, session, lastBefore)
@@ -346,6 +351,7 @@ class HistorySync(
                 HistorySync(
                     scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e -> AppLog.add(app, "HISTORY_FAIL ${e.javaClass.simpleName}: ${e.message}") }),
                     sessions = Links.of(app)::session,
+                    hold = BulkRunner.of(app).state.map { it.running },
                     store = RoomHistoryStore(db.history()),
                     tripSink = TripSink { receiver, trips -> db.log().mergeTrips(receiver, trips) },
                     log = { AppLog.add(app, it) },

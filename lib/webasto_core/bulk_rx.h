@@ -1,7 +1,7 @@
 #pragma once
 // Receive side of the BLE bulk transfer (docs/ble.md, section Bulk transfer). Pure logic, no ESP includes, host
-// testable: CRC-32, in-order acceptance by offset, ACK / NAK / DONE cadence, 10 s frame timeout, and the SPSC ring
-// that carries frames from the NimBLE host task to the bulk task.
+// testable: CRC-32, in-order acceptance by offset, ACK / NAK / DONE cadence, the 10 s frame timeout, the 5 s timeout
+// for delivering DONE, and the SPSC ring that carries frames from the NimBLE host task to the bulk task.
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -15,7 +15,8 @@ namespace bulk {
 
 constexpr size_t kMaxFrame = 512;            // ATT attribute value limit of the NimBLE stack
 constexpr size_t kNotifMax = 13;             // DONE is the longest notification
-constexpr uint32_t kFrameTimeoutMs = 10000;  // no frame for this long: FAILED + Timeout
+constexpr uint32_t kFrameTimeoutMs = 10000;  // no accepted in-order frame for this long: FAILED + Timeout
+constexpr uint32_t kDoneTimeoutMs = 5000;    // complete, but DONE not delivered for this long: FAILED + Timeout
 constexpr uint32_t kNakIntervalMs = 100;     // at most one NAK per interval
 
 // CRC-32 (IEEE 802.3, reflected, java.util.zip.CRC32 compatible). `crc` is the finished value of the bytes so far,
@@ -72,7 +73,6 @@ class Rx {
     payload = nullptr;
     n = 0;
     if (state_ != State::Open || len <= 4) return Frame::Rejected;
-    lastFrameMs_ = nowMs;
     if (!started_) {
       started_ = true;
       firstMs_ = nowMs;
@@ -89,16 +89,24 @@ class Rx {
     crc_ = crc32Update(crc_, payload, take);
     expected_ += (uint32_t)take;
     lastAcceptMs_ = nowMs;
+    lastFrameMs_ = nowMs;  // only an accepted in-order frame is progress; duplicates and gaps do not reset the timer
     if (expected_ == total_) {
       state_ = State::Complete;
+      completeMs_ = nowMs;
       nakPending_ = false;
     }
     return Frame::Accepted;
   }
 
+  // Open: no accepted frame for kFrameTimeoutMs. Complete: DONE not marked delivered within kDoneTimeoutMs.
   bool timedOut(uint32_t nowMs) const {
-    return state_ == State::Open && (uint32_t)(nowMs - lastFrameMs_) >= kFrameTimeoutMs;
+    if (state_ == State::Open) return (uint32_t)(nowMs - lastFrameMs_) >= kFrameTimeoutMs;
+    if (state_ == State::Complete) return !delivered_ && (uint32_t)(nowMs - completeMs_) >= kDoneTimeoutMs;
+    return false;
   }
+  // The owner calls this once the DONE notification went out.
+  void markDelivered() { delivered_ = true; }
+  bool delivered() const { return delivered_; }
   void fail() { state_ = State::Failed; }
 
   // Mode 1 flushes the last sector before DONE may go out; call once all bytes are written (0 for mode 0).
@@ -152,6 +160,7 @@ class Rx {
   uint32_t ackStep_ = 1;
   uint32_t ackedOff_ = 0;
   uint32_t lastFrameMs_ = 0;
+  uint32_t completeMs_ = 0;
   uint32_t firstMs_ = 0;
   uint32_t lastAcceptMs_ = 0;
   uint32_t lastNakMs_ = 0;
@@ -161,6 +170,7 @@ class Rx {
   bool nakSent_ = false;
   bool finalized_ = false;
   bool doneSent_ = false;
+  bool delivered_ = false;
 };
 
 // Single producer (NimBLE host task) / single consumer (bulk task) ring of records [len u16][bytes]. The storage

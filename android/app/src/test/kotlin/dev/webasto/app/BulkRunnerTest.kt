@@ -41,6 +41,27 @@ class BulkRunnerTest {
     }
 
     @Test
+    fun theHoldIsGivenBackWhenTheMatrixEndsFailsOrIsStopped() = runTest {
+        val r = runner(mutableListOf())
+        val s = demo()
+        s.awaitReady()
+        var released = 0
+        r.start(BulkMatrix.quick(), { released++ }) { s }
+        r.await()
+        assertEquals(1, released)
+
+        r.start(BulkMatrix.quick(), { released++ }) { null }
+        r.await()
+        assertEquals(2, released)
+
+        r.start(BulkMatrix.full(), { released++ }) { s }
+        r.state.first { it.results.isNotEmpty() }
+        r.stop()
+        r.await()
+        assertEquals(3, released)
+    }
+
+    @Test
     fun withoutASessionTheLineSaysSo() = runTest {
         val lines = mutableListOf<String>()
         val r = runner(lines)

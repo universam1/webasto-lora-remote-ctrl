@@ -106,6 +106,8 @@ class GattSession(
     private var finishing = false
     private var backoffWake: CompletableDeferred<Unit>? = null
     @Volatile private var retry = true
+    // Set while a bulk test drops the link on purpose to change the MTU: the run loop reconnects even without retry.
+    @Volatile private var holdRetry = false
 
     private val _state = MutableStateFlow<ConnState>(ConnState.Disconnected())
     private val _info = MutableStateFlow<Info?>(null)
@@ -217,7 +219,7 @@ class GattSession(
     // Decides under the lock whether the run ends (no retry, or force); a start() racing with this either sees the retry
     // or begins a new run, never a run that is about to return. failed is the state to leave behind.
     private fun endRun(failed: ConnState.Failed?, force: Boolean = false): Boolean = synchronized(lock) {
-        val end = force || !retry
+        val end = force || (!retry && !holdRetry)
         if (end) {
             finishing = true
             if (failed != null) _state.value = failed
@@ -579,7 +581,7 @@ class GattSession(
     private suspend fun reconnectWithMtu(mtu: Int): Boolean {
         val old = conn ?: return false
         nextMtu = mtu
-        start(retry = true)
+        holdRetry = true
         old.lostSignal.complete("Neuverbindung für MTU")
         return withTimeoutOrNull(RECONNECT_WAIT_MS) { _state.first { it is ConnState.Ready && conn !== old } } != null
     }
@@ -587,24 +589,36 @@ class GattSession(
     private suspend fun bulkOnce(p: BulkParams): BulkResult {
         if (!isReady() || conn == null) return BulkResult.failed(p, BulkFailure.NOT_CONNECTED, Texts.NOT_CONNECTED)
         if (provisioning || !transport.hasCharacteristic(Proto.BULK_UUID)) return BulkResult.failed(p, BulkFailure.UNSUPPORTED, "no BULK characteristic")
-        if (pending != null || downloading || bulkSink != null) return BulkResult.failed(p, BulkFailure.BUSY, Texts.COMMAND_RUNNING)
+        // The history sync of the screen starts commands on every Ready; wait for it instead of failing with Busy.
+        if (!awaitIdle()) return BulkResult.failed(p, BulkFailure.BUSY, Texts.COMMAND_RUNNING)
         val wantMtu = if (p.requestsMtu) p.mtu else 0
         var changed = false
         try {
             if (wantMtu != connMtu) {
                 changed = true
                 if (!reconnectWithMtu(wantMtu)) return BulkResult.failed(p, BulkFailure.DISCONNECTED, "reconnect failed")
+                if (!awaitIdle()) return BulkResult.failed(p, BulkFailure.BUSY, Texts.COMMAND_RUNNING)
             }
             return bulkRun(p)
         } finally {
-            // Later reconnects take the normal MTU again; the live link keeps what it has.
-            if (changed) nextMtu = DEFAULT_MTU
+            // Later reconnects take the normal MTU and the retry setting of the session again; the live link keeps what it has.
+            if (changed) {
+                nextMtu = DEFAULT_MTU
+                holdRetry = false
+            }
         }
     }
 
+    private fun isIdle() = pending == null && !downloading && bulkSink == null
+
+    private suspend fun awaitIdle(): Boolean = withTimeoutOrNull(IDLE_WAIT_MS) {
+        while (!isIdle()) delay(IDLE_POLL_MS)
+        true
+    } ?: false
+
     private suspend fun bulkRun(p: BulkParams): BulkResult {
         val negotiated = transport.mtu
-        val frame = minOf(p.frame, Bulk.MAX_FRAME, Bulk.maxPayload(negotiated))
+        val frame = minOf(p.frame, Bulk.MAX_FRAME - Bulk.HEADER, Bulk.maxPayload(negotiated))
         if (frame < 1) return BulkResult.failed(p, BulkFailure.PROTOCOL, "frame size", negotiated)
         val sink = Channel<ByteArray>(Channel.UNLIMITED)
         try {
@@ -620,6 +634,7 @@ class GattSession(
         var t0 = clock()
         var t1 = t0
         var aborted = false
+        var outcome: CommandOutcome? = null
         try {
             coroutineScope {
                 val queued = CompletableDeferred<Unit>()
@@ -629,7 +644,6 @@ class GattSession(
                         null, p.timeoutMs + BULK_CMD_SLACK_MS, ofDownload = true,
                     ) { if (it.queued) queued.complete(Unit) }
                 }
-                var outcome: CommandOutcome? = null
                 val ready = withTimeoutOrNull(BULK_READY_MS) {
                     select<Boolean> {
                         queued.onAwait { true }
@@ -652,22 +666,27 @@ class GattSession(
                 if (sender.failure != null || !sender.finished) {
                     cmd.cancel()
                     cmd.join()
-                    // The unit has the transfer open unless it ended it itself (its own FAILED or DONE).
-                    if (outcome?.result == null && sender.failure != BulkFailure.DISCONNECTED && sender.failure != BulkFailure.NOT_CONNECTED) {
-                        aborted = true
-                        sendFrame({ id -> Commands.bulkAbort(id) }, null, 5_000) {}
-                    }
                 } else {
                     withTimeoutOrNull(BULK_ACK_GRACE_MS) { cmd.join() }
                     cmd.cancel()
                 }
             }
         } finally {
-            bulkSink = null
-            sink.close()
-            if (isReady()) {
-                runCatching { transport.unsubscribe(Proto.BULK_UUID) }
-                runCatching { transport.setHighPriority(false) }
+            // Also after a cancel (Stop, the screen leaving): the unit has the transfer open unless it ended it itself
+            // (its own FAILED or DONE) or the link is gone.
+            withContext(NonCancellable) {
+                if ((sender.failure != null || !sender.finished) && outcome?.result == null &&
+                    sender.failure != BulkFailure.DISCONNECTED && sender.failure != BulkFailure.NOT_CONNECTED
+                ) {
+                    aborted = true
+                    sendFrame({ id -> Commands.bulkAbort(id) }, null, 5_000) {}
+                }
+                bulkSink = null
+                sink.close()
+                if (isReady()) {
+                    runCatching { transport.unsubscribe(Proto.BULK_UUID) }
+                    runCatching { transport.setHighPriority(false) }
+                }
             }
         }
         val d = sender.done
@@ -726,6 +745,8 @@ class GattSession(
     private companion object {
         const val DEFAULT_MTU = 247
         const val RECONNECT_WAIT_MS = 30_000L
+        const val IDLE_WAIT_MS = 30_000L
+        const val IDLE_POLL_MS = 100L
         const val BULK_READY_MS = 10_000L
         const val STALL_MS = 2_000L
         const val LOST_WAIT_MS = 1_000L

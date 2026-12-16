@@ -6,6 +6,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.currentTime
@@ -98,6 +103,18 @@ class BulkSessionTest {
     }
 
     @Test
+    fun theFrameIsCappedToTheFirmwareLimitOfTheWholeFrame() = runTest {
+        val rx = FakeReceiver(k).also { it.grantedMtu = 700 }
+        val s = session(rx)
+        ready(s)
+        val r = s.bulkTest(params(mtu = 700, frame = 600, total = 5_000))
+        assertTrue(r.ok, "${r.failure} ${r.detail}")
+        assertEquals(700, r.mtu)
+        assertEquals(Bulk.MAX_FRAME - Bulk.HEADER, r.frame)
+        assertTrue(rx.bulkWrites.all { it <= Bulk.MAX_FRAME - Bulk.HEADER + Bulk.HEADER })
+    }
+
+    @Test
     fun theFrameIsCappedToTheNegotiatedMtu() = runTest {
         val rx = FakeReceiver(k).also { it.grantedMtu = 100 }
         val s = session(rx)
@@ -139,6 +156,90 @@ class BulkSessionTest {
         s.state.first { it !is ConnState.Ready }
         s.awaitReady()
         assertEquals(247, rx.mtuRequests.last())
+    }
+
+    // A command the unit never answers, started by the caller; returns its id holder.
+    private fun FakeReceiver.holdConsole(): IntArray {
+        val id = intArrayOf(-1)
+        handler = { op, i, _ -> if (op == Proto.OP_CONSOLE) { id[0] = i; true } else false }
+        return id
+    }
+
+    private fun FakeReceiver.answer(id: Int) {
+        for (stage in 0..2) result(id, stage)
+        result(id, 3, 1)
+    }
+
+    @Test
+    fun aRunWaitsForTheCommandOfTheHistorySyncInsteadOfFailingBusy() = runTest {
+        val rx = FakeReceiver(k)
+        val held = rx.holdConsole()
+        val s = session(rx)
+        ready(s)
+        val cmd = backgroundScope.async { s.console("status") }
+        runCurrent()
+        assertTrue(held[0] >= 0)
+        val run = backgroundScope.async { s.bulkTest(params(mtu = 512, frame = 505, total = 10_000)) }
+        delay(5_000)
+        assertFalse(run.isCompleted, "still waiting for the free link")
+        assertEquals(0, rx.bulkOps().size)
+
+        rx.answer(held[0])
+        assertTrue(cmd.await().ok)
+        val r = run.await()
+        assertTrue(r.ok, "${r.failure} ${r.detail}")
+        assertEquals(512, r.mtu)
+    }
+
+    @Test
+    fun aRunGivesUpAfterTheIdleWaitWhenTheLinkStaysBusy() = runTest {
+        val rx = FakeReceiver(k)
+        rx.holdConsole()
+        val s = session(rx)
+        ready(s)
+        backgroundScope.launch { s.command(Cmd(Proto.OP_CONSOLE, timeoutMs = 120_000L) { id -> webasto.protocol.Commands.console(id, "status") }) }
+        runCurrent()
+        val t = currentTime
+        val r = s.bulkTest(params())
+        assertEquals(BulkFailure.BUSY, r.failure)
+        assertTrue(currentTime - t in 30_000..31_000, "waited ${currentTime - t}")
+        assertEquals(0, rx.bulkOps().size)
+    }
+
+    @Test
+    fun aCancelledRunStillAbortsTheTransferAndGivesBackTheLink() = runTest {
+        val rx = FakeReceiver(k).also { it.bulkDeaf = true }
+        val s = session(rx)
+        ready(s)
+        val run = backgroundScope.launch { s.bulkTest(params(window = 1000, total = 50_000, timeoutMs = 30_000)) }
+        delay(1_000)
+        assertTrue(rx.bulkOpen)
+        run.cancelAndJoin()
+        val ops = rx.bulkOps()
+        assertEquals(2, ops.size)
+        assertEquals(Bulk.SUB_ABORT, ops.last()[2].toInt())
+        assertFalse(rx.bulkOpen)
+        assertFalse(Proto.BULK_UUID in rx.subscribed)
+        assertEquals(listOf(true, false), rx.priorities)
+        assertFalse(s.busy.value)
+        assertTrue(s.console("status").ok)
+    }
+
+    @Test
+    fun theMtuReconnectNeedsNoRetryOfTheSessionAndLeavesNoneBehind() = runTest {
+        val rx = FakeReceiver(k)
+        val s = session(rx)
+        s.start(retry = false)
+        s.awaitReady()
+        val r = s.bulkTest(params(mtu = 512, frame = 505, total = 10_000))
+        assertTrue(r.ok, "${r.failure} ${r.detail}")
+        assertEquals(2, rx.connects)
+
+        // A visit-only session ends with its link; the bulk run must not have turned the retry on.
+        rx.dropLink()
+        delay(60_000)
+        assertEquals(2, rx.connects)
+        assertFalse(s.state.value is ConnState.Ready)
     }
 
     @Test

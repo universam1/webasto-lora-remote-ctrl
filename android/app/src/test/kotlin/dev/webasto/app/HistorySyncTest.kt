@@ -38,13 +38,14 @@ class HistorySyncTest {
         store: MemoryHistoryStore = MemoryHistoryStore(),
         flushMs: Long = 30_000,
         pauseGraceMs: Long = 0,
+        hold: Flow<Boolean> = flowOf(false),
         session: () -> DeviceSession,
     ): Rig {
         val merged = mutableListOf<Pair<String, List<Trip>>>()
         val s = session()
         val sync = HistorySync(
             backgroundScope, { flowOf(s) }, store, TripSink { r, t -> merged.add(r to t) },
-            { base + currentTime }, StandardTestDispatcher(testScheduler), flushMs, pauseGraceMs = pauseGraceMs,
+            { base + currentTime }, StandardTestDispatcher(testScheduler), flushMs, pauseGraceMs = pauseGraceMs, hold = hold,
         )
         return Rig(sync, store, merged)
     }
@@ -73,6 +74,26 @@ class HistorySyncTest {
         assertTrue(r.sync.connected.value)
         assertTrue(r.sync.receiver.value)
         assertTrue(r.sync.persistent)
+    }
+
+    @Test
+    fun noDownloadStartsWhileTheLinkIsHeldForAnotherJobAndItRunsAfterwards() = runTest {
+        val f = fake()
+        val spy = Spy(f)
+        val hold = kotlinx.coroutines.flow.MutableStateFlow(true)
+        val r = rig(hold = hold) { spy }
+        r.sync.watch(addr, demo = false)
+        f.start()
+        advanceTimeBy(8000); runCurrent()
+        assertTrue(spy.ages.isEmpty(), "no history request while held")
+        assertEquals(DownloadState.Idle, r.sync.download.value)
+        assertTrue(r.sync.allSamples().isNotEmpty(), "live samples are still recorded")
+
+        hold.value = false
+        advanceTimeBy(8000); runCurrent()
+        assertEquals(1, spy.ages.size)
+        assertIs<DownloadState.Done>(r.sync.download.value)
+        assertEquals(TripsKind.OK, r.sync.trips.value.kind)
     }
 
     @Test

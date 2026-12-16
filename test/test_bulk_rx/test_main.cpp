@@ -212,15 +212,11 @@ void test_timeout() {
   feed(rx, d, 0, 10, 5000);
   TEST_ASSERT_FALSE(rx.timedOut(14999));
   TEST_ASSERT_TRUE(rx.timedOut(15000));
-  // any frame restarts the clock, also a bad one
-  feed(rx, d, 50, 10, 14000);
+  // an accepted in-order frame restarts the clock
+  feed(rx, d, 10, 10, 14000);
   TEST_ASSERT_FALSE(rx.timedOut(23999));
   TEST_ASSERT_TRUE(rx.timedOut(24000));
-  // a completed or failed transfer does not time out
-  Rx done;
-  done.begin(10, 10, 0);
-  feed(done, d, 0, 10, 1);
-  TEST_ASSERT_FALSE(done.timedOut(100000));
+  // a failed transfer does not time out
   rx.fail();
   TEST_ASSERT_FALSE(rx.timedOut(100000));
   uint8_t out[kNotifMax];
@@ -230,6 +226,56 @@ void test_timeout() {
   w.begin(100, 100, 0xFFFFF000u);
   TEST_ASSERT_FALSE(w.timedOut(0xFFFFF000u + 9999));
   TEST_ASSERT_TRUE(w.timedOut(0xFFFFF000u + 10000));
+}
+
+void test_duplicates_and_gaps_do_not_reset_timer() {
+  const auto d = content(100);
+  Rx rx;
+  rx.begin(100, 100, 0);
+  feed(rx, d, 0, 10, 1000);
+  TEST_ASSERT_TRUE(feed(rx, d, 0, 10, 5000) == Rx::Frame::Duplicate);
+  TEST_ASSERT_TRUE(feed(rx, d, 50, 10, 9000) == Rx::Frame::Gap);
+  TEST_ASSERT_FALSE(rx.timedOut(10999));
+  TEST_ASSERT_TRUE(rx.timedOut(11000));  // counted from the last accepted frame at 1000
+  // a malformed frame does not count either
+  uint8_t tiny[4] = {0, 0, 0, 0};
+  const uint8_t* p;
+  size_t n;
+  TEST_ASSERT_TRUE(rx.onFrame(tiny, 4, 10500, p, n) == Rx::Frame::Rejected);
+  TEST_ASSERT_TRUE(rx.timedOut(11000));
+}
+
+void test_complete_timeout() {
+  const auto d = content(100);
+  Rx rx;
+  rx.begin(100, 100, 0);
+  feed(rx, d, 0, 100, 3000);
+  TEST_ASSERT_TRUE(rx.complete());
+  // the 10 s frame timeout is over, the 5 s DONE timeout runs from completion
+  TEST_ASSERT_FALSE(rx.timedOut(3000));
+  TEST_ASSERT_FALSE(rx.timedOut(7999));
+  TEST_ASSERT_TRUE(rx.timedOut(8000));
+  // frames after completion do not move it
+  TEST_ASSERT_TRUE(feed(rx, d, 0, 10, 7000) == Rx::Frame::Rejected);
+  TEST_ASSERT_TRUE(rx.timedOut(8000));
+  // delivered DONE ends the wait
+  Rx ok;
+  ok.begin(100, 100, 0);
+  feed(ok, d, 0, 100, 3000);
+  ok.finalize(0);
+  uint8_t out[kNotifMax];
+  while (ok.nextNotification(out, 3001)) {}
+  TEST_ASSERT_TRUE(ok.doneSent());
+  TEST_ASSERT_TRUE(ok.timedOut(8000));  // queued but not yet delivered
+  ok.markDelivered();
+  TEST_ASSERT_TRUE(ok.delivered());
+  TEST_ASSERT_FALSE(ok.timedOut(100000));
+  // millis wrap
+  Rx w;
+  w.begin(100, 100, 0xFFFFF000u);
+  feed(w, d, 0, 100, 0xFFFFF000u + 100);
+  TEST_ASSERT_FALSE(w.timedOut(0xFFFFF000u + 100 + 4999));
+  TEST_ASSERT_TRUE(w.timedOut(0xFFFFF000u + 100 + 5000));
 }
 
 void test_full_transfer_with_loss() {
@@ -339,6 +385,8 @@ int main() {
   RUN_TEST(test_last_frame_is_cut_at_total);
   RUN_TEST(test_malformed_frames);
   RUN_TEST(test_timeout);
+  RUN_TEST(test_duplicates_and_gaps_do_not_reset_timer);
+  RUN_TEST(test_complete_timeout);
   RUN_TEST(test_full_transfer_with_loss);
   RUN_TEST(test_ring_basics_and_wrap);
   RUN_TEST(test_ring_full_drops);

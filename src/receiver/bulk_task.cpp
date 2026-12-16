@@ -14,6 +14,7 @@
 #include "fw_update.h"
 #include "heater_types.h"
 #include "task_stacks.h"
+#include "transfer_guard.h"
 
 namespace rx {
 namespace {
@@ -38,7 +39,13 @@ class Engine : public BleServer::BulkSink {
  public:
   uint8_t start(uint8_t mode, uint32_t total, uint16_t window) override {
     for (int i = 0; i < 20 && alive_.load() && abort_.load(); ++i) vTaskDelay(pdMS_TO_TICKS(5));  // an aborted task is leaving
-    if (alive_.load()) return (uint8_t)CmdResult::Busy;
+    if (alive_.load() || !xfer::bulkClaim()) return (uint8_t)CmdResult::Busy;
+    const uint8_t r = startClaimed(mode, total, window);
+    if (r != (uint8_t)CmdResult::Ok) xfer::bulkRelease();
+    return r;
+  }
+
+  uint8_t startClaimed(uint8_t mode, uint32_t total, uint16_t window) {
     if (fwu::blocked() || fwu::active()) return (uint8_t)CmdResult::Busy;  // heater runs, update or setup in progress
     const esp_partition_t* part = nullptr;
     if (mode == ble::BULK_MODE_FLASH) {
@@ -69,6 +76,8 @@ class Engine : public BleServer::BulkSink {
     outHead_.store(0);
     outTail_.store(0);
     end_.store(-1);
+    forced_.store(false);
+    delivered_.store(false);
     abort_.store(false);
     alive_.store(true);
     open_.store(true);
@@ -104,9 +113,16 @@ class Engine : public BleServer::BulkSink {
     return n;
   }
 
+  bool endForced() const override { return forced_.load(); }
+  void doneDelivered() override { delivered_.store(true); }
+
   bool takeEnd(uint8_t& result) override {
     const int r = end_.load();
-    if (r < 0 || outHead_.load() != outTail_.load()) return false;
+    if (r < 0) return false;
+    if (outHead_.load() != outTail_.load()) {
+      if (!forced_.load()) return false;
+      outHead_.store(outTail_.load());  // failed transfer: the client gets the result, not the leftover ACKs
+    }
     end_.store(-1);
     result = (uint8_t)r;
     return true;
@@ -169,6 +185,12 @@ class Engine : public BleServer::BulkSink {
     bool finalized = false;
     while (!abort_.load()) {
       uint32_t now = millis();
+      // Same condition as the refusal at Test; a flash transfer must not outlive the start of the heater.
+      if (mode_ == ble::BULK_MODE_FLASH && !rx_.complete() && fwu::blocked()) {
+        blelog::logf("[bulk] heater or setup became active, transfer aborted\n");
+        result = (int)CmdResult::Busy;
+        break;
+      }
       size_t n = 0;
       bool any = false;
       for (uint8_t i = 0; i < kFramesPerPass && ring_.pop(frame, bulk::kMaxFrame, n); ++i) {
@@ -199,11 +221,13 @@ class Engine : public BleServer::BulkSink {
         finalized = true;
       }
       fillOut(now);
-      if (rx_.doneSent()) {
+      if (delivered_.load() && !rx_.delivered()) rx_.markDelivered();  // bleTask sent DONE
+      if (rx_.delivered()) {
         result = (int)CmdResult::Ok;
         break;
       }
       if (rx_.timedOut(now)) {
+        if (rx_.complete()) blelog::logf("[bulk] DONE was not delivered within %u ms\n", (unsigned)bulk::kDoneTimeoutMs);
         result = (int)CmdResult::Timeout;
         break;
       }
@@ -216,8 +240,12 @@ class Engine : public BleServer::BulkSink {
                  (unsigned)rx_.rxMs(), (unsigned)((flashUs_ + 500) / 1000), (unsigned)ring_.dropped(),
                  aborted ? " (aborted)" : "");
     release();
-    if (!aborted && result >= 0) end_.store(result);
+    if (!aborted && result >= 0) {
+      forced_.store(result != (int)CmdResult::Ok);
+      end_.store(result);
+    }
     task_ = nullptr;
+    xfer::bulkRelease();
     alive_.store(false);
     vTaskDelete(nullptr);
   }
@@ -227,6 +255,8 @@ class Engine : public BleServer::BulkSink {
   std::atomic<bool> inCb_{false};   // the host task is inside onFrame()
   std::atomic<bool> abort_{false};
   std::atomic<int> end_{-1};        // CmdResult of a transfer that ended by itself
+  std::atomic<bool> forced_{false};     // ended with a failure: notifications not yet sent are dropped
+  std::atomic<bool> delivered_{false};  // bleTask notified DONE
   std::atomic<uint8_t> outHead_{0};
   std::atomic<uint8_t> outTail_{0};
   Out out_[kOutSlots];

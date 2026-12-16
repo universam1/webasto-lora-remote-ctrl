@@ -23,7 +23,7 @@ object Bulk {
     const val DEFAULT_TOTAL = 262144
     const val RUN_TIMEOUT_MS = 30_000L
 
-    // Largest payload per frame the device takes, and the first byte of an image (esp_ota_write checks it).
+    // Largest whole frame the device takes (offset and payload), and the first byte of an image (esp_ota_write checks it).
     const val MAX_FRAME = 512
     const val IMAGE_MAGIC = 0xE9
 

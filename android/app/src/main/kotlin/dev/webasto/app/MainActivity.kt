@@ -25,8 +25,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import java.io.File
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import webasto.logbook.TripCsv
 import webasto.protocol.Trip
 import webasto.protocol.deriveKey
@@ -118,8 +121,13 @@ class MainActivity : ComponentActivity() {
     private fun startBulk(r: BulkRequest) {
         val app = applicationContext
         val role = SettingsController.of(this).unit.value
-        BulkRunner.of(app).start(matrixOf(r)) {
-            BulkRunner.connected { Links.of(app).current(Assoc.addressOf(app, role)) }
+        val owner = Links.of(app)
+        // A hold like the visit's, so that a screen off or the background does not close the link 2 s into the matrix.
+        val held = AtomicReference<String?>(null)
+        BulkRunner.of(app).start(matrixOf(r), release = { held.getAndSet(null)?.let { owner.releaseVisit(it) } }) {
+            val address = Assoc.addressOf(app, role)
+            val s = address?.let { a -> withContext(Dispatchers.IO) { runCatching { owner.acquireVisit(a) }.getOrNull() }?.also { held.set(a) } }
+            if (s == null) null else BulkRunner.connected { s }
         }
     }
 
