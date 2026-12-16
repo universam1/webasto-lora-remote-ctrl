@@ -196,7 +196,7 @@ Debug log and console over BLE (FW 2.15.0, [ble-pwa.md](ble-pwa.md), section Log
 
 ## Native Android app as the vehicle link (core, forwarding and release pipeline built)
 
-Goal: a native Android app notices when the phone is at the car, reads the odometer and the trips over BLE, keeps the logbook on the phone, writes the finished journeys to a Nextcloud table and relays status to MQTT. This removes the dependence on the receiver's WiFi, which is mostly out of range. The PWA stays for operation and setup.
+Goal: a native Android app notices when the phone is at the car, reads the odometer and the trips over BLE, keeps the logbook on the phone, writes the finished journeys to a Nextcloud table and relays status to MQTT. This removes the dependence on the receiver's WiFi, which is mostly out of range. The app also takes over everything the PWA does, see "Fusion of the PWA into the app".
 
 - **Status.** `android/app` (package `dev.webasto.app`, [README](../android/app/README.md)) does the visit flow: the CDM presence event starts a foreground service, which connects, runs the handshake, reads the Status, sets the receiver time, downloads the trips, merges them into a Room database, shows them with a CSV export, then sends the status to MQTT and the finished journeys to a Nextcloud table. `android/protocol` holds the protocol port (tests share `pwa/test/vectors.json`), `android/logbook` the trip merge, the journeys, the CSV, the MQTT messages and the visit policy, `android/spike` the wake measurements below. Verified on the phone with the dummy receiver: a killed app wakes, connects and finishes a visit in about 3 s after the wake. Not verified: the trip download, merge and CSV against a receiver that holds trips (unit tests only), restore from a backup, a phone reboot, other phones. The Nextcloud upload and the MQTT relay are unit tested only: no run against a real Nextcloud or broker yet. The release job needs the signing secrets (`android/release-key.sh`) and has not run. Open stages: BLE OTA and removing WiFi from the firmware.
 - **Presence.** Two mechanisms work on the test phone, see "Measured". `CompanionDeviceManager` presence observing needs a one-time association (permission `REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE`, `uses-feature android.software.companion_device_setup`, otherwise `associate()` throws). It matches on the device address, not the service UUID. From API 36 use `ObservingDevicePresenceRequest` with the association ID, because `startObservingDevicePresence(String)` and `onDeviceAppeared()` are deprecated. The alternative is `BluetoothLeScanner.startScan` with a `PendingIntent`, a `ScanFilter` on the service UUID and `CALLBACK_TYPE_FIRST_MATCH | CALLBACK_TYPE_MATCH_LOST`; it needs no association and only `BLUETOOTH_SCAN`. Neither is chosen yet. Both systems report a device as present for about 10 s per sighting, so the app must debounce appeared and disappeared events over several beacon windows.
@@ -208,7 +208,7 @@ Goal: a native Android app notices when the phone is at the car, reads the odome
   2. Time: SNTP ends with WiFi. The phone already sets the clock through `TimeSet` when no NTP sync happened (`src/receiver/history_store.cpp`). Without WiFi the clock is wrong after each power loss until the app connects.
   3. Home flag: check whether trip flags b3 and b4 depend on WiFi. If so, the app derives them from the phone's location.
   Keep WiFi behind a build flag until BLE OTA and time sync run on a device.
-- **Hybrid or full port.** Hybrid (app for presence, logbook, relay, OTA; PWA for operation and setup) is less work, but GATT layout, handshake, status parser and trip format then exist twice and every protocol change needs both. A full port is cleaner for an Android-only user. Build it in stages: first presence, status, trips and relay, with provisioning staying in the PWA until the app replaces it. The size of the PWA is not measured, so the effort of the full port is unknown.
+- **Full port.** Decided: the app replaces the PWA completely, so GATT layout, handshake, status parser and trip format exist once. Plan below.
 - **Measured** (proof of concept in `poc/` on the branch `worktree-poc-scan-variant`: an ESP32 with NimBLE advertises a test UUID for 30 s and is silent for 30 s, advertising interval 1.0 s, phone beside it at RSSI -32 to -39 dBm; one phone, a Xiaomi 2107113SG with the custom ROM InfinityX, Android 17; the app process is killed before every window). A window counts as a hit when `onDeviceAppeared` or `scanMatch` arrives while the beacon is on; the first window after a phase change is dropped; `poc/windows.py` counts from the raw log lines.
 
   | Phase | CDM, `force-stop` | PendingIntent scan, `LOW_POWER`, `kill -9` |
@@ -237,3 +237,34 @@ Goal: a native Android app notices when the phone is at the car, reads the odome
   With a Companion Device Manager association (`cdm`: association once through the chooser, `startObservingDevicePresence`, `CompanionDeviceService`, only the permission `REQUEST_COMPANION_START_FOREGROUND_SERVICES_FROM_BACKGROUND`, battery optimization on, no PendingIntent scan running) the foreground service started in every wake and the link reached the Status in 16 of 16 cycles over the four phases, handshake 1.8 to 2.6 s after the wake. Wake after the receiver reset, median: 21.8 s with the screen on (13.4 to 22.6 s), 9.5 s with it off (7.6 to 12.4 s), 10.8 s in deep Doze (8.8 to 15.1 s), 2.8 s in `restricted` (2.1 to 16.0 s). A first run of the screen-on phase right after the association delivered no wake in 4 of 4 cycles and did not repeat in a second run; the cause is not known.
   So the link works inside the receiver, and a foreground service for longer work needs either the CDM association or the user turning the battery optimization off for the app. CDM needs one chooser tap and no setting change; the PendingIntent scan needs no association and wakes faster with the screen on (median 5.0 s against 21.8 s, 4 cycles each). Expedited work through WorkManager is not tested. The receiver stays Active as long as a client is connected ([power.md](power.md)).
 - **Open:** a long job after the wake (WorkManager as a third carrier), the screen-on latency of CDM against the scan, the split of the screen-on latency, the extra current of the burst in Active, battery cost of CDM against the scan, survival of a phone reboot and a Bluetooth restart, other phones and stock ROMs (vendor battery optimisation may throttle scans), Active-state advertising range in the car, current of advertising in Sleep, PAN support in ESP-IDF, GitHub CORS for a PWA download. A Kotlin port needs the GATT layout, the handshake (key K from the passphrase) and the trip format from `pwa/ble.js` and [ble-pwa.md](ble-pwa.md).
+
+### Fusion of the PWA into the app
+
+Goal: one app on the phone. The PWA (`pwa/`, about 4700 lines of JavaScript and CSS) is frozen, gets bug fixes only, and is removed in the commit that reaches parity: `pwa/`, `.github/workflows/pages.yml`, the PWA tests, the Pages link in `README.md` and the PWA sections of [ble-pwa.md](ble-pwa.md). The app ships in one release at parity, not in usable steps.
+
+What the PWA does and where it lands:
+
+| PWA | In the app |
+|---|---|
+| `ble.js`, `blecrypto.js`, `parser.js`: GATT, handshake, sealed frames, Info, Status, Result, History | `android/protocol`. Handshake, Status, trips and the visit commands exist; Info and Result parsing, the History download, the setup payloads, the Victron key, the update op and the log and console stream are missing |
+| Übersicht, Klima (Heizen, Aus, target, presets, duration, Query) | Compose screens on the interactive link |
+| `history.js`, `charts.js`: download, ageing of records, five charts | History parser in `android/protocol`, records in Room, charts drawn on a Compose Canvas (no chart library) |
+| Fahrten card, CSV | exists in the app, moves into the Verlauf tab |
+| `setup.js`: keys, three WLANs (slot 0 WPA2-Enterprise), MQTT, validation | encoders and validation in `android/protocol`, Einstellungen screen |
+| Victron key, log, console, firmware update (op `0x33`), sender LoRa values | Einstellungen screens; the update stays a trigger, the device downloads from GitHub |
+| Sender over BLE (role 1, second device `Webasto-TX-XXXX`) | a second association; visits and the logbook stay receiver only |
+| `i18n.js` (German text is the key), themes Hell, Dunkel, Nachtlicht | Android string resources de and en, a Compose theme with the dim amber night theme |
+| Demo mode (`?demo=1`, scenarios) | a fake link for the same scenarios, used for screenshots and UI tests |
+
+Design:
+- **One link owner.** A single foreground service holds the GATT connection. The visit and the open screen share it, so the screen never fights the visit for the receiver (`CONFIG_BT_NIMBLE_MAX_CONNECTIONS` is 2). Opening the app connects to the associated device without a chooser.
+- **Parity tests.** Until the PWA is removed, `android/protocol` tests keep reading `pwa/test/vectors.json`; the vectors then move into `android/protocol/src/test/resources`. Every PWA parser test gets a Kotlin counterpart before the PWA goes.
+- **Order inside the release.** 1 protocol additions with tests, 2 link owner and interactive session, 3 Übersicht and Klima, 4 Verlauf with history and charts, 5 Einstellungen, 6 languages, themes and demo link, 7 parity check against [ble-pwa.md](ble-pwa.md) on the dummy receiver and on the real pair, then removal of the PWA.
+
+Open:
+- The effort is not measured.
+- Whether the history download, up to 65535 records, is fast enough on the app's link; the PWA download time is not measured either.
+- How the visit and an open screen split one connection, and what a visit does while the screen holds the link.
+- Association of the sender next to the receiver.
+- Whether UI tests run on the JVM (screenshot tests) or need a device.
+- Keep the demo link as a test fixture only, or as a user-visible mode.
