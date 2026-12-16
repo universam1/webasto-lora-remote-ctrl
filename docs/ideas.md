@@ -202,9 +202,9 @@ Goal: a native Android app notices when the phone is at the car, reads the odome
 - **Data.** The app gets the odometer from Status byte 20 and the trips from `TripsGet` (the receiver keeps the newest 128). It stores the logbook on the phone (encrypted storage, decide on Android backup) because it holds times and places.
 - **Uplink.** The ESP32 cannot use the phone as a Bluetooth hotspot: that needs Bluetooth Classic PAN, the receiver runs NimBLE only, and PANU in ESP-IDF is not verified. Instead the app relays the status from BLE to MQTT over the phone's mobile data; the trips stay in the app, the receiver no longer publishes them to MQTT. Home Assistant then gets data only while the phone is in range.
 - **Dropping WiFi from the firmware** needs three replacements first:
-  1. OTA: a BLE transfer op (chunks, checksum, abort, rollback as today). A native app can fetch the release. The image is 1.3 MB or more, the transfer time at MTU 247 is not measured.
+  1. OTA over BLE, see "BLE OTA" below.
   2. Time: SNTP ends with WiFi. The phone already sets the clock through `TimeSet` when no NTP sync happened (`src/receiver/history_store.cpp`). Without WiFi the clock is wrong after each power loss until the app connects.
-  3. Home flag: check whether trip flags b3 and b4 depend on WiFi. If so, the app derives them from the phone's location.
+  3. Home flag: trip flags `start_home` and `end_home` come from the first configured WiFi network ([firmware.md](firmware.md), section Trip logger), so they depend on WiFi. The app derives them from the phone's location or WiFi name instead.
   Keep WiFi behind a build flag until BLE OTA and time sync run on a device.
 - **One client.** The app is the only client, so GATT layout, handshake, status parser and trip format exist once.
 - **Measured** (proof of concept in `poc/` on the branch `worktree-poc-scan-variant`: an ESP32 with NimBLE advertises a test UUID for 30 s and is silent for 30 s, advertising interval 1.0 s, phone beside it at RSSI -32 to -39 dBm; one phone, a Xiaomi 2107113SG with the custom ROM InfinityX, Android 17; the app process is killed before every window). A window counts as a hit when `onDeviceAppeared` or `scanMatch` arrives while the beacon is on; the first window after a phase change is dropped; `poc/windows.py` counts from the raw log lines.
@@ -235,6 +235,31 @@ Goal: a native Android app notices when the phone is at the car, reads the odome
   With a Companion Device Manager association (`cdm`: association once through the chooser, `startObservingDevicePresence`, `CompanionDeviceService`, only the permission `REQUEST_COMPANION_START_FOREGROUND_SERVICES_FROM_BACKGROUND`, battery optimization on, no PendingIntent scan running) the foreground service started in every wake and the link reached the Status in 16 of 16 cycles over the four phases, handshake 1.8 to 2.6 s after the wake. Wake after the receiver reset, median: 21.8 s with the screen on (13.4 to 22.6 s), 9.5 s with it off (7.6 to 12.4 s), 10.8 s in deep Doze (8.8 to 15.1 s), 2.8 s in `restricted` (2.1 to 16.0 s). A first run of the screen-on phase right after the association delivered no wake in 4 of 4 cycles and did not repeat in a second run; the cause is not known.
   So the link works inside the receiver, and a foreground service for longer work needs either the CDM association or the user turning the battery optimization off for the app. CDM needs one chooser tap and no setting change; the PendingIntent scan needs no association and wakes faster with the screen on (median 5.0 s against 21.8 s, 4 cycles each). Expedited work through WorkManager is not tested. The receiver stays Active as long as a client is connected ([power.md](power.md)).
 - **Open:** a long job after the wake (WorkManager as a third carrier), the screen-on latency of CDM against the scan, the split of the screen-on latency, the extra current of the burst in Active, battery cost of CDM against the scan, survival of a phone reboot and a Bluetooth restart, other phones and stock ROMs (vendor battery optimisation may throttle scans), Active-state advertising range in the car, current of advertising in Sleep, PAN support in ESP-IDF.
+
+### BLE OTA
+
+Order of the stages: OTA over BLE first, then dropping WiFi (time and home flag need an answer), then the beacon burst current. WiFi stays behind a build flag until the OTA has run on both boards.
+
+Facts that set the design (web research; "unconfirmed" marks what no source confirmed):
+- The image is 1.63 MB (`receiver.bin`, v2.23.0) and 1.52 MB (`sender.bin`). The boards have 3 MB slots, the 4 MB dummy has 1.77 MB slots (92 % full).
+- The classic ESP32 is Bluetooth 4.2: 1M PHY only, no 2M PHY. Expected throughput for Write Without Response with MTU 247 or more, data length extension and the Android high-priority connection interval is 33 to 50 kB/s (phone tables, no ESP32 measurement found, unconfirmed). That is 33 to 50 s for the receiver image. Write With Response gives about 8 kB/s (estimate), so 3 to 4 minutes.
+- The app asks for MTU 247 (`GattLink.kt`). The NimBLE default preferred MTU is 256 and the buffer pools are small (MSYS_1 12, ACL 24 blocks); both need raising for a stream. Whether the stack negotiates data length 251 by itself is unconfirmed.
+- Flash erase blocks the cache for tens of milliseconds per 4 KB sector. Erasing the whole slot up front stalls seconds; `OTA_WITH_SEQUENTIAL_WRITES` erases per sector. Whether the link survives a long stall is unconfirmed, so the supervision timeout should be long (4 s or more).
+- Rollback is on already (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`, `fwu::markValid()` after 20 s). A failed transfer never touches the running slot.
+
+Protocol sketch (a new op in the 0x38 range on the sealed Command path, plus one write-without-response data characteristic):
+1. `OtaStart`: size, SHA-256 of the image, version, role. The device refuses while the heater runs, a setup window is open or a download runs, then opens the other slot and answers with the committed offset (0 or the resume point).
+2. Data: frames of up to MTU - 3 bytes, `[offset u32][bytes]`, the client keeps at most one credit window in flight (for example 4 KB). The device writes 4 KB sectors to flash from its own task, never in the GATT callback, and answers per window with the cumulative offset and CRC32 as a notification. The data frames are not sealed: the image is public, and integrity comes from the final hash. This saves the per-frame tag and about 1 s of AES per image.
+3. `OtaFinish`: the device reads the slot back, compares the SHA-256, `esp_ota_set_boot_partition`, restarts. `OtaAbort` calls `esp_ota_abort`.
+4. Resume after a dropped link: the client asks for the committed offset and CRC and continues from the last 4 KB boundary (`esp_ota_resume`, unconfirmed in the pinned IDF).
+
+App side: fetch the release asset and `SHA256SUMS` over mobile data, cache them, compare the tag with the device version, then stream. `requestConnectionPriority(HIGH)` for the transfer, a foreground service so the screen can go off, progress and cancel in Einstellungen, Firmware.
+
+Decision for the user: authenticity. SHA256SUMS gives integrity only. The channel is already authenticated by the passphrase, so a first version can trust the app and the release. A device check needs a signature: ECDSA P-256 with the public key in the firmware and the private key in a CI secret (the classic ESP32 has only the V1 ECDSA secure boot scheme, Ed25519 is not in mbedTLS). The format change is `OtaStart` carrying the signature, so it can follow later without a layout break.
+
+Faster than the link: compress the image (streaming zlib or heatshrink in the receive task) or send a delta against the running image. Both are unmeasured and need a decompressor in the firmware; decide after the first measured transfer.
+
+Test: host tests for the offset, window and CRC logic (`lib/webasto_core`, native tests), a fake receiver in the app tests, then the dummy board (transfer time, a cut link, a bad hash, a power cycle in the middle), then the real pair.
 
 ### Not in the app yet
 
