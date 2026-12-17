@@ -31,6 +31,8 @@ class OtaState(
     val total: Long = 0,
     val message: Phrase? = null,
     val tone: Tone = Tone.NEUTRAL,
+    // Why a run ended without an update, as a short token for the adb test (OtaTest.kt); null while it runs or after a success.
+    val kind: String? = null,
 ) {
     // A run owns the link (the hold, the screen stays on).
     val active: Boolean get() = run != OtaRun.IDLE && run != OtaRun.DONE && run != OtaRun.FAILED
@@ -82,18 +84,18 @@ class OtaRunner(
 
     // session returns the connected session with the link held, or null; release runs when the run ends in any way.
     @Synchronized
-    fun install(installed: String?, infoRole: Int?, release: () -> Unit = {}, session: suspend () -> DeviceSession?): Boolean {
+    fun install(installed: String?, infoRole: Int?, release: () -> Unit = {}, source: OtaSource = this.source, session: suspend () -> DeviceSession?): Boolean {
         if (job?.isActive == true) return false
         _state.value = OtaState(OtaRun.DOWNLOADING, _state.value.latest, message = phrase(R.string.ota_checking))
         job = scope.launch {
             try {
-                run(installed, infoRole, session)
+                run(installed, infoRole, source, session)
             } catch (e: CancellationException) {
-                _state.value = OtaState(OtaRun.IDLE, _state.value.latest, message = phrase(R.string.ota_cancelled))
+                _state.value = OtaState(OtaRun.IDLE, _state.value.latest, message = phrase(R.string.ota_cancelled), kind = "cancelled")
                 throw e
             } catch (e: Exception) {
                 log("OTA failed: ${e.javaClass.simpleName} ${e.message}")
-                fail(phrase(R.string.ota_err_other, e.message ?: e.javaClass.simpleName))
+                fail(phrase(R.string.ota_err_other, e.message ?: e.javaClass.simpleName), "exception")
             } finally {
                 runCatching(release)
             }
@@ -107,32 +109,32 @@ class OtaRunner(
         if (_state.value.cancellable) job?.cancel()
     }
 
-    private fun fail(message: Phrase) {
-        _state.update { OtaState(OtaRun.FAILED, it.latest, it.sent, it.total, message, Tone.ERR) }
+    private fun fail(message: Phrase, kind: String) {
+        _state.update { OtaState(OtaRun.FAILED, it.latest, it.sent, it.total, message, Tone.ERR, kind) }
     }
 
-    private suspend fun run(installed: String?, infoRole: Int?, session: suspend () -> DeviceSession?) {
-        val role = infoRole?.let(Ota::roleOf) ?: return fail(phrase(R.string.ota_err_role))
+    private suspend fun run(installed: String?, infoRole: Int?, source: OtaSource, session: suspend () -> DeviceSession?) {
+        val role = infoRole?.let(Ota::roleOf) ?: return fail(phrase(R.string.ota_err_role), "no-role")
         // Always the manifest of now: an offer from an earlier check may be older than the newest release.
         val o = try {
             source.latest()
         } catch (e: OtaFetchException) {
-            return fail(fetchPhrase(e))
+            return fail(fetchPhrase(e), fetchKind(e))
         }
         _state.update { OtaState(OtaRun.DOWNLOADING, o.version, message = phrase(R.string.ota_downloading, o.version)) }
-        if (!FwVersion.isUpdate(installed, o.version)) return _state.update { OtaState(OtaRun.IDLE, o.version, message = phrase(R.string.ota_current), tone = Tone.OK) }
+        if (!FwVersion.isUpdate(installed, o.version)) return _state.update { OtaState(OtaRun.IDLE, o.version, message = phrase(R.string.ota_current), tone = Tone.OK, kind = "not-newer") }
         val image = try {
             source.image(o, role)
         } catch (e: OtaFetchException) {
-            return fail(fetchPhrase(e))
+            return fail(fetchPhrase(e), fetchKind(e))
         }
         val s = session()
-        if (s == null || s.state.value !is ConnState.Ready) return fail(phrase(R.string.ota_err_not_connected))
+        if (s == null || s.state.value !is ConnState.Ready) return fail(phrase(R.string.ota_err_not_connected), "no-session")
         val info = s.info.value
-        if (info?.role?.let(Ota::roleOf) != role) return fail(phrase(R.string.ota_err_wrong_unit))
+        if (info?.role?.let(Ota::roleOf) != role) return fail(phrase(R.string.ota_err_wrong_unit), "wrong-unit")
         // The unit the link belongs to now, not the one shown at the tap.
-        if (!FwVersion.isUpdate(info?.fw, o.version)) return _state.update { OtaState(OtaRun.IDLE, o.version, message = phrase(R.string.ota_current), tone = Tone.OK) }
-        if (heaterRunning(s.status.value?.status)) return fail(phrase(R.string.ota_heater))
+        if (!FwVersion.isUpdate(info?.fw, o.version)) return _state.update { OtaState(OtaRun.IDLE, o.version, message = phrase(R.string.ota_current), tone = Tone.OK, kind = "not-newer") }
+        if (heaterRunning(s.status.value?.status)) return fail(phrase(R.string.ota_heater), "heater")
         val entry = image.entry
         val req = OtaRequest(role, image.wire, entry.imageSize, OtaRelease.fromHex(entry.sha256))
         val total = image.wire.size.toLong()
@@ -144,19 +146,19 @@ class OtaRunner(
             onProgress = { n -> _state.update { st -> if (st.run == OtaRun.FINISHING) st else OtaState(OtaRun.SENDING, st.latest, n.toLong(), total, phrase(R.string.ota_sending, n / 1000, total / 1000)) } },
         )
         log("OTA result ok=${res.ok} stage=${res.stage} failure=${res.failure} code=${res.code} unconfirmed=${res.unconfirmed}")
-        if (!res.ok && !res.unconfirmed) return fail(failurePhrase(res))
+        if (!res.ok && !res.unconfirmed) return fail(failurePhrase(res), failureKind(res))
         _state.value = OtaState(OtaRun.RESTARTING, o.version, total, total, phrase(R.string.ota_restarting))
         // The unit restarts and the link drops; the session reconnects, with the retry turned on in case the hold had it off.
         s.start(retry = true)
         val back = withTimeoutOrNull(reconnectMs) {
             combine(s.state, s.info) { st, i -> st is ConnState.Ready && i !== before }.first { it }
         }
-        if (back == null) return fail(phrase(R.string.ota_err_no_return))
+        if (back == null) return fail(phrase(R.string.ota_err_no_return), "no-return")
         val now = s.info.value?.fw
         if (FwVersion.release(now) == o.version) {
             _state.value = OtaState(OtaRun.DONE, o.version, total, total, phrase(R.string.ota_done, o.version), Tone.OK)
         } else {
-            fail(phrase(R.string.ota_err_version, now ?: "?", o.version))
+            fail(phrase(R.string.ota_err_version, now ?: "?", o.version), "version")
         }
     }
 
@@ -184,6 +186,20 @@ class OtaRunner(
                 OtaFetch.NO_IMAGE -> phrase(R.string.ota_err_no_image)
                 OtaFetch.BAD_FILE -> phrase(R.string.ota_err_file, why)
             }
+        }
+
+        fun fetchKind(e: Throwable): String = ((e as? OtaFetchException)?.kind ?: OtaFetch.NETWORK).name.lowercase().replace('_', '-')
+
+        // stage and cause of a failed transfer, like "finish-unsupported" for a hash mismatch.
+        fun failureKind(r: OtaResult): String {
+            val cause = when {
+                r.code == CmdResult.BUSY || r.failure == BulkFailure.BUSY -> "busy"
+                r.code == CmdResult.LOW_MEMORY -> "lowmem"
+                r.code == CmdResult.UNSUPPORTED || r.failure == BulkFailure.UNSUPPORTED -> "unsupported"
+                r.code == CmdResult.TIMEOUT || r.failure == BulkFailure.TIMEOUT -> "timeout"
+                else -> r.failure?.name?.lowercase()?.replace('_', '-') ?: "other"
+            }
+            return r.stage.name.lowercase() + "-" + cause
         }
 
         fun failurePhrase(r: OtaResult): Phrase = when {

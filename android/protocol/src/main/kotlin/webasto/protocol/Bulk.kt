@@ -63,8 +63,8 @@ object Ota {
     const val ROLE_SENDER = 2
     const val FLAG_ZLIB = 1
 
-    // Measured parameters (docs/ble.md): payload 236 = frame 240 with the offset, window 16384, priority high.
-    const val WINDOW = 16384
+    // Measured parameters (docs/ble.md): payload 236 = frame 240 with the offset, window 8192 (16384 leaves too little heap on the dummy board), priority high.
+    const val WINDOW = 8192
     const val PAYLOAD = 236
     const val MTU = 247
 

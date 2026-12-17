@@ -118,7 +118,7 @@ class OtaSessionTest {
         assertFalse(rx.bulkOpen)
         assertTrue(listOf(OtaRun.DOWNLOADING, OtaRun.STARTING, OtaRun.SENDING, OtaRun.FINISHING, OtaRun.RESTARTING, OtaRun.DONE).all { it in seen }, "$seen")
 
-        // OtaStart: role 1 (receiver), flags 1 (zlib), wire and image size, the digest of the image, window 16384.
+        // OtaStart: role 1 (receiver), flags 1 (zlib), wire and image size, the digest of the image, window 8192.
         val start = rx.received.first { (it[0].toInt() and 0xFF) == Proto.OP_BULK && it[2].toInt() == 2 }
         val wire = src.images.getValue(Ota.ROLE_RECEIVER)
         assertEquals(1, start[3].toInt())

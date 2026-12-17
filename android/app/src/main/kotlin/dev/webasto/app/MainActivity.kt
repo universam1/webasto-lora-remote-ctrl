@@ -61,6 +61,7 @@ class MainActivity : ComponentActivity() {
         // Only the first start takes the extras; a recreation must not replay them over the user's choice.
         if (savedInstanceState == null) demoRequest(debuggable(), intent)?.let { DemoStore.of(this).set(it.enabled, it.scenario) }
         if (savedInstanceState == null) bulkRequest(debuggable(), intent)?.let(::startBulk)
+        if (savedInstanceState == null) otaTestRequest(debuggable(), intent)?.let(::startOtaTest)
         keyFile = KeyFile.forApp(noBackupFilesDir)
         uplinkStore = UplinkStore(SealedFile.forUplink(noBackupFilesDir))
         vm.loadForm { ForwardingForm.of(uplinkStore.load()) }
@@ -123,6 +124,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         bulkRequest(debuggable(), intent)?.let(::startBulk)
+        otaTestRequest(debuggable(), intent)?.let(::startOtaTest)
         val request = demoRequest(debuggable(), intent) ?: return
         if (shouldAttach(lifecycle.currentState)) SettingsController.of(this).setDemo(request.enabled, request.scenario)
         else DemoStore.of(this).set(request.enabled, request.scenario)
@@ -139,6 +141,21 @@ class MainActivity : ComponentActivity() {
             val address = Assoc.addressOf(app, role)
             val s = address?.let { a -> withContext(Dispatchers.IO) { runCatching { owner.acquireVisit(a) }.getOrNull() }?.also { held.set(a) } }
             if (s == null) null else BulkRunner.connected { s }
+        }
+    }
+
+    // The update test of the adb intent: the install flow of the Firmware page with the files of a directory, on the selected unit.
+    private fun startOtaTest(r: OtaTestRequest) {
+        val app = applicationContext
+        val driver = OtaTestDriver.of(app)
+        val dir = otaTestDir(filesDir, r.dir) ?: return driver.reject("bad-dir")
+        val role = SettingsController.of(this).unit.value
+        val owner = Links.of(app)
+        val held = AtomicReference<String?>(null)
+        driver.start(LocalOtaSource(dir, r.badHash), r.cancelAt, release = { held.getAndSet(null)?.let { owner.releaseVisit(it) } }) {
+            val address = Assoc.addressOf(app, role)
+            val s = address?.let { a -> withContext(Dispatchers.IO) { runCatching { owner.acquireVisit(a) }.getOrNull() }?.also { held.set(a) } }
+            if (s == null) null else BulkRunner.connected(OtaTestDriver.SESSION_WAIT_MS) { s }
         }
     }
 
@@ -320,3 +337,6 @@ private fun demoRequest(debuggable: Boolean, intent: Intent?): DemoRequest? =
 
 private fun bulkRequest(debuggable: Boolean, intent: Intent?): BulkRequest? =
     intent?.let { bulkRequest(debuggable, it.hasExtra("bulktest"), it.getBooleanExtra("bulktest", false), it.getStringExtra("bulkmatrix")) }
+
+private fun otaTestRequest(debuggable: Boolean, intent: Intent?): OtaTestRequest? =
+    intent?.let { otaTestRequest(debuggable, it.getStringExtra("otatest"), if (it.hasExtra("otacancelat")) it.getIntExtra("otacancelat", 0) else null, it.getBooleanExtra("otabadhash", false)) }
