@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.MaterialTheme
@@ -149,6 +150,7 @@ internal fun ForwardingPage(s: SetupState, d: SettingsDraft, onSave: (Forwarding
         WebastoCard {
             CardTitle(stringResource(R.string.settings_nextcloud))
             Field(stringResource(R.string.settings_nc_url), f.ncUrl) { d.onForm(f.copy(ncUrl = it)) }
+            NextcloudLoginControls(d)
             Field(stringResource(R.string.settings_nc_user), f.ncUser) { d.onForm(f.copy(ncUser = it)) }
             Field(stringResource(R.string.settings_nc_password), f.ncPassword, secret = true) { d.onForm(f.copy(ncPassword = it)) }
             Field(stringResource(R.string.settings_nc_table), f.ncTable, keyboard = KeyboardType.Number) { d.onForm(f.copy(ncTable = it)) }
@@ -180,6 +182,31 @@ internal fun ForwardingPage(s: SetupState, d: SettingsDraft, onSave: (Forwarding
         s.forwardingMessage?.let { Text(it) }
         MutedText(stringResource(R.string.settings_forwarding_hint))
     }
+
+// Login Flow v2: the browser signs in and Nextcloud hands the app a new app password, which fills the form fields.
+@Composable
+private fun NextcloudLoginControls(d: SettingsDraft) {
+    val ctx = LocalContext.current
+    val login = remember { NextcloudLogin.of(ctx) }
+    val st by login.state.collectAsState()
+    val col = WebastoColors.current
+    val app = ctx.applicationContext
+    val open = { url: String ->
+        runCatching { app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+    }
+    LaunchedEffect(st.run) {
+        if (st.run == LoginRun.DONE) login.consume(d.form.ncUrl)?.let { r -> d.onForm(d.form.copy(ncUser = r.user, ncPassword = r.appPassword)) }
+    }
+    if (st.busy) LinearProgressIndicator(modifier = full)
+    st.message?.let { Text(it.text(ctx), color = when (st.tone) { Tone.ERR -> col.err; Tone.OK -> col.ok; Tone.NEUTRAL -> col.text }) }
+    if (st.run == LoginRun.WAITING) {
+        st.openUrl?.let { url -> SecondaryButton(stringResource(R.string.nclogin_reopen), full) { open(url) } }
+        SecondaryButton(stringResource(R.string.nclogin_cancel), full) { login.cancel() }
+    } else {
+        SecondaryButton(stringResource(R.string.nclogin_button), full, enabled = !st.busy) { login.start(d.form.ncUrl, open) }
+    }
+    MutedText(stringResource(R.string.nclogin_hint))
+}
 
 // ---------- Anzeige, App ----------
 

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nclogin_button">Mit Nextcloud anmelden</string>
+    <string name="nclogin_reopen">Anmeldeseite erneut öffnen</string>
+    <string name="nclogin_cancel">Abbrechen</string>
+    <string name="nclogin_starting">Verbinde mit Nextcloud …</string>
+    <string name="nclogin_waiting">Melde dich im Browser an und bestätige den Zugriff, danach kehre zur App zurück.</string>
+    <string name="nclogin_done">Angemeldet als %1$s. Trage die Tabellen-ID ein und speichere.</string>
+    <string name="nclogin_cancelled">Anmeldung abgebrochen.</string>
+    <string name="nclogin_err_url">Trage zuerst die Nextcloud-Adresse mit https:// ein.</string>
+    <string name="nclogin_err_unsupported">Der Server bietet keine Anmeldung per Browser an (%1$s). Prüfe die Adresse.</string>
+    <string name="nclogin_err_answer">Unerwartete Antwort des Servers: %1$s</string>
+    <string name="nclogin_err_network">Keine Verbindung zu Nextcloud: %1$s</string>
+    <string name="nclogin_err_browser">Es konnte kein Browser geöffnet werden.</string>
+    <string name="nclogin_err_changed">Die Adresse wurde während der Anmeldung geändert. Starte die Anmeldung neu.</string>
+    <string name="nclogin_err_timeout">Die Anmeldung wurde nicht innerhalb von 20 Minuten bestätigt.</string>
+    <string name="nclogin_hint">Die Anmeldung läuft im Browser, auch mit Passkey. Nextcloud legt dafür ein eigenes App-Passwort an, das du unter Einstellungen, Sicherheit widerrufen kannst.</string>
+</resources>

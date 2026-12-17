@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nclogin_button">Sign in with Nextcloud</string>
+    <string name="nclogin_reopen">Open sign-in page again</string>
+    <string name="nclogin_cancel">Cancel</string>
+    <string name="nclogin_starting">Connecting to Nextcloud …</string>
+    <string name="nclogin_waiting">Sign in in the browser and allow access, then return to the app.</string>
+    <string name="nclogin_done">Signed in as %1$s. Enter the table ID and save.</string>
+    <string name="nclogin_cancelled">Sign-in cancelled.</string>
+    <string name="nclogin_err_url">Enter the Nextcloud address with https:// first.</string>
+    <string name="nclogin_err_unsupported">The server offers no browser sign-in (%1$s). Check the address.</string>
+    <string name="nclogin_err_answer">Unexpected answer from the server: %1$s</string>
+    <string name="nclogin_err_network">No connection to Nextcloud: %1$s</string>
+    <string name="nclogin_err_browser">No browser could be opened.</string>
+    <string name="nclogin_err_changed">The address was changed during the sign-in. Start the sign-in again.</string>
+    <string name="nclogin_err_timeout">The sign-in was not confirmed within 20 minutes.</string>
+    <string name="nclogin_hint">The sign-in runs in the browser, also with a passkey. Nextcloud creates a separate app password for it, which you can revoke under Settings, Security.</string>
+</resources>
