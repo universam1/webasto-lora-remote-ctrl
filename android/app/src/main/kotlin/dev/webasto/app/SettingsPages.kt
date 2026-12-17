@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.runtime.collectAsState
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -215,8 +217,28 @@ internal fun AboutPage(c: SettingsController, onBack: () -> Unit) {
                 runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(REPOSITORY)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             }
         }
+        AppUpdateCard()
         if (remember { ctx.isDebuggable() }) SettingsGroup(null) {
             row { SettingsRow(WebastoIcons.Flask, stringResource(R.string.settings_bulk), stringResource(R.string.settings_bulk_sum)) { bulk = true } }
         }
+    }
+}
+
+@Composable
+private fun AppUpdateCard() {
+    val ctx = LocalContext.current
+    val updater = remember { AppUpdater.of(ctx) }
+    val st by updater.state.collectAsState()
+    val col = WebastoColors.current
+    WebastoCard {
+        CardTitle(stringResource(R.string.appupdate_title))
+        if (st.busy) LinearProgressIndicator(modifier = full)
+        st.message?.let { Text(it.text(ctx), color = when (st.tone) { Tone.ERR -> col.err; Tone.OK -> col.ok; Tone.NEUTRAL -> col.text }) }
+        if (st.cancellable) SecondaryButton(stringResource(R.string.ota_cancel), full) { updater.cancel() }
+        if (st.latest != null && st.run != AppRun.CHECKING) PrimaryButton(stringResource(R.string.appupdate_install), full, enabled = !st.busy) { updater.install() }
+        if (st.needsPermission) SecondaryButton(stringResource(R.string.appupdate_permission), full) {
+            runCatching { ctx.startActivity(SystemApkInstaller.permissionIntent(ctx)) }
+        }
+        SecondaryButton(stringResource(R.string.appupdate_check), full, enabled = !st.busy) { updater.check() }
     }
 }

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="appupdate_title">App-Update</string>
+    <string name="appupdate_check">Nach App-Update suchen</string>
+    <string name="appupdate_install">Herunterladen und installieren</string>
+    <string name="appupdate_permission">Installation erlauben</string>
+    <string name="appupdate_checking">Suche die neueste App-Version …</string>
+    <string name="appupdate_available">Version %1$s ist verfügbar.</string>
+    <string name="appupdate_current">Die App ist aktuell.</string>
+    <string name="appupdate_downloading">Lade Version %1$s …</string>
+    <string name="appupdate_installing">Android fragt jetzt nach der Installation.</string>
+    <string name="appupdate_err_network">Keine Verbindung zu GitHub: %1$s</string>
+    <string name="appupdate_err_release">Die Release-Daten von GitHub sind nicht lesbar: %1$s</string>
+    <string name="appupdate_err_no_apk">Dieses Release enthält keine App-Datei.</string>
+    <string name="appupdate_err_file">Die geladene Datei ist beschädigt: %1$s</string>
+    <string name="appupdate_err_package">Die Datei gehört nicht zu dieser App.</string>
+    <string name="appupdate_err_not_newer">Die Datei ist nicht neuer als die installierte App.</string>
+    <string name="appupdate_err_signature">Die Datei ist anders signiert als die installierte App. Android würde sie ablehnen. Ein Debug-Build lässt sich nicht durch das Release ersetzen.</string>
+    <string name="appupdate_err_permission">Die App darf keine Apps installieren. Erlaube es in den Systemeinstellungen und versuche es erneut.</string>
+    <string name="appupdate_err_install">Die Installation ist fehlgeschlagen: %1$s</string>
+    <string name="appupdate_cancelled">Abgebrochen.</string>
+    <string name="appupdate_err_prompt">Android konnte die Installation nicht anzeigen. Tippe erneut auf Herunterladen und installieren, mit geöffneter App.</string>
+    <string name="appupdate_aborted">Abgebrochen</string>
+</resources>

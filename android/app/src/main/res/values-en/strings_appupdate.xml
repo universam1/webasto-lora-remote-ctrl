@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="appupdate_title">App update</string>
+    <string name="appupdate_check">Check for app update</string>
+    <string name="appupdate_install">Download and install</string>
+    <string name="appupdate_permission">Allow installation</string>
+    <string name="appupdate_checking">Looking up the newest app version …</string>
+    <string name="appupdate_available">Version %1$s is available.</string>
+    <string name="appupdate_current">The app is up to date.</string>
+    <string name="appupdate_downloading">Downloading version %1$s …</string>
+    <string name="appupdate_installing">Android now asks for the installation.</string>
+    <string name="appupdate_err_network">No connection to GitHub: %1$s</string>
+    <string name="appupdate_err_release">The release data from GitHub cannot be read: %1$s</string>
+    <string name="appupdate_err_no_apk">This release has no app file.</string>
+    <string name="appupdate_err_file">The downloaded file is damaged: %1$s</string>
+    <string name="appupdate_err_package">The file does not belong to this app.</string>
+    <string name="appupdate_err_not_newer">The file is not newer than the installed app.</string>
+    <string name="appupdate_err_signature">The file is signed differently from the installed app. Android would refuse it. A debug build cannot be replaced by the release.</string>
+    <string name="appupdate_err_permission">The app may not install apps. Allow it in the system settings and try again.</string>
+    <string name="appupdate_err_install">The installation failed: %1$s</string>
+    <string name="appupdate_cancelled">Cancelled.</string>
+    <string name="appupdate_err_prompt">Android could not show the installation. Tap Download and install again with the app open.</string>
+    <string name="appupdate_aborted">Cancelled</string>
+</resources>
