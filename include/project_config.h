@@ -268,6 +268,12 @@
 // MQTT/HomeAssistant Configuration
 // ============================================================================
 
+// WEBASTO_NO_WIFI builds without WiFi, SNTP, MQTT and the WLAN firmware update (docs/firmware.md, section Build
+// without WiFi). MQTT needs WiFi.
+#if defined(WEBASTO_NO_WIFI) && defined(ENABLE_MQTT_CONTROL)
+#error "WEBASTO_NO_WIFI and ENABLE_MQTT_CONTROL exclude each other"
+#endif
+
 // Feature flag - enable MQTT support
 // This can be defined via build flags in platformio.ini, or uncomment here
 // #define ENABLE_MQTT_CONTROL
