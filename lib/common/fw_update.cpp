@@ -1,13 +1,8 @@
 #include "fw_update.h"
 
 #include <Arduino.h>
-#include <WiFi.h>
-#include <esp_crt_bundle.h>
 #include <esp_heap_caps.h>
-#include <esp_http_client.h>
-#include <esp_https_ota.h>
 #include <esp_ota_ops.h>
-#include <esp_eap_client.h>
 #include <string.h>
 #include <strings.h>
 
@@ -15,18 +10,33 @@
 
 #include "../webasto_core/heater_types.h"
 #include "project_config.h"
+#include "ui_text.h"
+#ifndef WEBASTO_NO_WIFI
+#include <WiFi.h>
+#include <esp_crt_bundle.h>
+#include <esp_eap_client.h>
+#include <esp_http_client.h>
+#include <esp_https_ota.h>
+
 #include "secrets.h"
 #include "transfer_guard.h"
-#include "ui_text.h"
 #include "update_logic.h"
 #if defined(ENABLE_MQTT_CONTROL)
 #include "net_task.h"
 #endif
 #include "lora_link.h"
+#endif
 
 namespace fwu {
 namespace {
 
+BusyCheck g_blocked = nullptr;
+std::atomic<bool> g_active{false};
+std::atomic<uint8_t> g_stage{(uint8_t)Stage::Idle};
+std::atomic<uint32_t> g_kb{0};
+std::atomic<uint32_t> g_seq{0};
+
+#ifndef WEBASTO_NO_WIFI
 #if defined(DEVICE_ROLE_SENDER)
 constexpr const char* kRole = "sender";
 #else
@@ -37,12 +47,7 @@ constexpr uint32_t kStack = 12288;
 constexpr uint32_t kJoinMs = 25000;  // receiver: wait for its net task
 constexpr uint32_t kRestartDelayMs = kResultShowMs + 500;  // BLE result leaves first, the OLED shows the result
 
-BusyCheck g_blocked = nullptr;
 rt::CommandQueue<rt::CmdEvent, 8>* g_sink = nullptr;
-std::atomic<bool> g_active{false};
-std::atomic<uint8_t> g_stage{(uint8_t)Stage::Idle};
-std::atomic<uint32_t> g_kb{0};
-std::atomic<uint32_t> g_seq{0};
 volatile uint8_t g_tag = 0;  // 0 = not a BLE request
 volatile bool g_viaBle = false;
 
@@ -336,11 +341,19 @@ uint8_t start(bool viaBle, uint8_t tag) {
   return (uint8_t)wh::CmdResult::Ok;
 }
 
+#else  // WEBASTO_NO_WIFI: there is no WLAN to update from (the update over BLE does not use this file)
+uint8_t start(bool, uint8_t) { return (uint8_t)wh::CmdResult::Unsupported; }
+#endif  // WEBASTO_NO_WIFI
+
 }  // namespace
 
 void begin(BusyCheck blocked, rt::CommandQueue<rt::CmdEvent, 8>* sink) {
   g_blocked = blocked;
+#ifndef WEBASTO_NO_WIFI
   g_sink = sink;
+#else
+  (void)sink;
+#endif
 }
 
 uint8_t requestBle(uint8_t tag) { return start(true, tag); }

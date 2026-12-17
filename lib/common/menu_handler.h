@@ -1,5 +1,6 @@
 #pragma once
 #include "../webasto_core/ui_text.h"
+#include "../webasto_core/wifi_ops.h"
 
 #include <Arduino.h>
 #include <cstdint>
@@ -36,7 +37,8 @@ constexpr uint16_t kMenuCommonMask = (1u << static_cast<uint8_t>(MenuItem::Start
 constexpr uint16_t kMenuRangeMask = 1u << static_cast<uint8_t>(MenuItem::RangeTest);
 constexpr uint16_t kMenuTxPowerMask = 1u << static_cast<uint8_t>(MenuItem::TxPower);
 constexpr uint16_t kMenuSetupMask = 1u << static_cast<uint8_t>(MenuItem::Setup);
-constexpr uint16_t kMenuUpdateMask = 1u << static_cast<uint8_t>(MenuItem::Update);
+// The update item downloads over WLAN: hidden without WiFi (WEBASTO_NO_WIFI).
+constexpr uint16_t kMenuUpdateMask = wh::kWifiBuild ? (1u << static_cast<uint8_t>(MenuItem::Update)) : 0u;
 
 class MenuHandler
 {

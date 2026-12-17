@@ -27,6 +27,9 @@ namespace wh {
 enum class PowerState : uint8_t { Sleep, Passive, Active };
 
 struct PowerParams {
+  // false (build without WiFi): no passive windows, because they exist to publish over WiFi. A CAN RX wake
+  // only peeks at the bus, and the timer of the passive interval does nothing but move itself.
+  bool passiveWindows = true;
   uint32_t passiveIntervalMs = 12UL * 3600000UL;
   uint32_t wifiWaitMs = 30000;
   uint32_t wifiRetryMinMs = 10UL * 60000UL;
@@ -163,10 +166,14 @@ class PowerPolicy {
           state_ = PowerState::Sleep;
         break;
       case PowerState::Sleep:
-        if (in.wakeCanRx && (!everPassive_ || since(in.now, lastPassiveEnd_) >= p_.canWakeHoldoffMs))
+        if (in.wakeCanRx && p_.passiveWindows &&
+            (!everPassive_ || since(in.now, lastPassiveEnd_) >= p_.canWakeHoldoffMs))
           enterPassive(in.now, true);
         else if (in.wakeCanRx && reached(in.now, nextPeek_)) enterPeek(in.now);
-        else if (reached(in.now, nextPassive_)) enterPassive(in.now, false);
+        else if (reached(in.now, nextPassive_)) {
+          if (p_.passiveWindows) enterPassive(in.now, false);
+          else nextPassive_ = in.now + p_.passiveIntervalMs;
+        }
         break;
       case PowerState::Passive:
         break;
@@ -189,7 +196,8 @@ class PowerPolicy {
   // next peek is due. Armed otherwise the CPU would leave light sleep at every dominant bit of a busy bus.
   bool canWakeArmed(uint32_t now) const {
     if (state_ != PowerState::Sleep) return false;
-    return !everPassive_ || since(now, lastPassiveEnd_) >= p_.canWakeHoldoffMs || reached(now, nextPeek_);
+    return (p_.passiveWindows && (!everPassive_ || since(now, lastPassiveEnd_) >= p_.canWakeHoldoffMs)) ||
+           reached(now, nextPeek_);
   }
   uint8_t wifiFails() const { return wifiFails_; }
 

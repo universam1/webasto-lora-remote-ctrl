@@ -23,6 +23,7 @@
 #include "prov_control.h"
 #include "sender_ble.h"
 #include "ui_text.h"
+#include "wifi_off.h"
 #include <esp_sleep.h>
 #include <driver/rtc_io.h>
 #endif
@@ -885,9 +886,9 @@ static void handleSerialLine(const String &line)
   else if (line.equalsIgnoreCase("update"))
   {
     // Same as the menu item FW aktualisieren: Ok = started, follow the [fwu] lines.
-    const uint8_t r = fwu::requestMenu();
+    const uint8_t r = fwu::requestMenu();  // WEBASTO_NO_WIFI: Unsupported
     Serial.printf("[fwu] serial request: %s\n", r == (uint8_t)wh::CmdResult::Ok ? "started"
-                  : r == (uint8_t)wh::CmdResult::Unsupported ? "not provisioned" : "busy");
+                  : r == (uint8_t)wh::CmdResult::Unsupported ? (wh::kWifiBuild ? "not provisioned" : "unsupported, no WiFi in this build") : "busy");
   }
 #endif
   else if (line.equalsIgnoreCase("climateoff"))
@@ -973,6 +974,9 @@ void setup()
   Serial.println("  Device ID: SENDER");
   printBootId(ble::RoleSender);
   Serial.println("==================================");
+#ifdef WEBASTO_NO_WIFI
+  wifioff::logRadio();
+#endif
 
   statusLed.begin();
   statusLed.setOff();

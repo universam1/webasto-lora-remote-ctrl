@@ -1,12 +1,12 @@
-#include "mqtt_client.h"
-#include "wifi_manager.h"
 #include "project_config.h"
-#include <time.h>
-
-#include "task_utils.h"
 
 #ifdef ENABLE_MQTT_CONTROL
 
+#include "mqtt_client.h"
+#include "wifi_manager.h"
+#include <time.h>
+
+#include "task_utils.h"
 #include "mqtt_discovery.h"
 
 namespace {

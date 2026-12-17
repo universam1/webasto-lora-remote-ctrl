@@ -201,7 +201,8 @@ void handleSerialLine(char* line) {
     const uint8_t r = fwu::requestMenu();
     if (r == (uint8_t)wh::CmdResult::Ok) ctx().cmdCount.fetch_add(1);  // activity: stays Active while it runs
     blelog::logf("[ctrl] update request: %s\n", r == (uint8_t)wh::CmdResult::Ok ? "started"
-                  : r == (uint8_t)wh::CmdResult::Unsupported ? "not provisioned" : "busy");
+                  : r == (uint8_t)wh::CmdResult::Unsupported ? (wh::kWifiBuild ? "not provisioned" : "unsupported, no WiFi in this build")
+                  : "busy");
     return;
   }
   if (strcasecmp(cmd, "status") == 0) {

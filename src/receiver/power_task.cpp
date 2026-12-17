@@ -17,7 +17,9 @@
 
 #include "fw_update.h"
 #include "heater_iface.h"
+#ifdef ENABLE_MQTT_CONTROL
 #include "net_task.h"
+#endif
 #include "power_policy.h"
 #include "task_utils.h"
 
@@ -142,6 +144,9 @@ void powerTaskFn(void*) {
 #ifdef RX_PASSIVE_INTERVAL_MS
   params.passiveIntervalMs = RX_PASSIVE_INTERVAL_MS;  // bench: do not wait 12 h for a passive window
 #endif
+#ifdef WEBASTO_NO_WIFI
+  params.passiveWindows = false;  // they exist to publish over WiFi; a CAN wake only peeks (docs/power.md)
+#endif
   wh::PowerPolicy policy(params);
   rt::LoopTimer timer(kPeriodMs);
   uint32_t now = millis();
@@ -152,8 +157,9 @@ void powerTaskFn(void*) {
   uint32_t lastCmd = c.cmdCount.load();
   uint32_t lastClimateWake = c.climateWakeCount.load();
   uint32_t lastButton = c.buttonCount.load();
-  uint32_t lastPub = netTaskPublishCount();
-  uint32_t pubAtRequest = lastPub;
+#ifdef ENABLE_MQTT_CONTROL
+  uint32_t pubAtRequest = netTaskPublishCount();
+#endif
   wh::PowerState lastState = wh::PowerState::Active;
   uint32_t lastDisplayActivity = now;
   bool lastDisplayOn = true;
@@ -186,8 +192,10 @@ void powerTaskFn(void*) {
     if (now > 20000) fwu::markValid();  // 20 s of normal running: keep this image after an update
     in.forceSleep = c.forceSleep.exchange(false);
     in.bleConnected = c.bleConnected.load();
+#ifdef ENABLE_MQTT_CONTROL
     in.wifiConnected = netTaskLinkState() == 2;  // MQTT up, not only WiFi
     in.published = netTaskPublishCount() != pubAtRequest;
+#endif
     in.solarWanted = c.victronKeySet.load();
 #if RX_SLEEP_CAN_WAKE
     // CAN RX idles recessive (high). Only looked at in Sleep, outside the hold-off of the policy;
@@ -199,10 +207,12 @@ void powerTaskFn(void*) {
 #endif
 
     const wh::PowerOutputs out = policy.step(in);
+#ifdef ENABLE_MQTT_CONTROL
     if (out.requestPublish) {
       pubAtRequest = netTaskPublishCount();
       netTaskRequestPublish();
     }
+#endif
     if (out.requestBusWake) {
       heater::HeaterRequest r;
       r.kind = wh::CmdKind::Wake;
@@ -214,7 +224,9 @@ void powerTaskFn(void*) {
     // WiFi search costs about 100 mA (radio receiving, no light sleep). None in Sleep, in a peek or while
     // the vehicle is on (except for a firmware update); the first pass after that searches at once
     // (ignition off: home network).
+#ifdef ENABLE_MQTT_CONTROL
     netTaskSetWifiSearch(!sleep && !out.peek && (!in.vehicleOn || fwu::active()));
+#endif
     c.bleWanted.store(out.bleOn || out.scanOn);  // scanOn: Victron scan in the listen phase of a passive window
     c.loraCad.store(RX_LORA_CAD && sleep);
     // The OLED is on in Active only, and only for kOledIdleMs after the last activity. lastState still

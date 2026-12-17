@@ -8,6 +8,7 @@
 #include <atomic>
 
 #include "../webasto_core/heater_types.h"
+#include "../webasto_core/wifi_ops.h"
 #include "ble_crypto.h"
 #include "fw_update.h"
 #include "secrets.h"
@@ -176,8 +177,10 @@ uint8_t handle(uint8_t op, const uint8_t* args, size_t n) {
           g_pending.ble = true;
           return kOk;
         case wprov::TypeWifi:
+          if (!wh::provTypeSupported(type)) return kBad;
           return editNet(wprov::applyWifi, p, len);
         case wprov::TypeMqtt:
+          if (!wh::provTypeSupported(type)) return kBad;
           return editNet(wprov::applyMqtt, p, len);
         default:
           return kBad;
@@ -207,6 +210,7 @@ uint8_t handleNet(uint8_t op, const uint8_t* args, size_t n) {
       if (n < 1) return kBad;
       const uint8_t type = args[0];
       if (type != wprov::TypeWifi && type != wprov::TypeMqtt) return kBad;  // keys only in the setup window
+      if (!wh::provTypeSupported(type)) return kBad;
       if (!g_netPending) {
         secrets::netBase(false, g_netRec);  // start from what the device uses now
         g_netStartMs = now;

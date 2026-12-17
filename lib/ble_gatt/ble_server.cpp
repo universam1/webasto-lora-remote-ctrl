@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "../webasto_core/heater_types.h"
+#include "../webasto_core/wifi_ops.h"
 #include "ble_crypto.h"
 #include "../webasto_core/adv_burst.h"
 
@@ -389,6 +390,12 @@ void BleServer::handleCommand(ConnSlot& s, const uint8_t* d, size_t n) {
   rt::CmdEvent ev{};
   ev.src = rt::Source::Ble;
   ev.stage = ble::STAGE_FAILED;
+  if (len >= 2 && pt[1] != 0 && !wh::bleOpSupported(pt[0])) {  // WEBASTO_NO_WIFI: WLAN update, WiFi and MQTT edits
+    ev.tag = pt[1];
+    ev.result = (uint8_t)wh::CmdResult::Unsupported;
+    notifyResult(ev);
+    return;
+  }
   if (len >= 2 && pt[1] != 0 && pt[0] >= ble::OP_PROV_SET && pt[0] <= ble::OP_PROV_COMMIT) {
     ev.tag = pt[1];
     if (!s.prov || !provOpen_ || !provHandler_) {

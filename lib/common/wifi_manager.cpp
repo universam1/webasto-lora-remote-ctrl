@@ -1,8 +1,8 @@
-#include "wifi_manager.h"
 #include "project_config.h"
 
 #ifdef ENABLE_MQTT_CONTROL
 
+#include "wifi_manager.h"
 #include <Preferences.h>
 #include <esp_attr.h>
 #include <esp_wifi.h>

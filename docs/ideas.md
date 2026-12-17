@@ -201,11 +201,11 @@ Goal: a native Android app notices when the phone is at the car, reads the odome
 - **Beacon.** The receiver advertises only in Active, that is from ignition on and 30 s after `vehicleOn` drops ([power.md](power.md)). That covers "ignition on, read km, start the trip" without firmware changes. Detecting the phone at unlock needs BLE in the CAN peek window (1.5 s) or advertising in Sleep, and the current cost is not measured. The advertisement carries the service UUID only, no odometer and no position. Km and trips are read after the existing handshake ([ble.md](ble.md)).
 - **Data.** The app gets the odometer from Status byte 20 and the trips from `TripsGet` (the receiver keeps the newest 128). It stores the logbook on the phone (encrypted storage, decide on Android backup) because it holds times and places.
 - **Uplink.** The ESP32 cannot use the phone as a Bluetooth hotspot: that needs Bluetooth Classic PAN, the receiver runs NimBLE only, and PANU in ESP-IDF is not verified. Instead the app relays the status from BLE to MQTT over the phone's mobile data; the trips stay in the app, the receiver no longer publishes them to MQTT. Home Assistant then gets data only while the phone is in range.
-- **Dropping WiFi from the firmware** needs three replacements first:
-  1. OTA over BLE, see "BLE OTA" below.
-  2. Time: SNTP ends with WiFi. The phone already sets the clock through `TimeSet` when no NTP sync happened (`src/receiver/history_store.cpp`). Without WiFi the clock is wrong after each power loss until the app connects.
-  3. Home flag: trip flags `start_home` and `end_home` come from the first configured WiFi network ([firmware.md](firmware.md), section Trip logger), so they depend on WiFi. The app derives them from the phone's location or WiFi name instead.
-  Keep WiFi behind a build flag until BLE OTA and time sync run on a device.
+- **Dropping WiFi from the firmware** is built behind the flag `WEBASTO_NO_WIFI` (environments `receiver_nowifi`, `sender_nowifi`, `receiver_dummy_nowifi`, [firmware.md](firmware.md), section Build without WiFi). The BLE update exists, and the phone sets the clock through `TimeSet`. The default builds keep WiFi until the replacements below run on a device:
+  1. Home flag: trip flags `start_home` and `end_home` come from the first configured WiFi network ([firmware.md](firmware.md), section Trip logger), so a build without WiFi never sets them. The app derives them from the phone's location or WiFi name instead.
+  2. Time: SNTP ends with WiFi, so the clock is wrong after each power loss until the app connects and sends `TimeSet`. The app sends it before every history download; it should also send it at every connect.
+  3. The setup in the app sends WiFi and MQTT with ProvSet; a build without WiFi refuses those parts as Unsupported, so the app needs a setup path that skips them for such a device.
+  Not measured: the current of a `nowifi` receiver in Sleep and Active against the default build ([power.md](power.md), section Build without WiFi).
 - **One client.** The app is the only client, so GATT layout, handshake, status parser and trip format exist once.
 - **Measured** (proof of concept in `poc/` on the branch `worktree-poc-scan-variant`: an ESP32 with NimBLE advertises a test UUID for 30 s and is silent for 30 s, advertising interval 1.0 s, phone beside it at RSSI -32 to -39 dBm; one phone, a Xiaomi 2107113SG with the custom ROM InfinityX, Android 17; the app process is killed before every window). A window counts as a hit when `onDeviceAppeared` or `scanMatch` arrives while the beacon is on; the first window after a phase change is dropped; `poc/windows.py` counts from the raw log lines.
 
@@ -238,7 +238,7 @@ Goal: a native Android app notices when the phone is at the car, reads the odome
 
 ### BLE OTA
 
-Order of the stages: OTA over BLE first, then dropping WiFi (time and home flag need an answer), then the beacon burst current. WiFi stays behind a build flag until the OTA has run on both boards.
+Order of the stages: OTA over BLE first, then dropping WiFi (time and home flag need an answer, the flag exists), then the beacon burst current. WiFi stays in the default builds until the OTA has run on both boards.
 
 Facts that set the design (web research; "unconfirmed" marks what no source confirmed):
 - The image is 1.63 MB (`receiver.bin`, v2.23.0) and 1.52 MB (`sender.bin`). The boards have 3 MB slots, the 4 MB dummy has 1.77 MB slots (92 % full).

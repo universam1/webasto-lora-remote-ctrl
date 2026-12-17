@@ -404,6 +404,33 @@ void test_peek_never_requests_wake_or_publish() {
   TEST_ASSERT_FALSE(o.requestPublish);
 }
 
+void test_without_passive_windows_never_leaves_sleep_for_a_window() {
+  PowerParams params;
+  params.passiveWindows = false;  // build without WiFi
+  PowerPolicy pp(params);
+  pp.begin(0);
+  pp.step(at(10 * MIN));
+  TEST_ASSERT_EQUAL(PowerState::Sleep, pp.step(at(10 * MIN + S)).state);
+  PowerOutputs o = pp.step(at(12 * H + 10 * MIN));  // the passive interval is over: no window, timer moves on
+  TEST_ASSERT_EQUAL(PowerState::Sleep, o.state);
+  TEST_ASSERT_FALSE(o.requestPublish);
+  TEST_ASSERT_TRUE((int32_t)(o.nextTimerMs - (12 * H + 10 * MIN)) > 0);
+  PowerInputs c = at(12 * H + 20 * MIN);
+  c.wakeCanRx = true;  // CAN RX wake: a peek, never a window
+  TEST_ASSERT_TRUE(pp.canWakeArmed(c.now));
+  o = pp.step(c);
+  TEST_ASSERT_EQUAL(PowerState::Passive, o.state);
+  TEST_ASSERT_TRUE(o.peek);
+  TEST_ASSERT_FALSE(o.scanOn);
+  TEST_ASSERT_FALSE(o.requestBusWake);
+  c.now += 1500;
+  o = pp.step(c);
+  TEST_ASSERT_EQUAL(PowerState::Sleep, o.state);
+  TEST_ASSERT_FALSE(pp.canWakeArmed(c.now + 1000));  // peek back-off: the wake level stays off
+  c.now += 20 * H;  // the next peek is allowed again
+  TEST_ASSERT_TRUE(pp.canWakeArmed(c.now));
+}
+
 void test_user_wake_during_passive() {
   PowerPolicy pp = asleep();
   pp.step(at(12 * H));
@@ -450,6 +477,7 @@ int main(int, char**) {
   RUN_TEST(test_peek_inside_holdoff_finds_vehicle_on);
   RUN_TEST(test_peek_without_vehicle_sleeps_and_backs_off);
   RUN_TEST(test_peek_never_requests_wake_or_publish);
+  RUN_TEST(test_without_passive_windows_never_leaves_sleep_for_a_window);
   RUN_TEST(test_user_wake_during_passive);
   RUN_TEST(test_wraparound);
   return UNITY_END();

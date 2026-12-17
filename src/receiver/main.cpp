@@ -29,6 +29,7 @@
 #include "project_config.h"
 #include "receiver_ctx.h"
 #include "task_utils.h"
+#include "wifi_off.h"
 #if defined(ENABLE_BLE) && ENABLE_BLE
 #include "prov_control.h"
 #endif
@@ -79,6 +80,9 @@ void setup() {
   Serial.printf("  heater transport: %s\n", heater::instance().transport());
   Serial.println("==================================");
   rt::logHeap("boot (heater/CAN started)");
+#ifdef WEBASTO_NO_WIFI
+  wifioff::logRadio();
+#endif
 
   rx::Ctx& c = rx::ctx();
   if (!c.cmdQueue.valid() || !c.loraEvents.valid() || !c.bleEvents.valid() || !c.netEvents.valid()) {

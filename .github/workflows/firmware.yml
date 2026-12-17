@@ -63,7 +63,7 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: ~/.platformio
-          key: pio-idf-${{ hashFiles('platformio.ini', 'sdkconfig.defaults') }}
+          key: pio-idf-${{ hashFiles('platformio.ini', 'sdkconfig.defaults', 'sdkconfig.nowifi.defaults') }}
       - uses: actions/cache@v6
         with:
           path: ~/.cache/ccache
@@ -71,6 +71,6 @@ jobs:
           restore-keys: ccache-idf-${{ runner.os }}-
       - run: sudo apt-get install -y ccache
       - run: pip install platformio
-      - run: pio run -e sender -e receiver -e receiver_wbus
+      - run: pio run -e sender -e receiver -e receiver_wbus -e sender_nowifi -e receiver_nowifi
         env:
           IDF_CCACHE_ENABLE: "1"

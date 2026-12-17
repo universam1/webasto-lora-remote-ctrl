@@ -9,7 +9,9 @@
 #include <esp_partition.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
+#ifndef WEBASTO_NO_WIFI
 #include <esp_sntp.h>
+#endif
 #include <sys/time.h>
 #include <time.h>
 
@@ -62,8 +64,10 @@ uint32_t g_unhealthySince = 0;
 bool g_unhealthy = false;
 uint32_t g_lastLogMs = 0;
 bool g_lowWarned = false;
+#ifndef WEBASTO_NO_WIFI
 bool g_sntpStarted = false;
-bool g_ntpSynced = false;
+#endif
+bool g_ntpSynced = false;  // stays false without WiFi: the phone is the only time source
 uint32_t g_lastNtpPoll = 0;
 
 struct Lock {
@@ -89,6 +93,7 @@ class RingSource : public Source {
 };
 RingSource g_source;
 
+#ifndef WEBASTO_NO_WIFI
 uint8_t linkState() {
 #ifdef ENABLE_MQTT_CONTROL
   return netTaskLinkState();
@@ -96,6 +101,7 @@ uint8_t linkState() {
   return 0;
 #endif
 }
+#endif  // WEBASTO_NO_WIFI
 
 }  // namespace
 
@@ -149,11 +155,13 @@ void historyService(uint32_t nowMs, const wh::SystemSnapshot& s) {
   }
   if (!g_on.load()) return;
 
+#ifndef WEBASTO_NO_WIFI
   if (!g_sntpStarted && linkState() >= 1) {
     g_sntpStarted = true;
     configTime(0, 0, "pool.ntp.org", "time.cloudflare.com");
     Serial.println("[hist] SNTP started");
   }
+#endif
   if ((uint32_t)(nowMs - g_lastNtpPoll) >= kNtpPollMs) {  // system clock: NTP or the phone, also rebases the pair
     g_lastNtpPoll = nowMs;
     const time_t now = time(nullptr);
@@ -161,10 +169,12 @@ void historyService(uint32_t nowMs, const wh::SystemSnapshot& s) {
       Lock l;
       g_hist.setTime((uint32_t)now, nowMs);  // also rebases the clock pair, see History::setTime
     }
+#ifndef WEBASTO_NO_WIFI
     if (g_sntpStarted && !g_ntpSynced && sntp_get_sync_status() == SNTP_SYNC_STATUS_COMPLETED) {
       g_ntpSynced = true;
       Serial.printf("[hist] time from NTP: %u\n", (unsigned)time(nullptr));
     }
+#endif
   }
 
   const wh::HeaterSnapshot& h = s.heater;
