@@ -30,4 +30,18 @@ class TripFormatTest {
     fun summaryCountsTripsAndKm() {
         assertEquals("2 Fahrten, 25 km", f.summary(listOf(trip(1), trip(2, endKm = 1015))))
     }
+
+    @Test
+    fun dayGroupsTimesAndDuration() {
+        val t = trip(1, startMs = 1_700_000_000_000L, endMs = 1_700_000_600_000L)
+        assertEquals("Dienstag, 14. November 2023", f.heading(t))
+        assertEquals(f.dayKey(t), f.dayKey(trip(2, startMs = 1_700_001_000_000L)))
+        assertEquals("22:13 bis 22:23", f.times(t))
+        assertEquals("10 min", f.duration(t))
+        assertEquals("1 h 5 min", f.duration(trip(3, startMs = 1_700_000_000_000L, endMs = 1_700_003_900_000L)))
+        assertEquals("ab 22:13, unterwegs", f.times(trip(4, endMs = null, open = true)))
+        assertEquals(null, f.duration(trip(5, endMs = null, open = true)))
+        assertEquals(null, f.dayKey(trip(6, startMs = null)))
+        assertEquals("Zeit unbekannt", f.heading(trip(6, startMs = null)))
+    }
 }

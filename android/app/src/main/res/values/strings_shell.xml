@@ -3,6 +3,7 @@
     <string name="shell_title">Standheizung</string>
     <string name="tab_overview">Übersicht</string>
     <string name="tab_climate">Klima</string>
+    <string name="tab_trips">Fahrten</string>
     <string name="tab_history">Verlauf</string>
     <string name="tab_settings">Einstellungen</string>
     <string name="shell_error">Fehler</string>

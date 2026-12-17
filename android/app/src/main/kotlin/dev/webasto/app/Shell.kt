@@ -43,6 +43,7 @@ import webasto.protocol.Trip
 enum class AppTab(@StringRes val label: Int, val icon: ImageVector) {
     Overview(R.string.tab_overview, WebastoIcons.Home),
     Climate(R.string.tab_climate, WebastoIcons.Climate),
+    Trips(R.string.tab_trips, WebastoIcons.Route),
     History(R.string.tab_history, WebastoIcons.Chart),
     Settings(R.string.tab_settings, WebastoIcons.Gear),
 }
@@ -86,7 +87,8 @@ fun AppScreen(
                     when (tab) {
                         AppTab.Overview -> OverviewScreen(visit, fmt, list)
                         AppTab.Climate -> ClimateScreen(list)
-                        AppTab.History -> HistoryScreen(trips, fmt, onExport, list)
+                        AppTab.Trips -> TripsScreen(trips, fmt, onExport, list)
+                        AppTab.History -> HistoryScreen(list)
                         AppTab.Settings -> SettingsScreen(
                             setup, draft, onSaveKey, onPermissions, onAssociate, onSaveForwarding, onSendNow, theme, onTheme, list,
                         )

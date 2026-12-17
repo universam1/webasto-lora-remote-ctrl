@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
@@ -63,15 +62,10 @@ import java.text.NumberFormat
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import webasto.protocol.HISTORY_CSV_HEADER
 import webasto.protocol.HistorySample
-import webasto.protocol.Trip
 import webasto.protocol.historyCsv
 
 private val HISTORY_REASONS = mapOf(
@@ -83,15 +77,8 @@ private val HISTORY_REASONS = mapOf(
     "unknown packet" to R.string.history_err_unknown,
 )
 
-private val TRIP_REASONS = mapOf(
-    "packet too short" to R.string.trips_err_short, "packet missing" to R.string.trips_err_missing,
-    "invalid packet" to R.string.trips_err_packet, "invalid end" to R.string.trips_err_end,
-    "aborted by the receiver" to R.string.trips_err_aborted, "incomplete" to R.string.trips_err_incomplete,
-    "unknown packet" to R.string.trips_err_unknown,
-)
-
 @Composable
-private fun failText(failure: DownloadFailure, message: String?, code: Int?, reasons: Map<String, Int>, @StringRes timeout: Int): String = when (failure) {
+internal fun failText(failure: DownloadFailure, message: String?, code: Int?, reasons: Map<String, Int>, @StringRes timeout: Int): String = when (failure) {
     DownloadFailure.NOT_CONNECTED -> stringResource(R.string.history_fail_not_connected)
     DownloadFailure.BUSY -> stringResource(R.string.history_fail_busy)
     DownloadFailure.TIMEOUT -> stringResource(timeout)
@@ -100,11 +87,11 @@ private fun failText(failure: DownloadFailure, message: String?, code: Int?, rea
     DownloadFailure.DATA -> reasons[message]?.let { stringResource(it) } ?: message.orEmpty()
 }
 
-// Verlauf: range chips, five charts, the trip list and the history info. The data comes from HistorySync, which records
+// Verlauf: range chips, five charts and the history info. The data comes from HistorySync, which records
 // whichever tab is open; the screen only reads it.
-@OptIn(ExperimentalFoundationApi::class, ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun HistoryScreen(trips: List<Trip>, fmt: TripFormat, onExport: (List<Trip>) -> Unit, state: LazyListState) {
+fun HistoryScreen(state: LazyListState) {
     val ctx = LocalContext.current
     val c = WebastoColors.current
     val sync = remember { HistorySync.of(ctx) }
@@ -122,8 +109,6 @@ fun HistoryScreen(trips: List<Trip>, fmt: TripFormat, onExport: (List<Trip>) -> 
 
     val version by sync.version.collectAsState()
     val download by sync.download.collectAsState()
-    val tripsState by sync.trips.collectAsState()
-    val connected by sync.connected.collectAsState()
 
     // The window ends now; it moves every 10 s unless a reading is open.
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -170,23 +155,6 @@ fun HistoryScreen(trips: List<Trip>, fmt: TripFormat, onExport: (List<Trip>) -> 
     val solarSpec = remember(b) { b?.let { LineChartSpec(it.t0, it.t1, it.solar, yMin = 0.0, yMax = 100.0) } }
     fun toggle(key: String) { hidden = if (key in hidden) hidden - key else hidden + key }
 
-    // The trips of the watched receiver from the logbook (the visit fills it too); the parameter is the receiver of the newest visit.
-    val db = remember { AppDb.get(ctx).log() }
-    val own by remember {
-        sync.key.flatMapLatest { k -> if (k == null || k == HistorySync.DEMO_KEY) flowOf(null) else db.tripsOf(k).map { l -> l.map { it.toTrip() } } }
-    }.collectAsState(null)
-    val shownTrips = tripsState.trips ?: own ?: trips
-    val receiver by sync.receiver.collectAsState()
-    val failedTripsText = tripsState.failed?.let { failText(it.failure, it.message, it.code, TRIP_REASONS, R.string.trips_fail_timeout) }
-    val tripNote = when {
-        shownTrips.isNotEmpty() -> null
-        tripsState.kind == TripsKind.UNSUPPORTED -> stringResource(R.string.history_trips_old_firmware)
-        tripsState.kind == TripsKind.FAILED -> stringResource(R.string.history_trips_failed, failedTripsText.orEmpty())
-        tripsState.kind == TripsKind.OK -> stringResource(R.string.history_no_trips)
-        else -> stringResource(R.string.history_trips_loading)
-    }
-    val tripHead = if (shownTrips.isEmpty()) null else
-        fmt.summary(shownTrips) + if (!connected && tripsState.atMs > 0) " · " + stringResource(R.string.history_trips_as_of, fmt.visitTime(tripsState.atMs)) else ""
     val downloadText = when (val d = download) {
         is DownloadState.Loading ->
             if (d.total > 0) stringResource(R.string.history_loading_progress, nf.format(d.records), nf.format(d.total)) else stringResource(R.string.history_loading)
@@ -254,20 +222,6 @@ fun HistoryScreen(trips: List<Trip>, fmt: TripFormat, onExport: (List<Trip>) -> 
                 ) else Box(Modifier.height(160.dp))
             }
         }
-        // Shown with a receiver connected, or while there is a list.
-        if (receiver || shownTrips.isNotEmpty()) item {
-            WebastoCard {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        CardTitle(stringResource(R.string.history_trips))
-                        tripHead?.let { MutedText(it) }
-                    }
-                    if (shownTrips.isNotEmpty()) SecondaryButton(stringResource(R.string.history_trips_csv)) { onExport(shownTrips) }
-                }
-                tripNote?.let { MutedText(it) }
-            }
-        }
-        items(shownTrips, key = { "${it.id}/${it.startMs}" }) { TripRow(it, fmt) }
         item {
             WebastoCard {
                 MutedText(info)
@@ -374,15 +328,6 @@ private fun DangerButton(text: String, modifier: Modifier, onClick: () -> Unit) 
         colors = ButtonDefaults.outlinedButtonColors(containerColor = c.card, contentColor = c.err),
         border = BorderStroke(1.dp, c.err),
     ) { Text(text, style = MaterialTheme.typography.labelLarge) }
-}
-
-@Composable
-private fun TripRow(t: Trip, fmt: TripFormat) = WebastoCard(spacing = 2.dp) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(fmt.title(t), Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-        Text(fmt.distance(t), fontWeight = FontWeight.SemiBold)
-    }
-    Text(fmt.detail(t), color = WebastoColors.current.muted, style = MaterialTheme.typography.bodySmall)
 }
 
 private val PHASE_DE = listOf("Unbekannt", "Aus", "Heizt", "Nachlauf", "Lüftet", "Fehler")
