@@ -76,6 +76,8 @@ struct Ctx {
   std::atomic<bool> menuOpen{false};
   // ctrlTask -> powerTask: the trip detector sees the ignition on (engine running or not) in a fresh 0x575 frame.
   std::atomic<bool> vehicleOn{false};
+  // powerTask -> bleTask: counts the ignition-off events with no client connected; each one restarts the advertising burst.
+  std::atomic<uint32_t> advBurstCount{0};
   // uiTask (serial "sleep") -> powerTask: leave Active now, one shot. Bench only; a busy heater refuses.
   std::atomic<bool> forceSleep{false};
   // powerTask -> serial console: current wh::PowerState (0 Sleep, 1 Passive, 2 Active), for the "status" line.

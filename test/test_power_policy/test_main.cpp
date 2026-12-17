@@ -214,10 +214,168 @@ void test_vehicle_on_wakes_and_holds_active() {
   v.now = 1 * H + 3 * H;  // hours later, still on (ignition only or engine): no idle sleep
   TEST_ASSERT_EQUAL(PowerState::Active, pp.step(v).state);
   v.vehicleOn = false;
-  v.now += 29 * S;
+  v.now += 89 * S;
   TEST_ASSERT_EQUAL(PowerState::Active, pp.step(v).state);
-  v.now += 1 * S;  // 30 s after the last vehicleOn
+  v.now += 1 * S;  // 90 s after the last vehicleOn
   TEST_ASSERT_EQUAL(PowerState::Sleep, pp.step(v).state);
+}
+
+void test_ignition_off_hold_is_90_s() {
+  TEST_ASSERT_EQUAL_UINT32(90000, kVehicleOffBurstHoldMs);
+  TEST_ASSERT_EQUAL_UINT32(kVehicleOffBurstHoldMs, PowerParams().vehicleOffBurstHoldMs);
+  TEST_ASSERT_EQUAL_UINT32(30000, PowerParams().vehicleOffHoldMs);
+  TEST_ASSERT_TRUE(PowerParams().ignitionOffBurst);
+}
+
+void test_ignition_off_requests_burst_once() {
+  PowerPolicy pp;
+  pp.begin(0);
+  PowerInputs v = at(1 * MIN);
+  v.vehicleOn = true;
+  TEST_ASSERT_FALSE(pp.step(v).advBurst);  // rising edge: BLE just runs
+  v.now += 1 * H;
+  TEST_ASSERT_FALSE(pp.step(v).advBurst);
+  v.vehicleOn = false;
+  v.now += 200;
+  TEST_ASSERT_TRUE(pp.step(v).advBurst);   // falling edge, nobody connected
+  v.now += 200;
+  TEST_ASSERT_FALSE(pp.step(v).advBurst);  // one shot
+  v.now += 60 * S;
+  TEST_ASSERT_FALSE(pp.step(v).advBurst);
+}
+
+void test_ignition_off_with_client_no_burst_and_30_s_after_it_left() {
+  PowerPolicy pp;
+  pp.begin(0);
+  PowerInputs v = at(1 * MIN);
+  v.vehicleOn = true;
+  v.bleConnected = true;
+  pp.step(v);
+  v.vehicleOn = false;
+  v.now += 200;
+  TEST_ASSERT_FALSE(pp.step(v).advBurst);  // a client is connected: no burst
+  v.now += 20 * MIN;
+  TEST_ASSERT_EQUAL(PowerState::Active, pp.step(v).state);  // the client keeps Active
+  // the client leaves after this step: the ignition-off wait (30 s, no burst) counts from there, not activeIdleMs
+  const uint32_t left = v.now;
+  TEST_ASSERT_EQUAL(PowerState::Active, pp.step(at(left + 30 * S - 1)).state);
+  TEST_ASSERT_EQUAL(PowerState::Sleep, pp.step(at(left + 30 * S)).state);
+}
+
+// Phone wake latency (3.5 to 33 s, median 5 to 20 s) fits into the hold; a link then holds Active.
+void test_phone_connects_late_in_ignition_off_hold() {
+  PowerPolicy pp;
+  pp.begin(0);
+  PowerInputs v = at(1 * MIN);
+  v.vehicleOn = true;
+  pp.step(v);
+  const uint32_t off = v.now;  // last vehicleOn
+  v.vehicleOn = false;
+  v.now += 200;
+  TEST_ASSERT_TRUE(pp.step(v).advBurst);
+  TEST_ASSERT_EQUAL(PowerState::Active, pp.step(at(off + 33 * S)).state);
+  PowerInputs b = at(off + 40 * S);
+  b.bleConnected = true;
+  TEST_ASSERT_EQUAL(PowerState::Active, pp.step(b).state);
+  b.now = off + 5 * MIN;  // far past the 90 s
+  TEST_ASSERT_EQUAL(PowerState::Active, pp.step(b).state);
+  // it leaves after the step at 5 min: 30 s from there, neither the 90 s of the burst nor activeIdleMs
+  TEST_ASSERT_EQUAL(PowerState::Active, pp.step(at(off + 5 * MIN + 30 * S - 1)).state);
+  TEST_ASSERT_EQUAL(PowerState::Sleep, pp.step(at(off + 5 * MIN + 30 * S)).state);
+}
+
+// A client that connected and left without any ignition in this Active period (cold boot, wake by button): activeIdleMs.
+void test_client_leaving_without_ignition_waits_active_idle() {
+  PowerPolicy pp;
+  pp.begin(0);
+  PowerInputs b = at(1 * MIN);
+  b.bleConnected = true;
+  TEST_ASSERT_EQUAL(PowerState::Active, pp.step(b).state);
+  b.now = 5 * MIN;
+  TEST_ASSERT_EQUAL(PowerState::Active, pp.step(b).state);
+  TEST_ASSERT_EQUAL(PowerState::Active, pp.step(at(5 * MIN + 10 * MIN - 1)).state);
+  TEST_ASSERT_EQUAL(PowerState::Sleep, pp.step(at(5 * MIN + 10 * MIN)).state);
+}
+
+// Other activity while the client is connected (here a button press) still ends the short wait for good.
+void test_client_leaving_after_other_activity_waits_active_idle() {
+  PowerPolicy pp;
+  pp.begin(0);
+  PowerInputs v = at(1 * MIN);
+  v.vehicleOn = true;
+  pp.step(v);
+  PowerInputs b = at(1 * MIN + 10 * S);
+  b.bleConnected = true;
+  pp.step(b);
+  b.now = 3 * MIN;
+  b.wakeButton = true;
+  pp.step(b);
+  b.wakeButton = false;
+  b.now = 4 * MIN;
+  pp.step(b);
+  TEST_ASSERT_EQUAL(PowerState::Active, pp.step(at(4 * MIN + 10 * MIN - 1)).state);
+  TEST_ASSERT_EQUAL(PowerState::Sleep, pp.step(at(4 * MIN + 10 * MIN)).state);
+}
+
+// Reconnecting inside the 30 s starts the count again from the next disconnect.
+void test_client_reconnect_inside_wait_counts_from_last_disconnect() {
+  PowerPolicy pp;
+  pp.begin(0);
+  PowerInputs v = at(1 * MIN);
+  v.vehicleOn = true;
+  v.bleConnected = true;
+  pp.step(v);
+  v.vehicleOn = false;
+  v.now += 1 * S;
+  pp.step(v);
+  const uint32_t left = v.now;
+  TEST_ASSERT_EQUAL(PowerState::Active, pp.step(at(left + 20 * S)).state);
+  PowerInputs b = at(left + 25 * S);
+  b.bleConnected = true;
+  TEST_ASSERT_EQUAL(PowerState::Active, pp.step(b).state);
+  TEST_ASSERT_EQUAL(PowerState::Active, pp.step(at(b.now + 30 * S - 1)).state);
+  TEST_ASSERT_EQUAL(PowerState::Sleep, pp.step(at(b.now + 30 * S)).state);
+}
+
+void test_ignition_off_without_burst_keeps_30_s() {
+  PowerParams prm;
+  prm.ignitionOffBurst = false;  // build without BLE
+  PowerPolicy pp(prm);
+  pp.begin(0);
+  PowerInputs v = at(1 * MIN);
+  v.vehicleOn = true;
+  pp.step(v);
+  const uint32_t lastOn = v.now;
+  v.vehicleOn = false;
+  v.now += 200;
+  TEST_ASSERT_FALSE(pp.step(v).advBurst);
+  TEST_ASSERT_EQUAL(PowerState::Active, pp.step(at(lastOn + 30 * S - 1)).state);
+  TEST_ASSERT_EQUAL(PowerState::Sleep, pp.step(at(lastOn + 30 * S)).state);
+}
+
+void test_burst_hold_is_forgotten_by_other_activity_and_next_ignition() {
+  PowerPolicy pp;
+  pp.begin(0);
+  PowerInputs v = at(1 * MIN);
+  v.vehicleOn = true;
+  pp.step(v);
+  v.vehicleOn = false;
+  v.now += 200;
+  pp.step(v);
+  PowerInputs b = at(v.now + 20 * S);  // a button press inside the hold: activeIdleMs from there
+  b.wakeButton = true;
+  pp.step(b);
+  TEST_ASSERT_EQUAL(PowerState::Active, pp.step(at(b.now + 10 * MIN - 1)).state);
+  TEST_ASSERT_EQUAL(PowerState::Sleep, pp.step(at(b.now + 10 * MIN)).state);
+  // the next ignition cycle has its own burst and its own 90 s
+  PowerInputs on = at(2 * H);
+  on.vehicleOn = true;
+  pp.step(on);
+  on.vehicleOn = false;
+  on.now += 200;
+  TEST_ASSERT_TRUE(pp.step(on).advBurst);
+  TEST_ASSERT_EQUAL(PowerState::Active, pp.step(at(2 * H + 90 * S - 1)).state);
+  TEST_ASSERT_EQUAL(PowerState::Sleep, pp.step(at(2 * H + 90 * S)).state);
 }
 
 void test_vehicle_off_hold_not_applied_if_never_on() {
@@ -233,7 +391,7 @@ void test_vehicle_off_hold_is_forgotten_after_sleep() {
   v.vehicleOn = true;
   pp.step(v);
   v.vehicleOn = false;
-  v.now += 30 * S;
+  v.now += kVehicleOffBurstHoldMs;
   TEST_ASSERT_EQUAL(PowerState::Sleep, pp.step(v).state);
   PowerInputs b = at(2 * H);
   b.wakeButton = true;
@@ -251,10 +409,10 @@ void test_vehicle_off_hold_with_activity_during_hold() {
   PowerInputs b = at(1 * MIN + 20 * S);  // ignition off, a button press 20 s later
   b.wakeButton = true;
   TEST_ASSERT_EQUAL(PowerState::Active, pp.step(b).state);
-  // the normal idle time counts from the press: the 30 s wait no longer applies
+  // the normal idle time counts from the press: the 90 s wait no longer applies
   TEST_ASSERT_EQUAL(PowerState::Active, pp.step(at(1 * MIN + 20 * S + 10 * MIN - 1)).state);
   TEST_ASSERT_EQUAL(PowerState::Sleep, pp.step(at(1 * MIN + 20 * S + 10 * MIN)).state);
-  // an MQTT command inside the 30 s does the same
+  // an MQTT command inside the 90 s does the same
   PowerPolicy q;
   q.begin(0);
   q.step(v);
@@ -307,8 +465,8 @@ void test_vehicle_off_hold_wraparound() {
   PowerInputs v = at(t0 + 1 * MIN);  // the last value before the wrap
   v.vehicleOn = true;
   pp.step(v);
-  TEST_ASSERT_EQUAL(PowerState::Active, pp.step(at(t0 + 1 * MIN + 30 * S - 1)).state);  // past the wrap
-  TEST_ASSERT_EQUAL(PowerState::Sleep, pp.step(at(t0 + 1 * MIN + 30 * S)).state);
+  TEST_ASSERT_EQUAL(PowerState::Active, pp.step(at(t0 + 1 * MIN + 90 * S - 1)).state);  // past the wrap
+  TEST_ASSERT_EQUAL(PowerState::Sleep, pp.step(at(t0 + 1 * MIN + 90 * S)).state);
 }
 
 void test_vehicle_edge_fires_once_after_settle() {
@@ -465,6 +623,15 @@ int main(int, char**) {
   RUN_TEST(test_can_rx_wake_skips_bus_wake);
   RUN_TEST(test_can_rx_holdoff_after_passive);
   RUN_TEST(test_vehicle_on_wakes_and_holds_active);
+  RUN_TEST(test_ignition_off_hold_is_90_s);
+  RUN_TEST(test_ignition_off_requests_burst_once);
+  RUN_TEST(test_ignition_off_with_client_no_burst_and_30_s_after_it_left);
+  RUN_TEST(test_phone_connects_late_in_ignition_off_hold);
+  RUN_TEST(test_client_leaving_without_ignition_waits_active_idle);
+  RUN_TEST(test_client_leaving_after_other_activity_waits_active_idle);
+  RUN_TEST(test_client_reconnect_inside_wait_counts_from_last_disconnect);
+  RUN_TEST(test_ignition_off_without_burst_keeps_30_s);
+  RUN_TEST(test_burst_hold_is_forgotten_by_other_activity_and_next_ignition);
   RUN_TEST(test_vehicle_off_hold_not_applied_if_never_on);
   RUN_TEST(test_vehicle_off_hold_is_forgotten_after_sleep);
   RUN_TEST(test_vehicle_off_hold_with_activity_during_hold);

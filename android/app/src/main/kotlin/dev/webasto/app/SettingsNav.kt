@@ -5,7 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 // The pages of the tab Einstellungen: the list (Home) and one detail page per row. No secrets live here.
-enum class SettingsPage { Home, Units, Access, Setup, Tx, Victron, Log, Firmware, Forwarding, Display, About }
+enum class SettingsPage { Home, Units, Access, Setup, Tx, Victron, Log, Firmware, Forwarding, HomeNet, Display, About }
 
 // Pages that do not exist in demo mode (the demo unit has no keys, no provisioning, no console, no update).
 fun SettingsPage.inDemo(): Boolean = this !in setOf(SettingsPage.Access, SettingsPage.Setup, SettingsPage.Victron, SettingsPage.Log, SettingsPage.Firmware)

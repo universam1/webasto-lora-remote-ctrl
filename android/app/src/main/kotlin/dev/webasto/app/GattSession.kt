@@ -109,6 +109,10 @@ class GattSession(
     @Volatile private var retry = true
     // Set while a bulk test drops the link on purpose to change the MTU: the run loop reconnects even without retry.
     @Volatile private var holdRetry = false
+    // Set by the ride-along (keepReconnecting): reconnect without limit, independent of the retry setting and of holdRetry.
+    @Volatile private var rideRetry = false
+    // stop() was the last word: keepReconnecting must not start the run again.
+    @Volatile private var userStopped = false
 
     private val _state = MutableStateFlow<ConnState>(ConnState.Disconnected())
     private val _info = MutableStateFlow<Info?>(null)
@@ -151,16 +155,30 @@ class GattSession(
                 return
             }
             this.retry = retry
-            finishing = false
-            val prev = job
-            // A waiter must not see the Failed of the last run as the result of this one.
-            _state.value = ConnState.Connecting
-            job = scope.launch { prev?.join(); runLoop() }
+            userStopped = false
+            launchRun()
+        }
+    }
+
+    // Under the lock.
+    private fun launchRun() {
+        finishing = false
+        val prev = job
+        // A waiter must not see the Failed of the last run as the result of this one.
+        _state.value = ConnState.Connecting
+        job = scope.launch { prev?.join(); runLoop() }
+    }
+
+    override fun keepReconnecting(on: Boolean) {
+        synchronized(lock) {
+            rideRetry = on
+            val ended = job != null && (job?.isActive != true || finishing)
+            if (on && ended && !closed && !userStopped && _state.value is ConnState.Disconnected) launchRun()
         }
     }
 
     override fun stop(): Job {
-        val j = synchronized(lock) { job }
+        val j = synchronized(lock) { userStopped = true; job }
         j?.cancel()
         return j ?: Job().also { it.complete() }
     }
@@ -198,7 +216,7 @@ class GattSession(
                     teardown(c)
                     val fatal = failure.reason == FailReason.WRONG_PASSPHRASE || failure.reason == FailReason.INCOMPATIBLE_FIRMWARE
                     val failed = ConnState.Failed(failure.reason, failure.message ?: Texts.CONNECT_FAILED)
-                    if (endRun(failed, force = fatal || attempt >= Timing.MAX_ATTEMPTS)) return
+                    if (endRun(failed, force = fatal || (attempt >= Timing.MAX_ATTEMPTS && !rideRetry))) return
                 }
                 val s = Timing.BACKOFF_S[minOf(attempt, Timing.BACKOFF_S.size - 1)]
                 attempt++
@@ -222,7 +240,7 @@ class GattSession(
     // Decides under the lock whether the run ends (no retry, or force); a start() racing with this either sees the retry
     // or begins a new run, never a run that is about to return. failed is the state to leave behind.
     private fun endRun(failed: ConnState.Failed?, force: Boolean = false): Boolean = synchronized(lock) {
-        val end = force || (!retry && !holdRetry)
+        val end = force || (!retry && !holdRetry && !rideRetry)
         if (end) {
             finishing = true
             if (failed != null) _state.value = failed

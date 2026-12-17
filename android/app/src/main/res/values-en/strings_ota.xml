@@ -32,7 +32,7 @@
     <string name="ota_err_not_connected">No connection to the unit.</string>
     <string name="ota_err_role">The role of the unit is unknown.</string>
     <string name="ota_err_wrong_unit">The connected unit has another role than expected.</string>
-    <string name="ota_err_busy">The unit is busy: the heater, the climate controller, a setup, a WLAN update or another transfer is running.</string>
+    <string name="ota_err_busy">The unit is busy: the heater, the climate controller, a setup or another transfer is running.</string>
     <string name="ota_err_refused">The unit refuses the update: wrong role, image too large or not a normal connection.</string>
     <string name="ota_err_image">The unit rejected the image (checksum or format). The running firmware is unchanged.</string>
     <string name="ota_err_memory">The unit has too little free memory.</string>

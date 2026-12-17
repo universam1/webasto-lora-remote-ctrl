@@ -139,7 +139,12 @@ void powerTaskFn(void*) {
   params.activeIdleMs = RX_ACTIVE_IDLE_MS;  // bench: do not wait 10 min for the first sleep
 #endif
 #ifdef RX_VEHICLE_OFF_HOLD_MS
-  params.vehicleOffHoldMs = RX_VEHICLE_OFF_HOLD_MS;  // bench: other wait than 30 s after the ignition went off
+  // bench: other wait after the ignition went off than the defaults (90 s with the advertising burst, else 30 s)
+  params.vehicleOffHoldMs = RX_VEHICLE_OFF_HOLD_MS;
+  params.vehicleOffBurstHoldMs = RX_VEHICLE_OFF_HOLD_MS;
+#endif
+#if !(defined(ENABLE_BLE) && ENABLE_BLE)
+  params.ignitionOffBurst = false;  // no BLE, no advertising burst, no reason for the longer wait
 #endif
 #ifdef RX_PASSIVE_INTERVAL_MS
   params.passiveIntervalMs = RX_PASSIVE_INTERVAL_MS;  // bench: do not wait 12 h for a passive window
@@ -207,6 +212,7 @@ void powerTaskFn(void*) {
 #endif
 
     const wh::PowerOutputs out = policy.step(in);
+    if (out.advBurst) c.advBurstCount.fetch_add(1);  // bleTask restarts the advertising burst
 #ifdef ENABLE_MQTT_CONTROL
     if (out.requestPublish) {
       pubAtRequest = netTaskPublishCount();

@@ -39,6 +39,7 @@ bool provideStatus(uint8_t out[ble::kStatusLen]) {
   wh::SystemSnapshot s;
   if (!ctx().snapshot.read(s)) return false;
   const wh::HeaterSnapshot& h = s.heater;
+  const uint32_t now = millis();
 
   wh::DecodedStatus d;
   d.phase = h.phase;
@@ -46,7 +47,7 @@ bool provideStatus(uint8_t out[ble::kStatusLen]) {
   d.climateActive = s.climateActive;
   d.interiorValid = s.interiorValid;
   d.transportHealthy = h.healthy;
-  d.ignitionOn = h.ignitionOn.seen && h.ignitionOn.v;
+  d.ignitionOn = h.ignitionOn.fresh(now, wh::kIgnitionFreshMs) && h.ignitionOn.v;  // like vehicleOn: no stale "on"
   d.errorCode = h.errorCode;
   d.errorStored = h.errorStored;
   d.assumed = h.phaseAssumed;
@@ -72,7 +73,6 @@ bool provideStatus(uint8_t out[ble::kStatusLen]) {
   x.txDbm = ctx().txDbm.load();
   x.txAuto = ctx().txAuto.load();
   // Fast signals stop when the bus sleeps: only report them while fresh.
-  const uint32_t now = millis();
   if (h.engineRpm.fresh(now, wh::kDriveMaxAgeMs)) x.rpm = h.engineRpm.v;
   if (h.speed_dKmh.fresh(now, wh::kDriveMaxAgeMs)) x.speed_dKmh = h.speed_dKmh.v;
   if (h.fuelLevel_l.seen && h.fuelLevel_l.v != ble::kFuelUnknown) x.fuelLevel_l = h.fuelLevel_l.v;
@@ -120,6 +120,7 @@ void bleTaskFn(void*) {
   Ctx& c = ctx();
   rt::LoopTimer timer(kPeriodMs);
   bool fast = false;
+  uint32_t lastBurst = c.advBurstCount.load();
   for (;;) {
     const uint32_t now = millis();
     const bool wanted = c.bleWanted.load();
@@ -131,6 +132,14 @@ void bleTaskFn(void*) {
       blelog::logln(g_ble.start() ? "[ble] started" : "[ble] start failed");
     }
     g_ble.service(now);
+    const uint32_t burst = c.advBurstCount.load();
+    if (burst != lastBurst) {
+      lastBurst = burst;
+      if (g_ble.running() && !g_ble.connected()) {
+        g_ble.restartBurst(now);
+        blelog::logln("[ble] advertising burst (ignition off)");
+      }
+    }
     victronService(now, g_ble.running(), g_ble.connected());
     prov::service(g_ble, now);
     rt::CmdEvent ev;

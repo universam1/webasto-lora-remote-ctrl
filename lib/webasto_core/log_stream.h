@@ -106,7 +106,7 @@ constexpr size_t kConsoleMax = 32;  // longest accepted command line, with the t
 // Checks a console line from BLE against the serial commands and writes it normalised (trimmed, lower case, single
 // spaces, 0 terminated) into out. Same commands as the serial console, except "sleep": a connected phone keeps the
 // receiver awake, so it would do nothing.
-//   status | can | can wake | update | txpower <min|std|power|auto|2..20>
+//   status | can | can wake | txpower <min|std|power|auto|2..20>
 inline bool parseConsole(const uint8_t* d, size_t n, char* out, size_t outMax) {
   if (outMax < kConsoleMax) return false;
   size_t w = 0;
@@ -128,8 +128,7 @@ inline bool parseConsole(const uint8_t* d, size_t n, char* out, size_t outMax) {
     out[w++] = c;
   }
   out[w] = 0;
-  if (strcmp(out, "status") == 0 || strcmp(out, "can") == 0 || strcmp(out, "can wake") == 0 ||
-      strcmp(out, "update") == 0)
+  if (strcmp(out, "status") == 0 || strcmp(out, "can") == 0 || strcmp(out, "can wake") == 0)
     return true;
   if (strncmp(out, "txpower ", 8) == 0) {
     const char* a = out + 8;

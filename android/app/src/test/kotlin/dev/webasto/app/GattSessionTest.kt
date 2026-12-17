@@ -189,16 +189,6 @@ class GattSessionTest {
     }
 
     @Test
-    fun theUpdateWaitsFiveMinutes() = runTest {
-        val rx = FakeReceiver(k).also { it.silentOps.add(Proto.OP_UPDATE) }
-        val s = session(rx)
-        ready(s)
-        val t0 = currentTime
-        assertEquals(CommandFailure.TIMEOUT, s.command(Cmd.update()).failure)
-        assertEquals(300_000L, currentTime - t0)
-    }
-
-    @Test
     fun aFailedStageCarriesTheDeviceCode() = runTest {
         val rx = FakeReceiver(k)
         rx.handler = { _, id, _ -> rx.result(id, Stage.QUEUED); rx.result(id, Stage.FAILED, CmdResult.UNSUPPORTED); true }
@@ -557,11 +547,11 @@ class GattSessionTest {
     fun aLinkDropAfterTheCommitIsAnUnconfirmedCommit() = runTest {
         val rx = FakeReceiver(k)
         rx.handler = { op, id, _ ->
-            if (op == Proto.OP_NET_COMMIT) { rx.dropLink(); true } else { rx.result(id, Stage.DONE, CmdResult.OK); true }
+            if (op == Proto.OP_PROV_COMMIT) { rx.dropLink(); true } else { rx.result(id, Stage.DONE, CmdResult.OK); true }
         }
         val s = session(rx)
         ready(s)
-        val o = s.setup(listOf(Setup.buildNetCommit(s.nextCmdId())))
+        val o = s.setup(listOf(Setup.buildCommit(s.nextCmdId())))
         assertEquals(listOf(SetupVerdict.NO_ANSWER), o.verdicts)
         assertTrue(o.unconfirmedCommit)
         // the normal reconnect runs
@@ -725,5 +715,96 @@ class GattSessionTest {
         // the screen's retry is still on
         rx.dropAndRecover(s)
         assertEquals(3, rx.connects)
+    }
+
+    @Test
+    fun theRideHoldKeepsReconnectingBeyondTheEightAttemptsEvenForARunWithoutRetry() = runTest {
+        val rx = FakeReceiver(k)
+        val s = session(rx)
+        s.start(retry = false)
+        s.awaitReady()
+        s.keepReconnecting(true)
+        rx.connectFailures = 1000
+        rx.dropLink()
+        advanceTimeBy(600_000)
+        assertTrue(rx.connects > 9, "connects: ${rx.connects}")
+        assertTrue(s.state.value !is ConnState.Failed, "${s.state.value}")
+        rx.connectFailures = 0
+        s.awaitReady()
+        assertTrue(s.state.value is ConnState.Ready)
+    }
+
+    @Test
+    fun turningTheRideHoldOffGivesBackTheRetrySettingOfTheRun() = runTest {
+        val rx = FakeReceiver(k)
+        val s = session(rx)
+        s.start(retry = false)
+        s.awaitReady()
+        s.keepReconnecting(true)
+        rx.dropAndRecover(s)
+        assertEquals(2, rx.connects)
+        s.keepReconnecting(false)
+        rx.dropLink()
+        runCurrent()
+        assertEquals(ConnState.Disconnected(), s.state.value)
+        advanceTimeBy(60_000)
+        assertEquals(2, rx.connects)
+    }
+
+    @Test
+    fun theRideHoldDoesNotTurnOffTheRetryOfAScreen() = runTest {
+        val rx = FakeReceiver(k)
+        val s = session(rx)
+        s.start(retry = true)
+        s.awaitReady()
+        s.keepReconnecting(true)
+        s.keepReconnecting(false)
+        rx.dropAndRecover(s)
+        assertEquals(2, rx.connects)
+    }
+
+    @Test
+    fun theRideHoldStartsARunThatEndedWithoutRetryAgain() = runTest {
+        val rx = FakeReceiver(k)
+        val s = session(rx)
+        s.start(retry = false)
+        s.awaitReady()
+        rx.dropLink()
+        runCurrent()
+        assertEquals(ConnState.Disconnected(), s.state.value)
+        s.keepReconnecting(true)
+        s.awaitReady()
+        assertEquals(2, rx.connects)
+        // the run keeps the retry it had: without the hold the next drop ends it
+        s.keepReconnecting(false)
+        rx.dropLink()
+        runCurrent()
+        assertEquals(ConnState.Disconnected(), s.state.value)
+        advanceTimeBy(60_000)
+        assertEquals(2, rx.connects)
+    }
+
+    @Test
+    fun theRideHoldDoesNotUndoAUserStop() = runTest {
+        val rx = FakeReceiver(k)
+        val s = session(rx)
+        ready(s)
+        s.stop().join()
+        s.keepReconnecting(true)
+        advanceTimeBy(60_000)
+        assertEquals(1, rx.connects)
+        assertEquals(ConnState.Disconnected(), s.state.value)
+    }
+
+    @Test
+    fun aFatalFailureStillEndsTheRunUnderTheRideHold() = runTest {
+        val rx = FakeReceiver(ByteArray(32) { 9 })
+        val s = session(rx)
+        s.start(retry = false)
+        s.keepReconnecting(true)
+        val f = s.state.first { it is ConnState.Failed } as ConnState.Failed
+        assertEquals(FailReason.WRONG_PASSPHRASE, f.reason)
+        advanceTimeBy(60_000)
+        assertEquals(1, rx.connects)
     }
 }

@@ -1,7 +1,8 @@
 #pragma once
-// Short advertising interval right after BLE starts (ignition, Active), so a phone that scans with a low duty cycle
-// finds the receiver within one scan window. It ends with the first connection or after kBurstMs, then the slow
-// interval applies. Pure logic, no NimBLE: the owner task asks tick() and applies the interval.
+// Short advertising interval right after BLE starts (ignition, Active) and again when the ignition goes off with no
+// client connected (power_policy.h, advBurst), so a phone that scans with a low duty cycle finds the receiver within one
+// scan window. It ends with the first connection or after kBurstMs, then the slow interval applies. Pure logic, no
+// NimBLE: the owner task asks tick() and applies the interval.
 #include <stdint.h>
 
 namespace ble {

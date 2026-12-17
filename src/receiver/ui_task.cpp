@@ -224,7 +224,7 @@ void handleSerialLine(char* line) {
     return;
   }
   if (strcasecmp(cmd, "txpower") != 0) {
-    Serial.println("Commands: status | can | can wake | txpower <2..20>|min|std|power|auto | sleep | update");
+    Serial.println("Commands: status | can | can wake | txpower <2..20>|min|std|power|auto | sleep");
     return;
   }
   const char* arg = strtok(nullptr, " \t");

@@ -12,11 +12,11 @@ Install the Android app from `webasto-app.apk` on the latest GitHub release. Bui
 
 ## What it does
 
-- Heat on and heat off from the sender, the app, the receiver's button menu or Home Assistant. Over CAN the heater's roof unit chooses the run time.
+- Heat on and heat off from the sender, the app or the receiver's button menu. Over CAN the heater's roof unit chooses the run time.
 - Climate sessions: set a target of 10 to 24 °C and a duration of up to 8 h, and the controller starts the heater whenever the interior temperature falls below the target. It keeps a minimum pause of 2 min, backs off after failed starts and stops below a voltage limit.
-- Live status over LoRa, BLE and MQTT: heater phase, power, fuel rate, coolant, interior and outside temperature, starter battery and board battery voltage and error code. BLE and MQTT also carry the vehicle values read from the CAN bus, such as engine speed, vehicle speed, pedals, doors and fuel level.
+- Live status over LoRa and BLE: heater phase, power, fuel rate, coolant, interior and outside temperature, starter battery and board battery voltage and error code. BLE also carries the vehicle values read from the CAN bus, such as engine speed, vehicle speed, pedals, doors and fuel level.
 - The Android app with history charts, a trip logbook, a climate dial and a demo mode that works without hardware. It follows the phone language (German or English).
-- Home Assistant autodiscovery and a ready-made dashboard ([homeassistant/](homeassistant/README.md)).
+- The boards have no WiFi. The phone is the uplink: the app sets the receiver's clock, updates both boards over Bluetooth, relays the status to MQTT and writes finished journeys to Nextcloud. Detail in [docs/mqtt-ha.md](docs/mqtt-ha.md) and [android/app/README.md](android/app/README.md).
 - AES-128-CTR encryption on every LoRa packet. BLE has no pairing; the app authenticates with a passphrase and every frame is sealed with AES-GCM.
 - Ventilation is not available over CAN. The `receiver_wbus` environment builds the older W-BUS transport.
 
@@ -40,7 +40,7 @@ Pins and schematics are in [docs/hw/](docs/hw/README.md). The board has no 32 kH
 
    Both are ESP-IDF builds (Arduino as a component). A clean build takes 2 to 9 min. Flash both boards whenever the LoRa packet layout changes (protocol v7, see [docs/protocol.md](docs/protocol.md)).
 
-3. Set up both boards from the app ([docs/ble.md](docs/ble.md), section Provisioning). Enter one passphrase under Einstellungen, Zugang. On each board open the menu item Einrichten, then in the app card "Gerät einrichten" (the board selected at the top of Einstellungen, associated first) type the 10 character code from the display and send the keys, the WLAN and, for the receiver, MQTT. Both boards get the same LoRa key and BLE key from the passphrase. A board that is not set up uses random keys and reaches nothing.
+3. Set up both boards from the app ([docs/ble.md](docs/ble.md), section Provisioning). Enter one passphrase under Einstellungen, Zugang. On each board open the menu item Einrichten, then in the app card "Gerät einrichten" (the board selected at the top of Einstellungen, associated first) type the 10 character code from the display and send the keys. Both boards get the same LoRa key and BLE key from the passphrase. A board that is not set up uses random keys and reaches nothing.
 
 4. For a first test on the vehicle, add `-D CAN_ALLOW_TX=0` to the receiver build flags. The receiver then listens only and transmits nothing on the bus.
 
@@ -55,12 +55,12 @@ Host unit tests need no hardware: `tools/run_native_tests.sh`. The Android tests
 | Task architecture, climate controller, sender and receiver UI, build flags | [docs/firmware.md](docs/firmware.md) |
 | LoRa packet format (protocol v7) | [docs/protocol.md](docs/protocol.md) |
 | Frequency, TX power, encryption | [docs/radio.md](docs/radio.md) |
-| Sleep states, WiFi, current measurements, battery life | [docs/power.md](docs/power.md) |
+| Sleep states, current measurements, battery life | [docs/power.md](docs/power.md) |
 | Heater control over CAN | [docs/can/webasto.md](docs/can/webasto.md) |
 | Vehicle signals, overrun, BAP | [docs/can/komfort.md](docs/can/komfort.md) |
 | W-BUS transport and bench simulator | [docs/wbus.md](docs/wbus.md) |
 | BLE service, authentication, Android app | [docs/ble.md](docs/ble.md) |
-| MQTT topics and Home Assistant discovery | [docs/mqtt-ha.md](docs/mqtt-ha.md) |
+| MQTT relay by the app and the Home Assistant entities | [docs/mqtt-ha.md](docs/mqtt-ha.md) |
 | Pins, board, CAN module, dashboard case | [docs/hw/](docs/hw/README.md) |
 | Planned work and open questions | [docs/ideas.md](docs/ideas.md) |
 

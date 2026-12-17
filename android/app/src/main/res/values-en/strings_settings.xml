@@ -84,32 +84,17 @@
 
     <!-- Einrichten -->
     <string name="settings_setup">Set up device</string>
-    <string name="settings_setup_intro">New device: associate it under Devices first and select it in the list, fill in everything, choose Setup in the device menu and enter the code below (2 minutes). To change WiFi and MQTT of a connected device that is already set up, use “Apply WiFi and MQTT”, no code needed.</string>
+    <string name="settings_setup_intro">New device: associate it under Devices first and select it in the list, choose Setup in the device menu and enter the code below (2 minutes).</string>
     <string name="settings_setup_keys_both">The BLE and LoRa keys of the stored passphrase are sent along. Every device gets the same keys.</string>
     <string name="settings_setup_keys_ble">Only the BLE key is stored. Save the passphrase under Access once more so the LoRa key is sent too.</string>
     <string name="settings_setup_keys_none">No passphrase stored: the keys on the device stay unchanged. Generate or enter a passphrase under Access and save it to set them.</string>
-    <string name="settings_wifi_1">WiFi 1 (WPA2-Enterprise)</string>
-    <string name="settings_wifi_2">WiFi 2</string>
-    <string name="settings_wifi_3">WiFi 3</string>
-    <string name="settings_ssid">SSID</string>
-    <string name="settings_user">User</string>
-    <string name="settings_anonymous">Anonymous identity</string>
-    <string name="settings_password">Password</string>
-    <string name="settings_mqtt_title">MQTT</string>
-    <string name="settings_broker">Broker</string>
-    <string name="settings_setup_net_hint">Empty fields are not sent and leave the value on the device unchanged. MQTT applies to the receiver only.</string>
-    <string name="settings_setup_net_hint_sender">The sender uses the WiFi only for firmware updates. Empty fields are not sent and leave the value on the device unchanged.</string>
     <string name="settings_setup_code">Setup code (10 characters from the display, upper or lower case)</string>
     <string name="settings_setup_run">Set up</string>
-    <string name="settings_setup_net_apply">Apply WiFi and MQTT</string>
     <string name="settings_setup_clear">Erase everything on the device</string>
     <string name="settings_cancel">Cancel</string>
     <string name="settings_clear_title">Erase everything on the device?</string>
-    <string name="settings_clear_text">All stored keys, WiFi and MQTT data are erased from the device. The device restarts and then has no keys, no WiFi and no MQTT. It can then only be reached through a new setup (Setup in the device menu).</string>
+    <string name="settings_clear_text">All stored keys are erased from the device. The device restarts and then has no keys. It can then only be reached through a new setup (Setup in the device menu).</string>
     <string name="settings_clear_ok">Erase</string>
-    <string name="settings_net_title">Apply WiFi and MQTT?</string>
-    <string name="settings_net_text">The device stores the values and restarts. The keys stay unchanged.</string>
-    <string name="settings_net_ok">Apply</string>
 
     <!-- Victron -->
     <string name="settings_victron">Victron SmartSolar</string>
@@ -122,19 +107,14 @@
     <string name="settings_log">Log and console</string>
     <string name="settings_log_start">Start log</string>
     <string name="settings_log_stop">Stop log</string>
-    <string name="settings_log_console">Console command (status, can, can wake, update, txpower)</string>
+    <string name="settings_log_console">Console command (status, can, can wake, txpower)</string>
     <string name="settings_log_send">Send command</string>
     <string name="settings_log_filter">Filter (tag, e.g. can)</string>
-    <string name="settings_log_hint">The receiver stays awake while the log runs. The console takes only commands the device knows: status, can, can wake, update and txpower (min, std, power, auto or 2 to 20).</string>
+    <string name="settings_log_hint">The receiver stays awake while the log runs. The console takes only commands the device knows: status, can, can wake and txpower (min, std, power, auto or 2 to 20).</string>
 
     <!-- Firmware -->
     <string name="settings_firmware">Firmware</string>
     <string name="settings_firmware_info">%1$s, firmware %2$s</string>
-    <string name="settings_firmware_run">Update to the latest version</string>
-    <string name="settings_firmware_hint">The device downloads the latest version from GitHub over a WiFi network that is set up.</string>
-    <string name="settings_firmware_title">Update firmware?</string>
-    <string name="settings_firmware_text">The device downloads the latest version from GitHub. It needs a WiFi network that is set up, with internet access in range. The heater must be off. The device restarts afterwards.</string>
-    <string name="settings_firmware_ok">Update</string>
 
     <!-- Sendeleistung -->
     <string name="settings_tx_device">Connected device: %1$s</string>
@@ -177,25 +157,14 @@
     <string name="settings_msg_code_missing">Setup code missing: start Setup in the device menu and enter the code from its display</string>
     <string name="settings_msg_code_chars">Setup code: %1$s not allowed (allowed: A to Z without I and O, 2 to 9)</string>
     <string name="settings_msg_code_length">Setup code: %1$d of %2$d characters</string>
-    <string name="settings_msg_ssid_missing">WiFi %1$d: SSID missing</string>
-    <string name="settings_msg_broker_missing">MQTT: broker missing</string>
-    <string name="settings_msg_port">MQTT: port 1 to 65535</string>
-    <string name="settings_msg_too_long">%1$s: %2$s is longer than %3$d bytes</string>
-    <string name="settings_msg_nothing_entered">Nothing entered to set up.</string>
+    <string name="settings_msg_nothing_entered">Nothing to send: save a passphrase under Access first.</string>
     <string name="settings_msg_victron_hex">Victron key: exactly 32 hex characters (0 to 9, A to F)</string>
     <string name="settings_msg_victron_zero">Victron key: all zeros is invalid</string>
     <string name="settings_msg_victron_missing">Victron key missing. To remove it, choose “Clear Victron key”.</string>
     <string name="settings_label_lora">LoRa key</string>
     <string name="settings_label_ble">BLE key</string>
-    <string name="settings_label_wifi">WiFi %1$d</string>
-    <string name="settings_label_mqtt">MQTT</string>
     <string name="settings_label_victron">Victron key</string>
     <string name="settings_label_clear">Erase</string>
-    <string name="settings_limit_ssid">SSID</string>
-    <string name="settings_limit_user">User</string>
-    <string name="settings_limit_password">Password</string>
-    <string name="settings_limit_anonymous">Anonymous identity</string>
-    <string name="settings_limit_broker">Broker</string>
     <string name="settings_msg_connecting">Connecting to the device …</string>
     <string name="settings_msg_connect_failed">Connection failed: %1$s</string>
     <string name="settings_msg_code_wrong">Wrong code or device not in setup mode</string>
@@ -205,17 +174,11 @@
     <string name="settings_msg_step_failed">%1$s: %2$s</string>
     <string name="settings_msg_apply_failed">Applying failed: %1$s</string>
     <string name="settings_msg_unconfirmed_setup">No confirmation from the device. It may have restarted, in which case the values are applied.</string>
-    <string name="settings_msg_unconfirmed_net">No confirmation from the device. It may have restarted.</string>
     <string name="settings_msg_setup_done">Done. The device restarts.</string>
-    <string name="settings_msg_net_done">Applied. The device restarts.</string>
-    <string name="settings_msg_clear_done">All erased. The device restarts without keys, WiFi and MQTT. Set it up again to connect (Setup in the device menu).</string>
-    <string name="settings_msg_mqtt_skipped">MQTT was skipped, it applies to the receiver only.</string>
-    <string name="settings_msg_no_keys_sent">Note: no keys were sent, the device keeps its old ones. Save the passphrase under Access and set it up again.</string>
-    <string name="settings_msg_nothing_to_send">Nothing to send: MQTT applies to the receiver only.</string>
+    <string name="settings_msg_clear_done">All erased. The device restarts without keys. Set it up again to connect (Setup in the device menu).</string>
     <string name="settings_msg_device_busy">Device busy (heater running or setup open). Try again later.</string>
     <string name="settings_msg_not_connected">Not connected.</string>
     <string name="settings_msg_connect_first_send">Connect first, then send.</string>
-    <string name="settings_msg_connect_first_apply">Connect first, then apply.</string>
     <string name="settings_msg_no_unit">Associate a unit under Devices first.</string>
     <string name="settings_msg_no_key">No passphrase stored.</string>
     <string name="settings_msg_wrong_role">The device reports another role than the association. Check the association.</string>
@@ -229,16 +192,7 @@
     <string name="settings_msg_victron_cleared">Victron key cleared.</string>
     <string name="settings_msg_victron_rejected">Victron key rejected: only the receiver accepts it, and it must not be all zeros.</string>
     <string name="settings_msg_victron_not_stored">The device could not store the Victron key.</string>
-    <string name="settings_msg_fw_sending">Sending command …</string>
-    <string name="settings_msg_fw_running">Running, this can take up to 5 minutes</string>
-    <string name="settings_msg_fw_installed">Installed. The device restarts in about 2 s.</string>
-    <string name="settings_msg_fw_up_to_date">Already up to date</string>
-    <string name="settings_msg_fw_no_network">No set-up WiFi in range, or none set up (under “Set up device”)</string>
-    <string name="settings_msg_fw_busy">Device busy (heater running, a command or a setup in progress)</string>
-    <string name="settings_msg_fw_timeout">WiFi or download timed out</string>
-    <string name="settings_msg_fw_failed">Download or installation failed, the device keeps its current firmware</string>
-    <string name="settings_msg_fw_other">%1$s: %2$s</string>
-    <string name="settings_msg_console_refused">Only status, can, can wake, update and txpower are allowed.</string>
+    <string name="settings_msg_console_refused">Only status, can, can wake and txpower are allowed.</string>
     <string name="settings_msg_cmd_running">A command is still running</string>
     <string name="settings_msg_timeout">Timed out</string>
     <string name="settings_msg_disconnected">Link dropped</string>
@@ -267,8 +221,6 @@
 
     <!-- Liste und Seiten -->
     <string name="settings_back">Back</string>
-    <string name="settings_expand">Expand</string>
-    <string name="settings_collapse">Collapse</string>
     <string name="settings_group_connection">Connection</string>
     <string name="settings_group_device">On the device</string>
     <string name="settings_device_demo_short">Demo mode on</string>
@@ -281,7 +233,7 @@
     <string name="settings_tx_current">now %1$d dBm</string>
     <string name="settings_tx_offline">Not connected: the power can only be changed on a connected unit.</string>
     <string name="settings_tx_mode_fixed">Fixed</string>
-    <string name="settings_setup_sum">New device, WiFi and MQTT</string>
+    <string name="settings_setup_sum">New device, set keys</string>
     <string name="settings_setup_target">Target: %1$s</string>
     <string name="settings_victron_sum">Key for the SmartSolar</string>
     <string name="settings_log_sum_on">Running</string>

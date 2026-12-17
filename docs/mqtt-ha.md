@@ -1,13 +1,23 @@
 # MQTT and Home Assistant
 
-The receiver build publishes its state to an MQTT broker and accepts commands from it. Home Assistant finds the entities through MQTT discovery and shows `FW_VERSION` as the device software version. The sender has no MQTT. The code is `lib/common/mqtt_client.*`, `mqtt_codec.h`, `mqtt_discovery.h` and `net_task.*`; the host tests are in `test/test_mqtt_codec/`. The Lovelace dashboard is described in `homeassistant/README.md`.
+The firmware has no WiFi and no MQTT ([firmware.md](firmware.md), section Build without WiFi). The phone is the uplink: after a visit the Android app publishes the receiver's status to the broker (`MqttRelay`, setup and limits in [android/app/README.md](../android/app/README.md), section Forwarding).
 
-## Current facts
+## Relay by the app
+
+- Topics, retained, QoS 1, below the topic base (default `webasto/receiver`): `state`, `mode/state`, `temperature/state` and `power/state`. The payloads are the ones described under "Topics published by the receiver" and "State JSON fields" below, built from the BLE Status. The app publishes only while it is connected to the receiver, so the data is as old as the last visit.
+- The app publishes no discovery messages, no `availability` topic and no last will, and it does not subscribe: no MQTT command reaches the heater. Home Assistant entities exist only when their discovery messages are on the broker already (retained from the former WiFi firmware) or are written by hand. The dashboard is described in `homeassistant/README.md`.
+- The connection is MQTT 3.1.1 over plain TCP or TLS with a host name check.
+
+## Former firmware code (not built)
+
+No environment builds the code the rest of this file describes; the sources stay in the tree behind `WEBASTO_NO_WIFI`, and `ENABLE_MQTT_CONTROL` excludes that flag. Built with `ENABLE_MQTT_CONTROL`, the receiver published its state to an MQTT broker and accepted commands from it. Home Assistant found the entities through MQTT discovery and showed `FW_VERSION` as the device software version. The sender has no MQTT. The code is `lib/common/mqtt_client.*`, `mqtt_codec.h`, `mqtt_discovery.h` and `net_task.*`; the host tests are in `test/test_mqtt_codec/`.
+
+## Facts of the unbuilt code
 
 ### Build and setup
 
-- MQTT is compiled in with `-D ENABLE_MQTT_CONTROL=1` (set in `[env:receiver]`). `-D MQTT_ENABLE_DIAGNOSTIC_SENSORS=1` adds the diagnostic topics and entities and is set there too. `MQTT_ENABLE_OTA` is commented out.
-- Broker and WiFi values come only from an NVS record (namespace `sec`, key `net`, read by `secrets::net()`), written by the setup from the app ([ble.md](ble.md), section Provisioning). A receiver that is not set up has no WiFi and no MQTT and logs `[secrets] WiFi and MQTT not set up`. The client id `MQTT_CLIENT_ID` is a build value (default `webasto_receiver` in `include/project_config.h`).
+- MQTT is compiled in with `-D ENABLE_MQTT_CONTROL=1` (set by no environment). `-D MQTT_ENABLE_DIAGNOSTIC_SENSORS=1` adds the diagnostic topics and entities. `MQTT_ENABLE_OTA` is commented out.
+- Broker and WiFi values come only from an NVS record (namespace `sec`, key `net`, read by `secrets::net()`), written by ProvSet types 3 and 4, which the current firmware refuses ([ble.md](ble.md), section Provisioning). A receiver that is not set up has no WiFi and no MQTT and logs `[secrets] WiFi and MQTT not set up`. The client id `MQTT_CLIENT_ID` is a build value (default `webasto_receiver` in `include/project_config.h`).
 - The topic base is `MQTT_TOPIC_BASE` (default `webasto/receiver`) and the discovery prefix is `MQTT_DISCOVERY_PREFIX` (default `homeassistant`). All topics below are relative to the base.
 - The connection is plain TCP, no TLS. The port is set in the setup; the port field of the app defaults to 1883.
 - WiFi can join one WPA2-Enterprise (PEAP) network and two WPA2-PSK networks, strongest visible known network first. Connect timeouts, back-off and fast reconnect are in `docs/power.md`, section "WiFi connect and recovery".
@@ -26,8 +36,6 @@ The receiver build publishes its state to an MQTT broker and accepts commands fr
 - There is no OTA update. The receiver is flashed over USB.
 
 ### Topics published by the receiver
-
-The Android app publishes `state`, `mode/state`, `temperature/state` and `power/state` to the same topics after each visit (retained), built from the BLE Status, so the entities keep working while the receiver has no WiFi. It sends no discovery and no `availability`. Setup: `android/app/README.md`.
 
 | Topic | Payload | Retained | When |
 | --- | --- | --- | --- |

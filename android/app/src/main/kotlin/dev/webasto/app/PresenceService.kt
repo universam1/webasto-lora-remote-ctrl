@@ -46,7 +46,7 @@ class PresenceService : CompanionDeviceService() {
         } catch (e: Exception) {
             VisitService.running.set(false)
             AppLog.add(this, "FGS_DENIED ${e.javaClass.simpleName}: ${e.message}")
-            val store = RoomStore(AppDb.get(this).log())
+            val store = RoomStore(AppDb.get(this).log(), HomeSource.of(this))
             thread { store.addVisit(Visit(address, System.currentTimeMillis(), null, null, false, Texts.FGS_DENIED)) }
         }
     }

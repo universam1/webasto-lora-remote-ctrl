@@ -30,7 +30,6 @@ object WebastoIcons {
     )
     val Chevron = icon("chevron", "M9 6l6 6-6 6")
     val Back = icon("back", "M19 12H5M11 6l-6 6 6 6")
-    val Expand = icon("expand", "M6 9l6 6 6-6")
     val Link = icon("link", "M7 7l10 10-5 5V2l5 5L7 17")
     val Key = icon("key", circle(15f, 8.5f, 4.5f), "M11.3 11.3L4 18.5V21h2.5v-2h2v-2h2l1.6-1.6")
     val Sliders = icon("sliders", "M4 7h9M17 7h3M4 17h3M11 17h9", circle(15f, 7f, 2f), circle(9f, 17f, 2f))

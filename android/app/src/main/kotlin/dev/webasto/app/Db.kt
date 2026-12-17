@@ -14,6 +14,9 @@ import androidx.room.Transaction
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
+import webasto.logbook.HomeContext
+import webasto.logbook.HomeFlags
+import webasto.logbook.HomeMarked
 import webasto.logbook.TripMerge
 import webasto.protocol.Trip
 
@@ -81,13 +84,14 @@ abstract class LogDao {
     @Insert
     abstract fun insertVisit(visit: VisitEntity)
 
-    // Load, merge, replace in one transaction.
+    // Load, merge (stored home flags stay), set the home flags that the phone decides now, replace; one transaction.
     @Transaction
-    open fun mergeTrips(receiver: String, incoming: List<Trip>): Int {
+    open fun mergeTrips(receiver: String, incoming: List<Trip>, home: HomeContext?): HomeMarked {
         val merged = TripMerge.merge(trips(receiver).map { it.toTrip() }, incoming)
+        val marked = HomeFlags.mark(merged, home)
         deleteTrips(receiver)
-        insertTrips(merged.map { it.toEntity(receiver) })
-        return merged.size
+        insertTrips(marked.trips.map { it.toEntity(receiver) })
+        return marked
     }
 
     // The trips of one receiver, newest first.
@@ -160,7 +164,10 @@ abstract class AppDb : RoomDatabase() {
     }
 }
 
-class RoomStore(private val dao: LogDao) : VisitStore {
-    override fun mergeTrips(receiver: String, incoming: List<Trip>): Int = dao.mergeTrips(receiver, incoming)
+class RoomStore(private val dao: LogDao, private val home: HomeSource) : VisitStore {
+    override fun mergeTrips(receiver: String, incoming: List<Trip>, ignitionOn: Boolean?): Int =
+        home.merge(dao, receiver, incoming, ignitionOn).total
+    override fun mergeForRide(receiver: String, incoming: List<Trip>, ignitionOn: Boolean?): Merged =
+        home.merge(dao, receiver, incoming, ignitionOn)
     override fun addVisit(visit: Visit) = dao.insertVisit(visit.toEntity())
 }

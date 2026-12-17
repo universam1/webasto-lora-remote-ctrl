@@ -55,7 +55,7 @@ class TripsState(
 
 class HistoryStats(val size: Int, val remote: Int, val firstMs: Long?)
 
-fun interface TripSink { fun merge(receiver: String, trips: List<Trip>) }
+fun interface TripSink { fun merge(receiver: String, trips: List<Trip>, ignitionOn: Boolean?) }
 
 // Keeps the history of the watched unit while the app lives, whichever tab is open.
 // Per connection: the live statuses become samples; after the first fresh status of a receiver the history download
@@ -331,7 +331,7 @@ class HistorySync(
         _trips.value = TripsState(TripsKind.LOADING)
         when (val r = session.trips()) {
             is TripsResult.Ok -> {
-                if (key != DEMO_KEY) withContext(io) { runCatching { tripSink.merge(key, r.trips) }.onFailure { log("TRIPS_SAVE_FAIL ${it.message}") } }
+                if (key != DEMO_KEY) withContext(io) { runCatching { tripSink.merge(key, r.trips, session.status.value?.status?.ignitionOn) }.onFailure { log("TRIPS_SAVE_FAIL ${it.message}") } }
                 _trips.value = TripsState(TripsKind.OK, trips = if (key == DEMO_KEY) r.trips.reversed() else null, atMs = clock())
             }
             is TripsResult.Failed ->
@@ -354,7 +354,7 @@ class HistorySync(
                     sessions = Links.of(app)::session,
                     hold = combine(BulkRunner.of(app).state.map { it.running }, OtaRunner.of(app).state.map { it.active }) { a, b -> a || b },
                     store = RoomHistoryStore(db.history()),
-                    tripSink = TripSink { receiver, trips -> db.log().mergeTrips(receiver, trips) },
+                    tripSink = TripSink { receiver, trips, ignitionOn -> HomeSource.of(app).merge(db.log(), receiver, trips, ignitionOn) },
                     log = { AppLog.add(app, it) },
                 ).also { instance = it }
             }

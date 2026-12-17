@@ -50,7 +50,6 @@ class Cmd(
         fun txPower(dbm: Int) = Cmd(Proto.OP_TX_POWER, dbm) { Commands.txPower(it, dbm) }
         fun txPowerAuto() = Cmd(Proto.OP_TX_POWER, 0) { Commands.txPowerAuto(it) }
         fun timeSet(epochS: Long) = Cmd(Proto.OP_TIME_SET) { Commands.timeSet(it, epochS) }
-        fun update() = Cmd(Proto.OP_UPDATE, timeoutMs = webasto.protocol.Timing.UPDATE_TIMEOUT_MS) { Commands.update(it) }
         fun console(text: String) = Cmd(Proto.OP_CONSOLE) { Commands.console(it, text) }
         fun bulkTest(mode: Int, total: Int, window: Int, timeoutMs: Long) =
             Cmd(Proto.OP_BULK, mode, window, timeoutMs) { Commands.bulkTest(it, mode, total.toLong(), window) }
@@ -135,6 +134,11 @@ interface DeviceSession {
     // only turns retry on; on a finished one it connects again.
     fun start(retry: Boolean = true)
 
+    // The ride-along holds the link: while on, a drop or a failed connect is followed by a reconnect with the usual back-off,
+    // without the limit of attempts, whatever the retry setting is (fatal failures still end the run). A run that ended in
+    // Disconnected (not by stop()) starts again. Turning it off leaves the retry setting as it was.
+    fun keepReconnecting(on: Boolean) {}
+
     // User disconnect: no reconnect. The returned job completes when the link is closed.
     fun stop(): Job
 
@@ -173,7 +177,7 @@ interface DeviceSession {
     suspend fun ota(req: OtaRequest, onPhase: (OtaPhase) -> Unit = {}, onProgress: (Int) -> Unit = {}): OtaResult =
         OtaResult(false, OtaStage.START, BulkFailure.UNSUPPORTED, null, "not supported")
 
-    // Sends ready frames (Setup.setupFrames, netFrames, clearFrames or a single command) one at a time.
+    // Sends ready frames (Setup.setupFrames, clearFrames or a single command) one at a time.
     suspend fun setup(frames: List<ByteArray>): SetupOutcome
 }
 

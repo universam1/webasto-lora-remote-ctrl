@@ -8,18 +8,14 @@ import webasto.protocol.Setup
 import webasto.protocol.SetupError
 import webasto.protocol.SetupErrorKind
 import webasto.protocol.SetupForm
-import webasto.protocol.SetupLimit
 import webasto.protocol.SetupStep
 import webasto.protocol.SetupVerdict
 import webasto.protocol.Stage
 import webasto.protocol.StepKind
-import webasto.protocol.UpdateOutcome
 import webasto.protocol.VictronKeyInput
-import webasto.protocol.updateOutcome
 
-// The flows of the settings cards as plain Kotlin (setup, net change, Victron key, clear and the
-// firmware update). They return message ids with arguments, the screen turns them into text. Secrets only pass
-// through; nothing here logs or stores them.
+// The flows of the settings cards as plain Kotlin (setup, Victron key and clear). They return message ids with
+// arguments, the screen turns them into text. Secrets only pass through; nothing here logs or stores them.
 
 // argc: number of format arguments of the German text, checked against the resources by a test.
 enum class Msg(@StringRes val id: Int, val argc: Int = 0) {
@@ -29,10 +25,6 @@ enum class Msg(@StringRes val id: Int, val argc: Int = 0) {
     CODE_MISSING(R.string.settings_msg_code_missing),
     CODE_CHARS(R.string.settings_msg_code_chars, 1),
     CODE_LENGTH(R.string.settings_msg_code_length, 2),
-    SSID_MISSING(R.string.settings_msg_ssid_missing, 1),
-    BROKER_MISSING(R.string.settings_msg_broker_missing),
-    PORT(R.string.settings_msg_port),
-    TOO_LONG(R.string.settings_msg_too_long, 3),
     NOTHING_ENTERED(R.string.settings_msg_nothing_entered),
     VICTRON_HEX(R.string.settings_msg_victron_hex),
     VICTRON_ZERO(R.string.settings_msg_victron_zero),
@@ -41,15 +33,8 @@ enum class Msg(@StringRes val id: Int, val argc: Int = 0) {
     // labels
     LABEL_LORA(R.string.settings_label_lora),
     LABEL_BLE(R.string.settings_label_ble),
-    LABEL_WIFI(R.string.settings_label_wifi, 1),
-    LABEL_MQTT(R.string.settings_label_mqtt),
     LABEL_VICTRON(R.string.settings_label_victron),
     LABEL_CLEAR(R.string.settings_label_clear),
-    LIMIT_SSID(R.string.settings_limit_ssid),
-    LIMIT_USER(R.string.settings_limit_user),
-    LIMIT_PASSWORD(R.string.settings_limit_password),
-    LIMIT_ANONYMOUS_ID(R.string.settings_limit_anonymous),
-    LIMIT_BROKER(R.string.settings_limit_broker),
 
     // flow progress and results
     CONNECTING(R.string.settings_msg_connecting),
@@ -61,17 +46,11 @@ enum class Msg(@StringRes val id: Int, val argc: Int = 0) {
     STEP_FAILED(R.string.settings_msg_step_failed, 2),
     APPLY_FAILED(R.string.settings_msg_apply_failed, 1),
     UNCONFIRMED_SETUP(R.string.settings_msg_unconfirmed_setup),
-    UNCONFIRMED_NET(R.string.settings_msg_unconfirmed_net),
     SETUP_DONE(R.string.settings_msg_setup_done),
-    NET_DONE(R.string.settings_msg_net_done),
     CLEAR_DONE(R.string.settings_msg_clear_done),
-    MQTT_SKIPPED(R.string.settings_msg_mqtt_skipped),
-    NO_KEYS_SENT(R.string.settings_msg_no_keys_sent),
-    NOTHING_TO_SEND(R.string.settings_msg_nothing_to_send),
     DEVICE_BUSY(R.string.settings_msg_device_busy),
     NOT_CONNECTED(R.string.settings_msg_not_connected),
     CONNECT_FIRST_SEND(R.string.settings_msg_connect_first_send),
-    CONNECT_FIRST_APPLY(R.string.settings_msg_connect_first_apply),
     NO_UNIT(R.string.settings_msg_no_unit),
     NO_KEY(R.string.settings_msg_no_key),
     WRONG_ROLE(R.string.settings_msg_wrong_role),
@@ -88,17 +67,6 @@ enum class Msg(@StringRes val id: Int, val argc: Int = 0) {
     VICTRON_CLEARED(R.string.settings_msg_victron_cleared),
     VICTRON_REJECTED(R.string.settings_msg_victron_rejected),
     VICTRON_NOT_STORED(R.string.settings_msg_victron_not_stored),
-
-    // firmware update
-    FW_SENDING(R.string.settings_msg_fw_sending),
-    FW_RUNNING(R.string.settings_msg_fw_running),
-    FW_INSTALLED(R.string.settings_msg_fw_installed),
-    FW_UP_TO_DATE(R.string.settings_msg_fw_up_to_date),
-    FW_NO_NETWORK(R.string.settings_msg_fw_no_network),
-    FW_BUSY(R.string.settings_msg_fw_busy),
-    FW_TIMEOUT(R.string.settings_msg_fw_timeout),
-    FW_FAILED(R.string.settings_msg_fw_failed),
-    FW_OTHER(R.string.settings_msg_fw_other, 2),
 
     // commands (console, TX power)
     CONSOLE_REFUSED(R.string.settings_msg_console_refused),
@@ -146,7 +114,7 @@ data class Line(val say: List<Say> = emptyList(), val tone: Tone = Tone.NEUTRAL)
     }
 }
 
-// text: the pieces are joined with a blank. invalidField: a field of Setup.validate (ssid0, code, ...) for a form error.
+// text: the pieces are joined with a blank. invalidField: a field of Setup.validate (code, none) for a form error.
 class FlowResult(
     val ok: Boolean,
     val text: List<Say>,
@@ -166,26 +134,10 @@ private fun fail(vararg s: Say, role: Int? = null, busy: Boolean = false, unconf
 
 // ---------- message mapping ----------
 
-private fun limitSay(name: String): Say = say(when (SetupLimit.valueOf(name)) {
-    SetupLimit.SSID -> Msg.LIMIT_SSID
-    SetupLimit.USER -> Msg.LIMIT_USER
-    SetupLimit.PASSWORD -> Msg.LIMIT_PASSWORD
-    SetupLimit.ANONYMOUS_ID -> Msg.LIMIT_ANONYMOUS_ID
-    SetupLimit.BROKER -> Msg.LIMIT_BROKER
-})
-
-// The place of a TOO_LONG error is German in the protocol module ("WLAN 2", "MQTT"); rebuilt here so English reads "WiFi 2".
-private fun placeSay(where: String): Say =
-    if (where.startsWith("WLAN ")) say(Msg.LABEL_WIFI, where.removePrefix("WLAN ").toIntOrNull() ?: 0) else say(Msg.LABEL_MQTT)
-
 fun setupErrorSay(e: SetupError): Say = when (e.kind) {
     SetupErrorKind.CODE_MISSING -> say(Msg.CODE_MISSING)
     SetupErrorKind.CODE_CHARS -> say(Msg.CODE_CHARS, e.args[0])
     SetupErrorKind.CODE_LENGTH -> say(Msg.CODE_LENGTH, e.args[0].toInt(), e.args[1].toInt())
-    SetupErrorKind.SSID_MISSING -> say(Msg.SSID_MISSING, e.args[0].toInt())
-    SetupErrorKind.BROKER_MISSING -> say(Msg.BROKER_MISSING)
-    SetupErrorKind.PORT -> say(Msg.PORT)
-    SetupErrorKind.TOO_LONG -> say(Msg.TOO_LONG, placeSay(e.args[0]), limitSay(e.args[1]), e.args[2].toInt())
     SetupErrorKind.NOTHING -> say(Msg.NOTHING_ENTERED)
     SetupErrorKind.VICTRON_HEX -> say(Msg.VICTRON_HEX)
     SetupErrorKind.VICTRON_ZERO -> say(Msg.VICTRON_ZERO)
@@ -193,8 +145,6 @@ fun setupErrorSay(e: SetupError): Say = when (e.kind) {
 
 fun stepLabel(st: SetupStep): Say = when (st.kind) {
     StepKind.LORA_KEY -> say(Msg.LABEL_LORA)
-    StepKind.WIFI -> say(Msg.LABEL_WIFI, st.slot + 1)
-    StepKind.MQTT -> say(Msg.LABEL_MQTT)
     StepKind.BLE_KEY -> say(Msg.LABEL_BLE)
 }
 
@@ -244,19 +194,6 @@ fun failureSay(o: CommandOutcome): Say = when (o.failure) {
     null -> say(Msg.REASON_FAILED)
 }
 
-// The text of one Result of the firmware update.
-fun updateSay(r: CommandResult): Say = when (updateOutcome(r)) {
-    UpdateOutcome.RUNNING -> say(Msg.FW_RUNNING)
-    UpdateOutcome.INSTALLED -> say(Msg.FW_INSTALLED)
-    UpdateOutcome.UP_TO_DATE -> say(Msg.FW_UP_TO_DATE)
-    UpdateOutcome.NO_NETWORK -> say(Msg.FW_NO_NETWORK)
-    UpdateOutcome.BUSY -> say(Msg.FW_BUSY)
-    UpdateOutcome.TIMEOUT -> say(Msg.FW_TIMEOUT)
-    UpdateOutcome.FAILED -> say(Msg.FW_FAILED)
-    // Sent and Acked are shown by their stage text only.
-    UpdateOutcome.OTHER -> if (r.stage < Stage.DONE) stageSay(r.stage) else say(Msg.FW_OTHER, stageSay(r.stage), resultSay(r.result))
-}
-
 // ---------- links ----------
 
 // Sends ready frames one at a time (DeviceSession and the provisioning connection both do).
@@ -282,8 +219,6 @@ private suspend fun FrameLink.send(frame: ByteArray): SetupVerdict = setup(listO
 
 private fun invalid(e: SetupError) = FlowResult(false, listOf(setupErrorSay(e)), invalidField = e.field)
 
-private fun raw(e: Throwable) = say(Msg.PLAIN, e.message ?: e.javaClass.simpleName)
-
 // The commit of a provisioning connection: the device answers Ok and restarts. A link drop after the Ok is success,
 // a drop without the result is unconfirmed.
 private suspend fun commit(conn: ProvOutcome.Connected, frame: ByteArray, progress: (Say) -> Unit): FlowResult? {
@@ -297,29 +232,19 @@ private suspend fun commit(conn: ProvOutcome.Connected, frame: ByteArray, progre
     }
 }
 
-// Device setup. The form carries the keys (BLE key K and LoRa key) of the stored passphrase, or null.
+// Device setup: sends the keys of the form (BLE key K and LoRa key of the stored passphrase) through the provisioning window.
 suspend fun runSetup(form: SetupForm, connect: suspend (code: String) -> ProvOutcome, progress: (Say) -> Unit = {}): FlowResult {
-    val f = Setup.cleanForm(form)
-    Setup.validate(f).firstOrNull()?.let { return invalid(it) }
+    Setup.validate(form).firstOrNull()?.let { return invalid(it) }
     progress(say(Msg.CONNECTING))
-    val conn = when (val c = connect(Setup.normalizeCode(f.code))) {
+    val conn = when (val c = connect(Setup.normalizeCode(form.code))) {
         is ProvOutcome.Failed -> return FlowResult(false, listOf(c.say), cancelled = c.cancelled)
         is ProvOutcome.Connected -> c
     }
-    val plan = try {
-        Setup.buildSteps(f, conn.role, f.bleKey)
-    } catch (e: IllegalArgumentException) {
-        conn.close()
-        return fail(raw(e), role = conn.role)
-    }
-    if (plan.steps.isEmpty()) {
-        conn.close()
-        return fail(say(Msg.NOTHING_TO_SEND), role = conn.role)
-    }
-    val frames = Setup.setupFrames(plan, conn.link.nextCmdId())
-    for ((i, st) in plan.steps.withIndex()) {
+    val steps = Setup.buildSteps(form)
+    val frames = Setup.setupFrames(steps, conn.link.nextCmdId())
+    for ((i, st) in steps.withIndex()) {
         val label = stepLabel(st)
-        progress(say(Msg.SENDING_STEP, label, i + 1, plan.steps.size))
+        progress(say(Msg.SENDING_STEP, label, i + 1, steps.size))
         val v = conn.link.send(frames[i])
         if (v != SetupVerdict.OK) {
             conn.close()
@@ -327,10 +252,7 @@ suspend fun runSetup(form: SetupForm, connect: suspend (code: String) -> ProvOut
         }
     }
     commit(conn, frames.last(), progress)?.let { return it }
-    val text = mutableListOf(say(Msg.SETUP_DONE))
-    if (plan.skippedMqtt) text.add(say(Msg.MQTT_SKIPPED))
-    if (f.bleKey == null && f.loraKey == null) text.add(say(Msg.NO_KEYS_SENT))
-    return FlowResult(true, text, role = conn.role, sent = plan.steps.map(::stepLabel))
+    return FlowResult(true, listOf(say(Msg.SETUP_DONE)), role = conn.role, sent = steps.map(::stepLabel))
 }
 
 // Clear the device: ProvClear, then ProvCommit.
@@ -350,38 +272,6 @@ suspend fun runClear(code: String, connect: suspend (code: String) -> ProvOutcom
     }
     commit(conn, frames[1], progress)?.let { return it }
     return FlowResult(true, listOf(say(Msg.CLEAR_DONE)), role = conn.role)
-}
-
-// Net change: WLAN and MQTT over the normal connection (NetSet, NetCommit). Keys are never sent. After
-// an Ok commit the device restarts and the link drops; the session reconnects by itself.
-suspend fun runNetChange(form: SetupForm, role: Int, link: FrameLink, progress: (Say) -> Unit = {}): FlowResult {
-    val f = Setup.cleanForm(form)
-    Setup.validateNet(f).firstOrNull()?.let { return invalid(it) }
-    val plan = try {
-        Setup.buildSteps(SetupForm(wifi = f.wifi, mqtt = f.mqtt), role, null)
-    } catch (e: IllegalArgumentException) {
-        return fail(raw(e), role = role)
-    }
-    if (plan.steps.isEmpty()) return fail(say(Msg.NOTHING_TO_SEND), role = role)
-    val frames = Setup.netFrames(plan, link.nextCmdId())
-    for ((i, st) in plan.steps.withIndex()) {
-        val label = stepLabel(st)
-        progress(say(Msg.SENDING_STEP, label, i + 1, plan.steps.size))
-        val v = link.send(frames[i])
-        if (v == SetupVerdict.OK) continue
-        return if (v == SetupVerdict.BUSY) fail(say(Msg.DEVICE_BUSY), role = role, busy = true)
-        else fail(say(Msg.STEP_FAILED, label, verdictSay(v)), role = role)
-    }
-    progress(say(Msg.APPLYING))
-    when (val v = link.send(frames.last())) {
-        SetupVerdict.OK -> {}
-        SetupVerdict.NO_ANSWER -> return fail(say(Msg.UNCONFIRMED_NET), role = role, unconfirmed = true)
-        SetupVerdict.BUSY -> return fail(say(Msg.DEVICE_BUSY), role = role, busy = true)
-        else -> return fail(say(Msg.APPLY_FAILED, verdictSay(v)), role = role)
-    }
-    val text = mutableListOf(say(Msg.NET_DONE))
-    if (plan.skippedMqtt) text.add(say(Msg.MQTT_SKIPPED))
-    return FlowResult(true, text, role = role, sent = plan.steps.map(::stepLabel))
 }
 
 // Victron key plus the check of the card: an empty field must not clear by accident, "clear" does.
@@ -405,20 +295,6 @@ suspend fun runVictron(text: String, clear: Boolean, link: FrameLink, progress: 
     } finally {
         key.fill(0)
     }
-}
-
-// Firmware update (op 0x33): refused locally without a connection. send runs the command and reports every Result.
-suspend fun runUpdate(
-    connected: Boolean,
-    send: suspend (onStage: (CommandResult) -> Unit) -> CommandOutcome,
-    progress: (Say) -> Unit = {},
-): FlowResult {
-    if (!connected) return fail(say(Msg.NOT_CONNECTED))
-    progress(say(Msg.FW_SENDING))
-    val o = send { progress(updateSay(it)) }
-    val r = o.result
-    if (r != null) return FlowResult(updateOutcome(r) == UpdateOutcome.INSTALLED, listOf(updateSay(r)))
-    return fail(failureSay(o))
 }
 
 // Console line of the card: only what the firmware accepts goes out (Commands.normalizeConsole). Null = refused.

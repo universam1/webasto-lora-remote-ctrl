@@ -44,7 +44,7 @@ class SettingsNavTest {
         val offline = availablePages(demo = false, ready = false, receiver = true)
         assertEquals(setOf(SettingsPage.Victron, SettingsPage.Log, SettingsPage.Firmware), (all - offline.toSet()).toSet())
         val demo = availablePages(demo = true, ready = true, receiver = true)
-        assertEquals(listOf(SettingsPage.Units, SettingsPage.Tx, SettingsPage.Forwarding, SettingsPage.Display, SettingsPage.About), demo)
+        assertEquals(listOf(SettingsPage.Units, SettingsPage.Tx, SettingsPage.Forwarding, SettingsPage.HomeNet, SettingsPage.Display, SettingsPage.About), demo)
     }
 
     @Test

@@ -24,6 +24,7 @@
 #include "../webasto_core/ble_profile.h"
 #include "../webasto_core/ble_session.h"
 #include "../webasto_core/bulk_rx.h"
+#include "../webasto_core/conn_idle.h"
 #include "../webasto_core/ota_xfer.h"
 #include "../rt/command_queue.h"
 #include "../rt/commands.h"
@@ -131,6 +132,9 @@ class BleServer {
   void service(uint32_t now);
   // Owner task (same one as service()). Seals and notifies the result to every authenticated link.
   void notifyResult(const rt::CmdEvent& ev);
+  // Receiver, owner task: start the short advertising burst (adv_burst.h) again. Does nothing while a client is
+  // connected or the stack is off.
+  void restartBurst(uint32_t now);
 
   bool connected() const { return connCount_.load() > 0; }
   // millis() of the last connect, authentication or command. 0 if never.
@@ -144,6 +148,7 @@ class BleServer {
   void onSubscribed(uint16_t handle, bool on);
   void onBulkWrite(uint16_t handle, const uint8_t* data, size_t len);
   void onLogSubscribed(uint16_t handle, bool on);
+  void onConnUpdate(uint16_t handle, uint16_t interval, uint16_t latency, uint16_t timeout);
   void touch();
 
  private:
@@ -171,6 +176,8 @@ class BleServer {
     bool logSub = false;
     bool sendStatusNow = false;
     bool prov = false;  // handshake ran with the code key
+    ble::ConnIdle conn;  // connection parameter set of this link
+    std::atomic<uint16_t> updInterval{0};  // last interval the stack reported (host task writes, owner task takes), 0 = none
     ble::auth::Session sess;
   };
 
@@ -188,6 +195,9 @@ class BleServer {
   void handleBulk(ConnSlot& s, const uint8_t* pt, size_t len);
   void bulkOpened(ConnSlot& s, uint8_t tag, rt::CmdEvent& ev);
   void serviceBulk();
+  void serviceConn(uint32_t now);
+  ble::ConnResult requestConn(uint16_t handle, ble::ConnMode mode);
+  void logConnUpdate();
   void closeBulk();
   void logBulkLink(const char* what);
 
@@ -221,6 +231,12 @@ class BleServer {
   size_t infoLen_ = 0;
 
   ble::AdvBurst burst_;  // owner task
+  bool idleEnabled_ = false;  // receiver: idle connection parameters (conn_idle.h)
+  // Last connection update the stack reported (host task writes, service() logs): interval | latency << 16, timeout.
+  std::atomic<uint32_t> updIntervalLatency_{0};
+  std::atomic<uint16_t> updTimeout_{0};
+  std::atomic<uint16_t> updHandle_{0};
+  std::atomic<bool> updNew_{false};
   std::atomic<uint8_t> connCount_{0};
   std::atomic<uint32_t> lastActivity_{0};
   ConnSlot slots_[kMaxConn];

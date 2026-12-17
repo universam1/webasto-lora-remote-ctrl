@@ -16,13 +16,20 @@ class SessionReceiverLink(
     private val owner: LinkOwner,
     private val address: String,
     private val deadline: Deadline,
+    // The wall clock, for the stamps of the Status (epoch ms).
     private val clockMs: () -> Long = System::currentTimeMillis,
     // How long a command of the screen (a download, mostly) may keep the visit waiting before the visit leaves the
     // history and the trips to the screen.
     private val coverWaitMs: Long = COVER_WAIT_MS,
+    // Monotonic, for the age of the Status and the cover wait: the phone's clock may step during a ride (SystemClock.elapsedRealtime).
+    private val monoMs: () -> Long = { System.nanoTime() / 1_000_000 },
 ) : ReceiverLink {
     private var session: DeviceSession? = null
     private var held = false
+
+    // The Status sample sample() saw last and when (monoMs); only the visit thread calls sample().
+    private var seen: StatusSample? = null
+    private var seenAtMs = 0L
 
     private fun <T> bounded(block: suspend () -> T): T = try {
         runBlocking { withTimeout(deadline.remainingMs()) { block() } }
@@ -53,15 +60,31 @@ class SessionReceiverLink(
         }
     }
 
+    // The age counts from the poll that first saw the sample (every heartbeat is a new object), so it does not depend on
+    // the wall clock stamp of the Status.
+    override fun sample(): LinkSample {
+        val s = session ?: return LinkSample(false, null, Long.MAX_VALUE)
+        val st = s.status.value
+        val now = monoMs()
+        if (st !== seen) { seen = st; seenAtMs = now }
+        val state = s.state.value
+        val gaveUp = state is ConnState.Failed || (state is ConnState.Disconnected && state.retryInS == null)
+        return LinkSample(state is ConnState.Ready, st?.status, if (st == null) Long.MAX_VALUE else now - seenAtMs, gaveUp)
+    }
+
+    override fun rearm() = deadline.restart()
+
+    override fun keepReconnecting(on: Boolean) { session?.keepReconnecting(on) }
+
     private fun live(): DeviceSession = session ?: throw LinkException(Texts.NOT_CONNECTED)
 
     // Calls until the session is no longer busy with something of the screen; after coverWaitMs of Busy the screen covers
     // the visit's step (ScreenCoversException), so that a long download never costs the visit its deadline.
     private fun <T> unlessCovered(isBusy: (T) -> Boolean, call: suspend () -> T): T = bounded {
-        val until = clockMs() + coverWaitMs
+        val until = monoMs() + coverWaitMs
         var r = call()
         while (isBusy(r)) {
-            if (clockMs() >= until) throw ScreenCoversException()
+            if (monoMs() >= until) throw ScreenCoversException()
             delay(BUSY_POLL_MS)
             r = call()
         }

@@ -16,13 +16,22 @@
 //  Active:  LoRa, button, MQTT or BLE. BLE on. Back to Sleep after activeIdleMs without
 //           activity; heater running/run-on, climate start and a BLE connection count as activity.
 //           vehicleOn (ignition on, engine running or not) holds Active without a time limit. After it
-//           drops, Active ends vehicleOffHoldMs (30 s) later instead of activeIdleMs. Other activity
-//           (button, LoRa, MQTT, BLE, heater) ends this short wait: activeIdleMs counts from it again.
-//           A cold boot without ignition sleeps after activeIdleMs.
+//           drops with no BLE client connected, advBurst asks for the short advertising burst (adv_burst.h)
+//           and Active ends kVehicleOffBurstHoldMs (90 s) later, so a phone has time to wake its app and
+//           connect; without the burst (ignitionOffBurst false) it ends vehicleOffHoldMs (30 s) later.
+//           Both replace activeIdleMs. Other activity (button, LoRa, MQTT, heater) ends this short wait:
+//           activeIdleMs counts from it again. A connected BLE client holds Active but does not end it: after the
+//           client left, vehicleOffHoldMs (30 s, no burst any more) counts from the disconnect. A cold boot without
+//           ignition sleeps after activeIdleMs, also after a client left.
 // Times are wrap-safe 32 bit milliseconds; all intervals must stay below 2^31 ms.
 #include <stdint.h>
 
 namespace wh {
+
+// Active after the ignition went off with the advertising burst running (60 s). A phone that was not connected needs
+// 3.5 to 33 s (median 5 to 20 s) from the first advertisement until its app has woken; the hold covers that and the
+// handshake. A connected client keeps Active by itself.
+constexpr uint32_t kVehicleOffBurstHoldMs = 90UL * 1000UL;
 
 enum class PowerState : uint8_t { Sleep, Passive, Active };
 
@@ -36,8 +45,13 @@ struct PowerParams {
   uint32_t listenMs = 6000;
   uint32_t publishWaitMs = 10000;
   uint32_t activeIdleMs = 10UL * 60000UL;
-  // Active ends this long after the ignition went off (vehicleOn dropped) instead of after activeIdleMs.
+  // Active ends this long after the ignition went off (vehicleOn dropped) instead of after activeIdleMs, when no
+  // advertising burst was started for it.
   uint32_t vehicleOffHoldMs = 30UL * 1000UL;
+  // The same wait when the ignition went off with no client connected and ignitionOffBurst: the burst runs meanwhile.
+  uint32_t vehicleOffBurstHoldMs = kVehicleOffBurstHoldMs;
+  // false (build without BLE): no burst, so no reason for the longer wait.
+  bool ignitionOffBurst = true;
   // A CAN RX wake is ignored this long after a passive window ended, so a bus kept awake by
   // another unit does not start one window after the other.
   uint32_t canWakeHoldoffMs = 10UL * 60000UL;
@@ -58,7 +72,8 @@ struct PowerInputs {
   // Levels.
   bool heaterBusy = false;  // Heating, RunOn or a pending start
   // Ignition on (engine running or not) in a fresh 0x575 frame, never from an old value.
-  // Brings the receiver to Active and holds it there like heaterBusy; vehicleOffHoldMs after it drops.
+  // Brings the receiver to Active and holds it there like heaterBusy; vehicleOffBurstHoldMs or vehicleOffHoldMs after it
+  // drops.
   bool vehicleOn = false;
   bool bleConnected = false;
   bool wifiConnected = false;
@@ -72,6 +87,7 @@ struct PowerOutputs {
   bool requestBusWake = false;   // one shot
   bool requestPublish = false;   // one shot: listen ended, publish the snapshot now
   bool passiveDone = false;      // one shot: a passive window ended (ok or not)
+  bool advBurst = false;         // one shot: ignition went off, no client connected: restart the advertising burst
   bool peek = false;             // level: the Passive state is only a short look at the bus (no WiFi, no publish)
   bool scanOn = false;           // level: BLE on for the Victron scan (listen phase of a passive window)
   uint32_t nextTimerMs = 0;      // absolute time of the next passive wake
@@ -137,19 +153,31 @@ class PowerPolicy {
     nextPeek_ = now;
     peeking_ = false;
     vehicleSeen_ = false;
+    vehicleWas_ = false;
+    burstHold_ = false;
   }
 
   PowerOutputs step(const PowerInputs& in) {
     PowerOutputs out;
-    const bool userWake = in.wakeLora || in.wakeButton || in.wakeMqtt || in.bleConnected;
-    if (userWake || in.heaterBusy) {
-      lastActivity_ = in.now;
-      vehicleSeen_ = false;  // other activity: the normal idle time counts from here
-    }
+    const bool userAct = in.wakeLora || in.wakeButton || in.wakeMqtt;
+    const bool userWake = userAct || in.bleConnected;
+    if (userWake || in.heaterBusy) lastActivity_ = in.now;
+    // Other activity: the normal idle time counts from here. A connected client only holds Active (lastActivity_
+    // follows it), so once it left, the ignition-off wait applies again.
+    if (userAct || in.heaterBusy) vehicleSeen_ = false;
     if (in.vehicleOn) {
       lastActivity_ = in.now;
-      vehicleSeen_ = true;  // from now on the ignition-off wait (vehicleOffHoldMs) replaces activeIdleMs
+      vehicleSeen_ = true;  // from now on the ignition-off wait (vehicleOff*HoldMs) replaces activeIdleMs
     }
+    const bool vehicleFell = vehicleWas_ && !in.vehicleOn;
+    vehicleWas_ = in.vehicleOn;
+    if (in.vehicleOn) {
+      burstHold_ = false;
+    } else if (vehicleFell) {
+      burstHold_ = p_.ignitionOffBurst && !in.bleConnected;
+      out.advBurst = burstHold_;
+    }
+    if (in.bleConnected) burstHold_ = false;  // the burst ended with the connection
 
     if (userWake && state_ != PowerState::Active) state_ = PowerState::Active;
     if (in.vehicleOn && state_ != PowerState::Active) {
@@ -162,7 +190,7 @@ class PowerPolicy {
     switch (state_) {
       case PowerState::Active:
         if (!in.heaterBusy && !in.vehicleOn && !in.bleConnected &&
-            since(in.now, lastActivity_) >= (vehicleSeen_ ? p_.vehicleOffHoldMs : p_.activeIdleMs))
+            since(in.now, lastActivity_) >= idleLimit())
           state_ = PowerState::Sleep;
         break;
       case PowerState::Sleep:
@@ -204,6 +232,10 @@ class PowerPolicy {
  private:
   enum class Phase : uint8_t { WaitWifi, Listen, Publish };
 
+  uint32_t idleLimit() const {
+    if (!vehicleSeen_) return p_.activeIdleMs;
+    return burstHold_ ? p_.vehicleOffBurstHoldMs : p_.vehicleOffHoldMs;
+  }
   static uint32_t since(uint32_t now, uint32_t t) { return (uint32_t)(now - t); }
   static bool reached(uint32_t now, uint32_t t) { return (int32_t)(now - t) >= 0; }
 
@@ -271,6 +303,8 @@ class PowerPolicy {
   PowerParams p_;
   PowerState state_ = PowerState::Active;
   bool vehicleSeen_ = false;
+  bool vehicleWas_ = false;  // vehicleOn of the last step
+  bool burstHold_ = false;   // the ignition went off with a burst: the long wait applies
   Phase phase_ = Phase::WaitWifi;
   uint32_t phaseStart_ = 0;
   uint32_t lastActivity_ = 0;

@@ -9,7 +9,7 @@ import kotlin.test.assertTrue
 // Every German string needs an English one, with the same format arguments.
 class StringResourcesTest {
     private val res = listOf(File("src/main/res"), File("app/src/main/res")).first { it.isDirectory }
-    private val names = listOf("shell", "overview", "climate", "history", "settings", "ota").map { "strings_$it.xml" }
+    private val names = listOf("shell", "overview", "climate", "history", "settings", "ota", "home").map { "strings_$it.xml" }
 
     private fun load(dir: String, file: String): Map<String, String> {
         val f = File(res, "$dir/$file")

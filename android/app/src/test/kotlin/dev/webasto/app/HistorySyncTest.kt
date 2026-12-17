@@ -44,7 +44,7 @@ class HistorySyncTest {
         val merged = mutableListOf<Pair<String, List<Trip>>>()
         val s = session()
         val sync = HistorySync(
-            backgroundScope, { flowOf(s) }, store, TripSink { r, t -> merged.add(r to t) },
+            backgroundScope, { flowOf(s) }, store, TripSink { r, t, _ -> merged.add(r to t) },
             { base + currentTime }, StandardTestDispatcher(testScheduler), flushMs, pauseGraceMs = pauseGraceMs, hold = hold,
         )
         return Rig(sync, store, merged)
@@ -277,7 +277,7 @@ class HistorySyncTest {
         val store = HookStore().also { it.inner.rows[addr] = cached() }
         val f = fake()
         lateinit var sync: HistorySync
-        sync = HistorySync(backgroundScope, { flowOf(f) }, store, TripSink { _, _ -> }, { base + currentTime }, StandardTestDispatcher(testScheduler), 30_000, pauseGraceMs = 0)
+        sync = HistorySync(backgroundScope, { flowOf(f) }, store, TripSink { _, _, _ -> }, { base + currentTime }, StandardTestDispatcher(testScheduler), 30_000, pauseGraceMs = 0)
         // the screen goes away while the rows are being read
         store.onLoad = { sync.pause() }
         sync.watch(addr, demo = false)
@@ -298,7 +298,7 @@ class HistorySyncTest {
     fun aFailedLoadNeverReplacesTheStore() = runTest {
         val store = HookStore().also { it.inner.rows[addr] = cached(); it.failLoad = true }
         val f = fake()
-        val sync = HistorySync(backgroundScope, { flowOf(f) }, store, TripSink { _, _ -> }, { base + currentTime }, StandardTestDispatcher(testScheduler), 30_000, pauseGraceMs = 0)
+        val sync = HistorySync(backgroundScope, { flowOf(f) }, store, TripSink { _, _, _ -> }, { base + currentTime }, StandardTestDispatcher(testScheduler), 30_000, pauseGraceMs = 0)
         sync.watch(addr, demo = false)
         f.start()
         advanceTimeBy(8000); runCurrent()

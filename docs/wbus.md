@@ -96,7 +96,7 @@ The BLE info characteristic reports transport value 1 for this build (`docs/ble.
 
 ### QueryStatus
 
-The Query command comes from the sender menu entry "Abfrage" (select it, then hold the button for 800 ms), the receiver menu, a LoRa `QueryStatus` packet, MQTT `webasto/receiver/query` (`docs/mqtt-ha.md`) and BLE. In every build the receiver answers it with the status it already holds: it forces a status transmission and reports Ok. It does not start a W-BUS poll and it does not address the heater, so over W-BUS it returns the value of the last poll, which can be up to 60 s old when no poll window is open.
+The Query command comes from the sender menu entry "Abfrage" (select it, then hold the button for 800 ms), the receiver menu, a LoRa `QueryStatus` packet and BLE. In every build the receiver answers it with the status it already holds: it forces a status transmission and reports Ok. It does not start a W-BUS poll and it does not address the heater, so over W-BUS it returns the value of the last poll, which can be up to 60 s old when no poll window is open.
 
 ### Bench simulator
 

@@ -54,9 +54,6 @@ object Commands {
 
     fun tripsGet(cmdId: Int): ByteArray = frame(Proto.OP_TRIPS_GET, cmdId)
 
-    // Firmware update from the newest GitHub release, normal connection, no args.
-    fun update(cmdId: Int): ByteArray = frame(Proto.OP_UPDATE, cmdId)
-
     // Bulk transfer test: [sub 1][mode u8][total u32 LE][window u16 LE]. Mode 0 sink, 1 flash. Throws for values the
     // device would not take.
     fun bulkTest(cmdId: Int, mode: Int, total: Long, window: Int): ByteArray {
@@ -98,7 +95,7 @@ object Commands {
     }
 
     // lib/webasto_core/log_stream.h parseConsole: trimmed, lower case, single spaces, letters and digits only, at most
-    // 31 characters. Allowed: status, can, can wake, update, txpower <min|std|power|auto|digits>. Null = refused.
+    // 31 characters. Allowed: status, can, can wake, txpower <min|std|power|auto|digits>. Null = refused.
     fun normalizeConsole(text: String): String? {
         val sb = StringBuilder()
         var space = false
@@ -116,7 +113,7 @@ object Commands {
             sb.append(c)
         }
         val s = sb.toString()
-        if (s == "status" || s == "can" || s == "can wake" || s == "update") return s
+        if (s == "status" || s == "can" || s == "can wake") return s
         if (s.startsWith("txpower ")) {
             val a = s.substring(8)
             if (a.isEmpty() || ' ' in a) return null
@@ -205,21 +202,4 @@ class CommandResult(val cmdId: Int, val stage: Int, val result: Int, val detail:
 fun parseResult(b: ByteArray): CommandResult? {
     if (b.size < 4) return null
     return CommandResult(b.u8(0), b.u8(1), b.u8(2), b.u8(3))
-}
-
-// What the firmware update (op 0x33) reports, from its Result.
-enum class UpdateOutcome { RUNNING, INSTALLED, UP_TO_DATE, NO_NETWORK, BUSY, TIMEOUT, FAILED, OTHER }
-
-fun updateOutcome(r: CommandResult): UpdateOutcome = when (r.stage) {
-    Stage.QUEUED -> UpdateOutcome.RUNNING
-    Stage.DONE -> if (r.result == CmdResult.OK) UpdateOutcome.INSTALLED else UpdateOutcome.OTHER
-    Stage.FAILED -> when (r.result) {
-        CmdResult.NOT_ADOPTED -> UpdateOutcome.UP_TO_DATE
-        CmdResult.UNSUPPORTED -> UpdateOutcome.NO_NETWORK
-        CmdResult.BUSY -> UpdateOutcome.BUSY
-        CmdResult.TIMEOUT -> UpdateOutcome.TIMEOUT
-        CmdResult.LOW_MEMORY -> UpdateOutcome.FAILED
-        else -> UpdateOutcome.OTHER
-    }
-    else -> UpdateOutcome.OTHER
 }

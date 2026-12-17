@@ -6,6 +6,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 
+#include "can_monitor.h"
 #include "history_store.h"
 #include "receiver_ctx.h"
 #include "trip_log.h"
@@ -18,7 +19,6 @@ namespace {
 
 using namespace wh::trip;
 
-constexpr uint32_t kFreshIgnMs = 2000;
 constexpr uint32_t kFreshSpeedMs = 2000;
 constexpr uint32_t kFreshOdoMs = 3000;
 constexpr uint32_t kClockPollMs = 30000;
@@ -73,7 +73,7 @@ void tripService(uint32_t nowMs, const wh::SystemSnapshot& s) {
   const wh::HeaterSnapshot& h = s.heater;
   Input in;
   in.nowMs = nowMs;
-  in.ignFresh = h.ignitionOn.fresh(nowMs, kFreshIgnMs);
+  in.ignFresh = h.ignitionOn.fresh(nowMs, wh::kIgnitionFreshMs);
   in.ignitionOn = h.ignitionOn.v;
   in.engineRunning = h.engineRunning.v;
   in.speedFresh = h.speed_dKmh.fresh(nowMs, kFreshSpeedMs);

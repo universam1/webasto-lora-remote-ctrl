@@ -35,14 +35,9 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -161,24 +156,6 @@ fun SettingsDetail(title: String, onBack: () -> Unit, content: @Composable Colum
     }
 }
 
-/** A card of a detail page whose body folds away; the header is one touch target. */
-@Composable
-fun CollapsibleSection(title: String, expanded: Boolean, onToggle: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    WebastoCard(spacing = 8.dp) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = WebastoDims.buttonHeight).clickable(role = Role.Button, onClick = onToggle),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            Icon(
-                WebastoIcons.Expand, contentDescription = stringResource(if (expanded) R.string.settings_collapse else R.string.settings_expand),
-                Modifier.rotate(if (expanded) 180f else 0f), tint = WebastoColors.current.muted,
-            )
-        }
-        if (expanded) content()
-    }
-}
-
 /** 2 to 4 options on one line. Nothing is selected when [selected] is null. */
 @Composable
 fun <T> SegmentedChoice(options: List<Pair<T, String>>, selected: T?, modifier: Modifier = Modifier, enabled: Boolean = true, onSelect: (T) -> Unit) {
@@ -216,12 +193,4 @@ fun <T> PickerDialog(title: String, options: List<Pair<T, String>>, selected: T,
         },
         confirmButton = { GhostButton(stringResource(R.string.settings_cancel), onClick = onDismiss) },
     )
-}
-
-/** Fold state of a section: open at first when it has [content], always open while [force] holds (a field in error). */
-@Composable
-fun rememberFold(content: Boolean, force: Boolean): Pair<Boolean, () -> Unit> {
-    var user by remember { mutableStateOf<Boolean?>(null) }
-    val expanded = force || (user ?: content)
-    return expanded to { user = !expanded }
 }

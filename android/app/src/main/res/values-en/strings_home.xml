@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_title">Home network</string>
+    <string name="home_sum_off">Off</string>
+    <string name="home_sum_missing">%1$s · location missing</string>
+    <string name="home_ssid_label">Home WiFi name (SSID)</string>
+    <string name="home_ssid_hint">After the trip download the app checks whether the phone is on this WiFi. It then marks the newest finished trip, if it ended in the last 5 minutes, as arrived at home, and a running trip that started in the last 5 minutes (ignition on) as departed from home. A trip that nobody downloaded in that time stays unmarked.</string>
+    <string name="home_off_hint">Empty: the feature is off. Type the name of your WiFi to switch it on; without a name the app sets no home flags.</string>
+    <string name="home_permission_title">Location</string>
+    <string name="home_permission">Precise location</string>
+    <string name="home_granted">allowed</string>
+    <string name="home_missing">missing</string>
+    <string name="home_location_switch">Location service</string>
+    <string name="home_on">on</string>
+    <string name="home_off">off</string>
+    <string name="home_rationale">Android hands out the WiFi name only with the permission for precise location. The app reads nothing but the name of the connected WiFi and neither stores nor sends a location. It does not ask for access in the background (\"all the time\").</string>
+    <string name="home_ask">Allow precise location</string>
+    <string name="home_denied_hint">Not allowed. Android will not ask again; allow the location in the app settings.</string>
+    <string name="home_app_settings">Open app settings</string>
+    <string name="home_location_hint">The Android location service is off, so the WiFi name stays hidden. Turn it on.</string>
+    <string name="home_location_settings">Open location settings</string>
+    <string name="home_check">Check now</string>
+    <string name="home_state_off">Feature off.</string>
+    <string name="home_state_denied">Precise location not allowed, the WiFi name cannot be read.</string>
+    <string name="home_state_none">No WiFi connected.</string>
+    <string name="home_state_unknown">WiFi connected, but the name is hidden (location service off or no access).</string>
+    <string name="home_state_home">Connected to %1$s: home network.</string>
+    <string name="home_state_other">Connected to %1$s: not the home network.</string>
+    <string name="home_last">Last evaluation (%1$s): %2$s</string>
+    <string name="home_last_none">No evaluation at a trip download yet.</string>
+    <string name="home_background_hint">The line "Last evaluation" shows whether Android gives the WiFi name to the background service too: ssid=unknown means it stayed hidden. Another WiFi appears there only as ssid=other.</string>
+    <string name="home_ride">Ride along</string>
+    <string name="home_ride_hint">The phone stays connected to the receiver while the ignition is on (6 hours at most) and downloads the trips once more after it goes off; it then reads the WiFi name every 20 seconds for up to 3 minutes until the phone is on the home network. For this the receiver stays awake for the whole drive (about 150 mA from the car battery), and the phone keeps the Bluetooth link and shows a notification. Only effective with a WiFi name.</string>
+</resources>
+

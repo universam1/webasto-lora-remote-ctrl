@@ -1,5 +1,7 @@
 package dev.webasto.app
 
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -15,6 +17,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
+import webasto.logbook.RidePolicy
 import webasto.protocol.Proto
 import webasto.protocol.Role
 import webasto.protocol.Trip
@@ -31,7 +34,7 @@ class SessionReceiverLinkTest {
     private class Store : VisitStore {
         val visits = mutableListOf<Visit>()
         var merged: List<Trip> = emptyList()
-        override fun mergeTrips(receiver: String, incoming: List<Trip>): Int { merged = incoming; return incoming.size }
+        override fun mergeTrips(receiver: String, incoming: List<Trip>, ignitionOn: Boolean?): Int { merged = incoming; return incoming.size }
         override fun addVisit(visit: Visit) { visits.add(visit) }
     }
 
@@ -204,5 +207,77 @@ class SessionReceiverLinkTest {
         val v = VisitRunner(Store(), System::currentTimeMillis).run(link(), address)
         assertFalse(v.ok)
         assertEquals(Texts.FIRMWARE_TOO_OLD, v.message)
+    }
+
+    @Test
+    fun theAgeOfTheStatusFollowsTheMonotonicClockAndNotTheWallClock() {
+        val wall = AtomicLong(1_700_000_000_000L)
+        var mono = 5_000L
+        val o = LinkOwner(scope, real = { GattSession(it, rx, k, scope, clock = { wall.get() }) }, graceMs = 0)
+        val l = SessionReceiverLink(o, address, Deadline(10_000, System::currentTimeMillis), clockMs = { wall.get() }, monoMs = { mono })
+        l.open()
+        assertEquals(0L, l.sample().ageMs)
+        wall.addAndGet(3_600_000)
+        assertEquals(0L, l.sample().ageMs, "a clock step forward")
+        wall.addAndGet(-7_200_000)
+        mono += 4_000
+        assertEquals(4_000L, l.sample().ageMs, "a clock step back")
+        mono += 30_000
+        assertTrue(l.sample().ageMs > RidePolicy.STALE_MS)
+        rx.status()
+        var fresh = false
+        repeat(100) { if (!fresh && l.sample().ageMs == 0L) fresh = true else if (!fresh) Thread.sleep(20) }
+        assertTrue(fresh, "a new heartbeat starts the age again")
+        assertFalse(l.sample().gaveUp)
+        l.close()
+    }
+
+    @Test
+    fun aRideThatLosesTheLinkWhileTheIgnitionIsOnReconnectsAndEndsAtTheArrival() {
+        val ignition = AtomicBoolean(true)
+        rx.statusBytes = { TestFrames.status(123_456, ignition = ignition.get()) }
+        var mono = 0L
+        var polls = 0
+        var flipped = false
+        val l = SessionReceiverLink(owner, address, Deadline(10_000, System::currentTimeMillis), monoMs = { mono })
+        val runner = VisitRunner(Store(), System::currentTimeMillis, rideOn = { true }, monoMs = { mono }, sleep = { ms ->
+            mono += ms
+            Thread.sleep(20)
+            polls++
+            if (polls == 3) rx.dropLink()
+            if (polls > 3 && !flipped && rx.connects >= 2 && owner.current(address)?.state?.value is ConnState.Ready) {
+                flipped = true
+                ignition.set(false)
+                rx.status()
+            }
+        })
+        val v = runner.run(l, address)
+
+        assertTrue(v.ok, v.message)
+        assertEquals(2, rx.connects)
+        assertTrue(flipped)
+        assertTrue(v.message.contains("Ankunft ausgewertet"), v.message)
+        assertEquals(false, v.ignitionOn)
+        assertEquals(0, owner.holds(address))
+    }
+
+    @Test
+    fun aRideWhoseSessionGaveUpEndsAsLinkLost() {
+        val unit = FakeReceiver(k)
+        val o = LinkOwner(scope, real = { GattSession(it, unit, k, scope) }, graceMs = 0)
+        unit.statusBytes = { TestFrames.status(123_456, ignition = true) }
+        var mono = 0L
+        var polls = 0
+        val l = SessionReceiverLink(o, address, Deadline(10_000, System::currentTimeMillis), monoMs = { mono })
+        val runner = VisitRunner(Store(), System::currentTimeMillis, rideOn = { true }, monoMs = { mono }, sleep = { ms ->
+            mono += ms
+            Thread.sleep(20)
+            // the unit turns away every key from now on
+            if (++polls == 2) { unit.rejectProof = true; unit.dropLink() }
+        })
+        val v = runner.run(l, address)
+        assertTrue(v.ok, v.message)
+        assertTrue(v.message.contains("Verbindung verloren"), v.message)
+        assertTrue(unit.connects >= 2)
     }
 }

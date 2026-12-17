@@ -56,9 +56,6 @@ object Proto {
     const val OP_PROV_SET = 0x30
     const val OP_PROV_CLEAR = 0x31
     const val OP_PROV_COMMIT = 0x32
-    const val OP_UPDATE = 0x33
-    const val OP_NET_SET = 0x34
-    const val OP_NET_COMMIT = 0x35
     const val OP_VICTRON_SET = 0x36
     const val OP_CONSOLE = 0x37
     const val OP_BULK = 0x38
@@ -82,7 +79,6 @@ object Transport { const val CAN = 0; const val WBUS = 1; const val NONE = 2 }
 object Timing {
     const val AUTH_TIMEOUT_MS = 4000L
     const val CMD_TIMEOUT_MS = 25000L
-    const val UPDATE_TIMEOUT_MS = 300000L
     const val HISTORY_IDLE_MS = 6000L
     const val WATCH_TIMEOUT_MS = 8000L
     const val TRIPS_RETRY_MS = 1500L

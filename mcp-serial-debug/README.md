@@ -40,13 +40,13 @@ venv/bin/python -m pytest -q
 | `read_log(device, lines=50, since_s=None, grep=None)` | Newest buffered lines, optionally only the last N seconds and/or a regex filter. Each line shows its age. |
 | `send_command(device, text, wait_for=None, timeout_s=10)` | Writes a line. With `wait_for` it waits for a new matching line and returns it with everything in between. |
 | `reset_device(device, wait_for=None, timeout_s=15)` | EN pulse, returns the first ~40 boot lines or everything up to `wait_for`. |
-| `health(device, window_s=60)` | Boots (`rst:`/banner), crash lines (Guru Meditation, Backtrace, abort, brownout), WiFi/MQTT state, last `[rt] stack` watermark per task, recent errors, serial read errors and reopens. |
+| `health(device, window_s=60)` | Boots (`rst:`/banner), crash lines (Guru Meditation, Backtrace, abort, brownout), last `[rt] stack` watermark per task, recent errors, serial read errors and reopens. The fields `wifi` and `mqtt` stay unknown, the firmware has no WiFi. |
 
 `device` is an alias or a `/dev/...` path. `read_log`, `send_command`, `reset_device` and `health`
 attach on demand (without reset).
 
 Sender serial commands: `start | stop | run <min> | climate <C> <min> | climateoff | query`. Useful
-waits: `\[JOB\] done`, `\[LORA\] recv`, `WEBASTO LORA RECEIVER`, `\[WiFi\] Connected`.
+waits: `\[JOB\] done`, `\[LORA\] recv`, `WEBASTO LORA RECEIVER`.
 
 ### No reset on attach
 
@@ -84,7 +84,7 @@ Call `detach_all()` (or `detach(device)`) first, then attach again after flashin
 | `ble_scan(timeout_s=8)` | Webasto devices (name `Webasto-*` or service UUID) with address, name and RSSI. |
 | `ble_auth(name_or_address, wrong_passphrase=False, passphrase=None)` | Runs only the handshake and reports ok, connect and handshake time and the info. `wrong_passphrase=True` uses a random wrong key and reports whether the device answers FAIL and drops the link. |
 | `ble_read(name_or_address)` | Decodes the sealed info (role, transport, fw) and the first status notification (phase, flags, error, temperatures, voltage, odometer, climate session, LoRa link, last command). |
-| `ble_command(name_or_address, op, target_c=None, duration_min=None, timeout_s=25, dbm=None, max_age_min=0, text=None)` | `heat`, `stop`, `climate_set`, `climate_off`, `query`, `tx_power`, `history_get`, `update`, `console` (or 1..7, 51, 55). `update` starts the firmware update from the newest GitHub release; `timeout_s` up to 300. Returns the result stages (queued, sent, acked, done/failed with CmdResult name), the status notifications seen and the last status; `history_get` also returns a summary of the downloaded history (header with total records and tiers, record count, end marker). `console` (receiver only, argument `text`) runs a serial console command over BLE: `status`, `can`, `can wake`, `update`, `txpower <min\|std\|power\|auto\|2..20>`, not `sleep`. The result carries `output`, the log lines that came back. |
+| `ble_command(name_or_address, op, target_c=None, duration_min=None, timeout_s=25, dbm=None, max_age_min=0, text=None)` | `heat`, `stop`, `climate_set`, `climate_off`, `query`, `tx_power`, `history_get`, `console` (or a raw op number). `timeout_s` up to 300. Returns the result stages (queued, sent, acked, done/failed with CmdResult name), the status notifications seen and the last status; `history_get` also returns a summary of the downloaded history (header with total records and tiers, record count, end marker). `console` (receiver only, argument `text`) runs a serial console command over BLE: `status`, `can`, `can wake`, `txpower <min\|std\|power\|auto\|2..20>`, not `sleep`. The result carries `output`, the log lines that came back. |
 | `ble_log(name_or_address, seconds=10, grep=None, text=None)` | Receiver only (firmware 2.15+): reads the log over BLE, the same `[can]`, `[climate]`, `[ctrl]`, `[power]` lines as the serial log, so the board needs no USB cable. `grep` filters by regex, `text` runs one console command right after subscribing. While subscribed the receiver stays awake. |
 | `ble_watch(name_or_address, seconds=10)` | Decoded status sequence from notifications, consecutive duplicates removed. |
 

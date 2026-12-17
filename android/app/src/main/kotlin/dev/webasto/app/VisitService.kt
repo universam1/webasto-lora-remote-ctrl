@@ -12,7 +12,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
 // Foreground service of type connectedDevice for one visit. PresenceService starts it from the background, which the
-// CDM association allows. It stops itself when the visit ends.
+// CDM association allows. It stops itself when the visit ends, which with the ride-along (Heimnetz) is when the trip is
+// over or the link is lost for good (a drop with the ignition on is reconnected), at the latest after 6 h.
 class VisitService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -37,7 +38,7 @@ class VisitService : Service() {
 
     private fun visit(address: String) {
         val dao = AppDb.get(this).log()
-        val store = RoomStore(dao)
+        val store = RoomStore(dao, HomeSource.of(this))
         val uplink = UplinkRunner(UplinkStore(SealedFile.forUplink(noBackupFilesDir)).load(), RoomUploadStore(dao), System::currentTimeMillis) { AppLog.add(this, it) }
         val notify = { text: String -> getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(text)) }
         val runner = VisitRunner(
@@ -45,9 +46,11 @@ class VisitService : Service() {
             progress = notify,
             log = { AppLog.add(this, it) },
             uplink = { receiver, status -> notify(getString(R.string.settings_sending)); uplink.run(receiver, status) },
+            rideOn = { HomeNet.rideAlong(this) },
+            monoMs = SystemClock::elapsedRealtime,
         )
         try {
-            val link = SessionReceiverLink(Links.of(this), address, Deadline(VISIT_TIMEOUT_MS, SystemClock::elapsedRealtime))
+            val link = SessionReceiverLink(Links.of(this), address, Deadline(VISIT_TIMEOUT_MS, SystemClock::elapsedRealtime), monoMs = SystemClock::elapsedRealtime)
             val v = runner.run(link, address)
             AppLog.add(this, "VISIT ok=${v.ok} ${v.message}")
         } catch (e: Exception) {

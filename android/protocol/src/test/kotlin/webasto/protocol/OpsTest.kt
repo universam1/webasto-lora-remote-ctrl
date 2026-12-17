@@ -8,7 +8,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-// Command encoding, result, info, TX power, update, console and status cases, and the log view.
+// Command encoding, result, info, TX power, console and status cases, and the log view.
 class OpsTest {
     @Suppress("UNCHECKED_CAST")
     private val vectors = Vectors.root["bleStatusV1"] as List<Map<String, Any?>>
@@ -62,10 +62,7 @@ class OpsTest {
     fun simpleOpsKeepTheirBytes() {
         assertEquals("0504", hex(Commands.query(4)))
         assertEquals("0104", hex(Commands.heat(4)))
-        assertEquals("3309", hex(Commands.update(9)))
-        assertEquals("33c8", hex(Commands.update(200)))
         assertEquals("2006", hex(Commands.tripsGet(6)))
-        assertFailsWith<IllegalArgumentException> { Commands.update(0) }
         assertFailsWith<IllegalArgumentException> { Commands.heat(256) }
     }
 
@@ -74,12 +71,11 @@ class OpsTest {
         assertEquals("3709" + hex("can wake".toByteArray()), hex(Commands.console(9, "can wake")))
         assertEquals("3709" + hex("status".toByteArray()), hex(Commands.console(9, "  STATUS \n")), "normalised like the firmware")
         assertEquals("3709" + hex("can wake".toByteArray()), hex(Commands.console(9, "Can   Wake")))
-        assertEquals("update", Commands.normalizeConsole("update"))
         assertEquals("txpower 10", Commands.normalizeConsole("txpower 10"), "the firmware takes digits")
         assertEquals("txpower auto", Commands.normalizeConsole("TxPower auto"))
         assertFailsWith<IllegalArgumentException> { Commands.console(9, "a;b") }
         assertFailsWith<IllegalArgumentException> { Commands.console(9, "") }
-        for (bad in listOf("sleep", "can wake now", "txpower", "txpower 1 2", "txpower x1", "status;", "a".repeat(40))) assertNull(Commands.normalizeConsole(bad), bad)
+        for (bad in listOf("sleep", "update", "can wake now", "txpower", "txpower 1 2", "txpower x1", "status;", "a".repeat(40))) assertNull(Commands.normalizeConsole(bad), bad)
     }
 
     @Test
@@ -98,19 +94,7 @@ class OpsTest {
     }
 
     @Test
-    fun updateOutcomes() {
-        fun o(stage: Int, result: Int) = updateOutcome(CommandResult(1, stage, result, 0))
-        assertEquals(UpdateOutcome.RUNNING, o(Stage.QUEUED, 0))
-        assertEquals(UpdateOutcome.INSTALLED, o(Stage.DONE, 1))
-        assertEquals(UpdateOutcome.UP_TO_DATE, o(Stage.FAILED, 3))
-        assertEquals(UpdateOutcome.BUSY, o(Stage.FAILED, 5))
-        assertEquals(UpdateOutcome.NO_NETWORK, o(Stage.FAILED, 4))
-        assertEquals(UpdateOutcome.TIMEOUT, o(Stage.FAILED, 8))
-        assertEquals(UpdateOutcome.FAILED, o(Stage.FAILED, 9))
-        assertEquals(UpdateOutcome.OTHER, o(Stage.FAILED, 1), "a code that is only special for DONE")
-        assertEquals(UpdateOutcome.OTHER, o(Stage.FAILED, 200))
-        assertEquals(UpdateOutcome.OTHER, o(Stage.DONE, 3), "DONE with another code is generic")
-        assertEquals(300000L, Timing.UPDATE_TIMEOUT_MS)
+    fun commandTimeout() {
         assertEquals(25000L, Timing.CMD_TIMEOUT_MS)
     }
 

@@ -84,32 +84,17 @@
 
     <!-- Einrichten -->
     <string name="settings_setup">Gerät einrichten</string>
-    <string name="settings_setup_intro">Neues Gerät: zuerst unter Geräte zuordnen und in der Liste auswählen, dann alles ausfüllen, am Gerät im Menü „Einrichten“ wählen und den Code unten eintragen (2 Minuten). WLAN und MQTT eines verbundenen, eingerichteten Geräts änderst du ohne Code mit „WLAN und MQTT übernehmen“.</string>
+    <string name="settings_setup_intro">Neues Gerät: zuerst unter Geräte zuordnen und in der Liste auswählen, am Gerät im Menü „Einrichten“ wählen und den Code unten eintragen (2 Minuten).</string>
     <string name="settings_setup_keys_both">BLE- und LoRa-Schlüssel der gespeicherten Passphrase werden mitgesendet. Jedes Gerät bekommt dieselben Schlüssel.</string>
     <string name="settings_setup_keys_ble">Nur der BLE-Schlüssel ist gespeichert. Unter Zugang die Passphrase noch einmal speichern, damit auch der LoRa-Schlüssel mitgesendet wird.</string>
     <string name="settings_setup_keys_none">Keine Passphrase gespeichert: die Schlüssel auf dem Gerät bleiben unverändert. Unter Zugang eine Passphrase erzeugen oder eingeben und speichern, um sie zu setzen.</string>
-    <string name="settings_wifi_1">WLAN 1 (WPA2-Enterprise)</string>
-    <string name="settings_wifi_2">WLAN 2</string>
-    <string name="settings_wifi_3">WLAN 3</string>
-    <string name="settings_ssid">SSID</string>
-    <string name="settings_user">Benutzer</string>
-    <string name="settings_anonymous">Anonyme Identität</string>
-    <string name="settings_password">Passwort</string>
-    <string name="settings_mqtt_title">MQTT</string>
-    <string name="settings_broker">Broker</string>
-    <string name="settings_setup_net_hint">Leere Felder werden nicht gesendet und lassen den Wert auf dem Gerät unverändert. MQTT gilt nur für den Receiver.</string>
-    <string name="settings_setup_net_hint_sender">Der Sender nutzt das WLAN nur für Firmware-Updates. Leere Felder werden nicht gesendet und lassen den Wert auf dem Gerät unverändert.</string>
     <string name="settings_setup_code">Einrichtungscode (10 Zeichen vom Display, Groß- und Kleinschreibung egal)</string>
     <string name="settings_setup_run">Einrichten</string>
-    <string name="settings_setup_net_apply">WLAN und MQTT übernehmen</string>
     <string name="settings_setup_clear">Alles auf dem Gerät löschen</string>
     <string name="settings_cancel">Abbrechen</string>
     <string name="settings_clear_title">Alles auf dem Gerät löschen?</string>
-    <string name="settings_clear_text">Alle gespeicherten Schlüssel, WLAN- und MQTT-Daten werden vom Gerät gelöscht. Das Gerät startet neu und hat danach keine Schlüssel, kein WLAN und kein MQTT. Erreichbar ist es dann nur über eine neue Einrichtung (am Gerät im Menü „Einrichten“).</string>
+    <string name="settings_clear_text">Alle gespeicherten Schlüssel werden vom Gerät gelöscht. Das Gerät startet neu und hat danach keine Schlüssel. Erreichbar ist es dann nur über eine neue Einrichtung (am Gerät im Menü „Einrichten“).</string>
     <string name="settings_clear_ok">Löschen</string>
-    <string name="settings_net_title">WLAN und MQTT übernehmen?</string>
-    <string name="settings_net_text">Das Gerät speichert die Werte und startet neu. Die Schlüssel bleiben unverändert.</string>
-    <string name="settings_net_ok">Übernehmen</string>
 
     <!-- Victron -->
     <string name="settings_victron">Victron SmartSolar</string>
@@ -122,19 +107,14 @@
     <string name="settings_log">Log und Konsole</string>
     <string name="settings_log_start">Log starten</string>
     <string name="settings_log_stop">Log stoppen</string>
-    <string name="settings_log_console">Konsolenbefehl (status, can, can wake, update, txpower)</string>
+    <string name="settings_log_console">Konsolenbefehl (status, can, can wake, txpower)</string>
     <string name="settings_log_send">Befehl senden</string>
     <string name="settings_log_filter">Filter (Tag, z. B. can)</string>
-    <string name="settings_log_hint">Solange das Log läuft, bleibt der Receiver wach. Die Konsole nimmt nur Befehle an, die das Gerät kennt: status, can, can wake, update und txpower (min, std, power, auto oder 2 bis 20).</string>
+    <string name="settings_log_hint">Solange das Log läuft, bleibt der Receiver wach. Die Konsole nimmt nur Befehle an, die das Gerät kennt: status, can, can wake und txpower (min, std, power, auto oder 2 bis 20).</string>
 
     <!-- Firmware -->
     <string name="settings_firmware">Firmware</string>
     <string name="settings_firmware_info">%1$s, Firmware %2$s</string>
-    <string name="settings_firmware_run">Auf neueste Version aktualisieren</string>
-    <string name="settings_firmware_hint">Das Gerät lädt die neueste Version von GitHub über ein eingerichtetes WLAN.</string>
-    <string name="settings_firmware_title">Firmware aktualisieren?</string>
-    <string name="settings_firmware_text">Das Gerät lädt die neueste Version von GitHub. Es braucht dafür ein eingerichtetes WLAN mit Internet in Reichweite. Die Heizung muss aus sein. Das Gerät startet danach neu.</string>
-    <string name="settings_firmware_ok">Aktualisieren</string>
 
     <!-- Sendeleistung -->
     <string name="settings_tx_device">Verbundenes Gerät: %1$s</string>
@@ -177,25 +157,14 @@
     <string name="settings_msg_code_missing">Einrichtungscode fehlt: am Gerät im Menü Einrichten starten und den Code vom Display eintragen</string>
     <string name="settings_msg_code_chars">Einrichtungscode: ungültig sind %1$s (erlaubt: A bis Z ohne I und O, 2 bis 9)</string>
     <string name="settings_msg_code_length">Einrichtungscode: %1$d von %2$d Zeichen</string>
-    <string name="settings_msg_ssid_missing">WLAN %1$d: SSID fehlt</string>
-    <string name="settings_msg_broker_missing">MQTT: Broker fehlt</string>
-    <string name="settings_msg_port">MQTT: Port 1 bis 65535</string>
-    <string name="settings_msg_too_long">%1$s: %2$s ist länger als %3$d Byte</string>
-    <string name="settings_msg_nothing_entered">Nichts zum Einrichten eingetragen.</string>
+    <string name="settings_msg_nothing_entered">Nichts zu senden: unter Zugang zuerst eine Passphrase speichern.</string>
     <string name="settings_msg_victron_hex">Victron-Key: genau 32 Hex-Zeichen (0 bis 9, A bis F)</string>
     <string name="settings_msg_victron_zero">Victron-Key: nur Nullen sind ungültig</string>
     <string name="settings_msg_victron_missing">Victron-Key fehlt. Zum Löschen „Victron-Key löschen“ wählen.</string>
     <string name="settings_label_lora">LoRa-Schlüssel</string>
     <string name="settings_label_ble">BLE-Schlüssel</string>
-    <string name="settings_label_wifi">WLAN %1$d</string>
-    <string name="settings_label_mqtt">MQTT</string>
     <string name="settings_label_victron">Victron-Key</string>
     <string name="settings_label_clear">Löschen</string>
-    <string name="settings_limit_ssid">SSID</string>
-    <string name="settings_limit_user">Benutzer</string>
-    <string name="settings_limit_password">Passwort</string>
-    <string name="settings_limit_anonymous">Anonyme Identität</string>
-    <string name="settings_limit_broker">Broker</string>
     <string name="settings_msg_connecting">Verbinde mit dem Gerät …</string>
     <string name="settings_msg_connect_failed">Verbindung fehlgeschlagen: %1$s</string>
     <string name="settings_msg_code_wrong">Code falsch oder Gerät nicht im Einrichtungsmodus</string>
@@ -205,17 +174,11 @@
     <string name="settings_msg_step_failed">%1$s: %2$s</string>
     <string name="settings_msg_apply_failed">Übernehmen fehlgeschlagen: %1$s</string>
     <string name="settings_msg_unconfirmed_setup">Keine Bestätigung vom Gerät. Es hat möglicherweise neu gestartet, die Werte sind dann übernommen.</string>
-    <string name="settings_msg_unconfirmed_net">Keine Bestätigung vom Gerät. Es hat möglicherweise neu gestartet.</string>
     <string name="settings_msg_setup_done">Fertig. Das Gerät startet neu.</string>
-    <string name="settings_msg_net_done">Übernommen. Das Gerät startet neu.</string>
-    <string name="settings_msg_clear_done">Alles gelöscht. Das Gerät startet neu, ohne Schlüssel, WLAN und MQTT. Zum Verbinden neu einrichten (am Gerät im Menü „Einrichten“).</string>
-    <string name="settings_msg_mqtt_skipped">MQTT wurde übersprungen, es gilt nur für den Receiver.</string>
-    <string name="settings_msg_no_keys_sent">Achtung: keine Schlüssel gesendet, das Gerät behält seine bisherigen. Unter Zugang die Passphrase speichern und erneut einrichten.</string>
-    <string name="settings_msg_nothing_to_send">Nichts zu senden: MQTT gilt nur für den Receiver.</string>
+    <string name="settings_msg_clear_done">Alles gelöscht. Das Gerät startet neu, ohne Schlüssel. Zum Verbinden neu einrichten (am Gerät im Menü „Einrichten“).</string>
     <string name="settings_msg_device_busy">Gerät beschäftigt (Heizung läuft oder Einrichtung offen). Später erneut versuchen.</string>
     <string name="settings_msg_not_connected">Nicht verbunden.</string>
     <string name="settings_msg_connect_first_send">Erst verbinden, dann senden.</string>
-    <string name="settings_msg_connect_first_apply">Erst verbinden, dann übernehmen.</string>
     <string name="settings_msg_no_unit">Erst unter Geräte ein Gerät zuordnen.</string>
     <string name="settings_msg_no_key">Keine Passphrase gespeichert.</string>
     <string name="settings_msg_wrong_role">Das Gerät meldet eine andere Rolle als die Zuordnung. Zuordnung prüfen.</string>
@@ -229,16 +192,7 @@
     <string name="settings_msg_victron_cleared">Victron-Key gelöscht.</string>
     <string name="settings_msg_victron_rejected">Victron-Key abgelehnt: nur der Receiver nimmt ihn an, und er darf nicht nur aus Nullen bestehen.</string>
     <string name="settings_msg_victron_not_stored">Das Gerät konnte den Victron-Key nicht speichern.</string>
-    <string name="settings_msg_fw_sending">Sende Befehl …</string>
-    <string name="settings_msg_fw_running">Läuft, das kann bis zu 5 Minuten dauern</string>
-    <string name="settings_msg_fw_installed">Installiert. Das Gerät startet in etwa 2 s neu.</string>
-    <string name="settings_msg_fw_up_to_date">Schon auf dem neuesten Stand</string>
-    <string name="settings_msg_fw_no_network">Kein eingerichtetes WLAN in Reichweite, oder keins eingerichtet (unter „Gerät einrichten“)</string>
-    <string name="settings_msg_fw_busy">Gerät beschäftigt (Heizung läuft, ein Befehl oder eine Einrichtung ist in Arbeit)</string>
-    <string name="settings_msg_fw_timeout">WLAN oder Download: Zeitüberschreitung</string>
-    <string name="settings_msg_fw_failed">Download oder Installation fehlgeschlagen, das Gerät behält seine bisherige Firmware</string>
-    <string name="settings_msg_fw_other">%1$s: %2$s</string>
-    <string name="settings_msg_console_refused">Nur status, can, can wake, update und txpower sind erlaubt.</string>
+    <string name="settings_msg_console_refused">Nur status, can, can wake und txpower sind erlaubt.</string>
     <string name="settings_msg_cmd_running">Befehl läuft noch</string>
     <string name="settings_msg_timeout">Zeitüberschreitung</string>
     <string name="settings_msg_disconnected">Verbindung getrennt</string>
@@ -267,8 +221,6 @@
 
     <!-- Liste und Seiten -->
     <string name="settings_back">Zurück</string>
-    <string name="settings_expand">Aufklappen</string>
-    <string name="settings_collapse">Zuklappen</string>
     <string name="settings_group_connection">Verbindung</string>
     <string name="settings_group_device">Am Gerät</string>
     <string name="settings_device_demo_short">Demo-Modus aktiv</string>
@@ -281,7 +233,7 @@
     <string name="settings_tx_current">aktuell %1$d dBm</string>
     <string name="settings_tx_offline">Nicht verbunden: die Sendeleistung lässt sich nur am verbundenen Gerät ändern.</string>
     <string name="settings_tx_mode_fixed">Fest</string>
-    <string name="settings_setup_sum">Neues Gerät, WLAN und MQTT</string>
+    <string name="settings_setup_sum">Neues Gerät, Schlüssel setzen</string>
     <string name="settings_setup_target">Ziel: %1$s</string>
     <string name="settings_victron_sum">Key für den SmartSolar</string>
     <string name="settings_log_sum_on">Läuft</string>

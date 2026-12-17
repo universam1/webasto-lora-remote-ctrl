@@ -1,6 +1,0 @@
-# Added to sdkconfig.defaults by the environments that end in nowifi (CMakeLists.txt, WEBASTO_NO_WIFI): the WiFi NVS use,
-# the WiFi power-save hook and the WiFi/BT software coexistence are off. BLE keeps working. CONFIG_ESP_WIFI_ENABLED
-# cannot be switched off on the ESP32 in IDF 6 (a hidden option); the driver is not linked instead (docs/firmware.md).
-CONFIG_ESP_WIFI_NVS_ENABLED=n
-CONFIG_ESP_WIFI_STA_DISCONNECTED_PM_ENABLE=n
-CONFIG_ESP_COEX_SW_COEXIST_ENABLE=n

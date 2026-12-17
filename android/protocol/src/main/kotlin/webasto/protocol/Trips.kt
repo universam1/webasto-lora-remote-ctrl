@@ -6,7 +6,12 @@ class Trip(
     val id: Long, val startKm: Int?, val endKm: Int?,
     val dated: Boolean, val open: Boolean, val guess: Boolean, val startHome: Boolean, val endHome: Boolean,
     val startMs: Long?, val endMs: Long?, val km: Int?,
-)
+) {
+    // The same trip with other home flags (the firmware sends them false; the app decides them).
+    fun withHome(startHome: Boolean, endHome: Boolean): Trip =
+        if (startHome == this.startHome && endHome == this.endHome) this
+        else Trip(id, startKm, endKm, dated, open, guess, startHome, endHome, startMs, endMs, km)
+}
 
 sealed interface TripFeed {
     object More : TripFeed

@@ -11,6 +11,8 @@
 #include "../webasto_core/wifi_ops.h"
 #include "ble_crypto.h"
 #include "../webasto_core/adv_burst.h"
+#include "../webasto_core/conn_idle.h"
+#include "../common/blelog.h"
 
 // Arduino 4.0 frees the BLE controller memory in initArduino() unless this returns true; esp-nimble-cpp does not set it.
 extern "C" bool bleInUse(void) { return true; }
@@ -21,17 +23,7 @@ using namespace ble::auth;
 
 constexpr uint16_t kMtu = 517;  // preferred; the client's request decides (the bulk transfer test asks for 247 and 512)
 constexpr uint16_t kDataLen = 251;  // data length extension: largest LL payload, set at connect
-// Connection parameters the bulk transfer asks for at TEST start: 7.5 to 15 ms interval (units of 1.25 ms), latency 0,
-// supervision timeout 5 s (units of 10 ms).
-constexpr uint16_t kBulkConnMin = 6;
-constexpr uint16_t kBulkConnMax = 12;
-constexpr uint16_t kBulkTimeout = 500;
 constexpr uint8_t kBulkPerTick = 8;  // notifications per service() call
-// Connection interval in 1.25 ms units: 24 = 30 ms, 40 = 50 ms. Timeout in 10 ms units.
-constexpr uint16_t kConnMin = 24;
-constexpr uint16_t kConnMax = 40;
-constexpr uint16_t kConnLatency = 0;
-constexpr uint16_t kConnTimeout = 400;
 constexpr uint8_t kChrAuth = 7;
 
 class ServerCb : public NimBLEServerCallbacks {
@@ -40,7 +32,8 @@ class ServerCb : public NimBLEServerCallbacks {
 
   void onConnect(NimBLEServer* server, NimBLEConnInfo& info) override {
     s_->onConnected(info.getConnHandle());
-    server->updateConnParams(info.getConnHandle(), kConnMin, kConnMax, kConnLatency, kConnTimeout);
+    const ble::ConnParams& p = ble::kConnNormal;
+    server->updateConnParams(info.getConnHandle(), p.minInterval, p.maxInterval, p.latency, p.timeout);
     server->setDataLen(info.getConnHandle(), kDataLen);
     // NimBLE stops advertising on connect; keep it up for further clients.
     if (server->getConnectedCount() < CONFIG_BT_NIMBLE_MAX_CONNECTIONS) NimBLEDevice::getAdvertising()->start();
@@ -49,6 +42,10 @@ class ServerCb : public NimBLEServerCallbacks {
   void onDisconnect(NimBLEServer*, NimBLEConnInfo& info, int) override {
     s_->onDisconnected(info.getConnHandle());
     NimBLEDevice::getAdvertising()->start();
+  }
+
+  void onConnParamsUpdate(NimBLEConnInfo& info) override {
+    s_->onConnUpdate(info.getConnHandle(), info.getConnInterval(), info.getConnLatency(), info.getConnTimeout());
   }
 
  private:
@@ -222,6 +219,7 @@ bool BleServer::startStack() {
   adv->setAdvertisementData(ad);
   adv->setScanResponseData(sr);
   const bool burst = info_[1] == ble::RoleReceiver;  // receiver only: burst until the first connection, see adv_burst.h
+  idleEnabled_ = burst;  // receiver only: idle connection parameters, see conn_idle.h
   adv->setMinInterval(burst ? ble::kAdvFastMin : ble::kAdvSlowMin);
   adv->setMaxInterval(burst ? ble::kAdvFastMax : ble::kAdvSlowMax);
   if (burst) burst_.begin(millis());
@@ -250,6 +248,17 @@ void BleServer::onDisconnected(uint16_t handle) {
   }
   uint8_t c = connCount_.load();
   if (c > 0) connCount_.store(c - 1);
+}
+
+// Host task: remember what the stack reports after a connection update; service() logs it and ConnIdle checks the interval.
+void BleServer::onConnUpdate(uint16_t handle, uint16_t interval, uint16_t latency, uint16_t timeout) {
+  updHandle_.store(handle);
+  updIntervalLatency_.store((uint32_t)interval | ((uint32_t)latency << 16));
+  updTimeout_.store(timeout);
+  updNew_.store(true);
+  for (auto& s : slots_) {
+    if (s.handle.load() == (int32_t)handle) s.updInterval.store(interval);
+  }
 }
 
 void BleServer::onWrite(uint8_t chr, uint16_t handle, const uint8_t* data, size_t len) {
@@ -324,6 +333,8 @@ void BleServer::syncSlots(uint32_t now) {
       s.logSub = false;
       s.sendStatusNow = false;
       s.prov = false;
+      s.conn.begin(now);
+      s.updInterval.store(0);
       s.sess.reset();
       if (h < 0 && histHandle_ >= 0 && !slotFor((uint16_t)histHandle_)) dl_.abort();
     }
@@ -386,6 +397,7 @@ void BleServer::handleCommand(ConnSlot& s, const uint8_t* d, size_t n) {
   const int len = s.state == AuthReady ? s.sess.open(mbedCrypto(), ChrCommand, d, n, pt) : -1;
   if (len < 0) return;  // unauthenticated, forged or replayed: no answer
   touch();
+  s.conn.activity(millis());
   rt::Command cmd;
   rt::CmdEvent ev{};
   ev.src = rt::Source::Ble;
@@ -587,12 +599,11 @@ void BleServer::handleBulk(ConnSlot& s, const uint8_t* pt, size_t len) {
   notifyResult(ev);
 }
 
-// The sink accepted a TEST or OTA START from this connection: it owns the transfer, the link speeds up.
+// The sink accepted a TEST or OTA START from this connection: it owns the transfer, serviceConn() speeds the link up.
 void BleServer::bulkOpened(ConnSlot& s, uint8_t tag, rt::CmdEvent& ev) {
   bulkTag_ = tag;
   bulkPendLen_ = 0;
   bulkHandle_.store(s.seen);
-  if (server_) server_->updateConnParams((uint16_t)s.seen, kBulkConnMin, kBulkConnMax, kConnLatency, kBulkTimeout);
   logBulkLink("");
   ev.stage = ble::STAGE_QUEUED;
   ev.result = (uint8_t)wh::CmdResult::Pending;
@@ -609,12 +620,11 @@ void BleServer::logBulkLink(const char* what) {
                 (unsigned)ci.getConnTimeout() * 10u, (unsigned)kDataLen);
 }
 
-// Ends the transfer and puts the connection back to the parameters set at connect (30 to 50 ms, latency 0, 4 s).
+// Ends the transfer. serviceConn() puts the connection back to the normal parameters (not to the idle ones).
 void BleServer::closeBulk() {
-  const int32_t h = bulkHandle_.exchange(-1);
+  bulkHandle_.exchange(-1);
   bulkPendLen_ = 0;
   if (bulk_) bulk_->stop();
-  if (h >= 0 && server_) server_->updateConnParams((uint16_t)h, kConnMin, kConnMax, kConnLatency, kConnTimeout);
 }
 
 // Owner task: hands the sink's notifications to the client (plain, to the connection that opened the transfer) and
@@ -861,6 +871,67 @@ void BleServer::serviceStatus(uint32_t now) {
   lastNotify_ = now;
 }
 
+// Asks the central for one parameter set. Only rc 0 is Ok; EALREADY (an update still runs) is asked again next tick,
+// ENOTCONN (link closing) is not asked again, any other code after a back-off (conn_idle.h).
+ble::ConnResult BleServer::requestConn(uint16_t handle, ble::ConnMode mode) {
+  const ble::ConnParams& p = ble::connParams(mode);
+  ble_gap_upd_params u = {};
+  u.itvl_min = p.minInterval;
+  u.itvl_max = p.maxInterval;
+  u.latency = p.latency;
+  u.supervision_timeout = p.timeout;
+  u.min_ce_len = BLE_GAP_INITIAL_CONN_MIN_CE_LEN;
+  u.max_ce_len = BLE_GAP_INITIAL_CONN_MAX_CE_LEN;
+  const int rc = ble_gap_update_params(handle, &u);
+  if (rc == BLE_HS_EALREADY) return ble::ConnResult::Busy;
+  if (rc == BLE_HS_ENOTCONN) return ble::ConnResult::Gone;
+  if (!idleEnabled_) return rc == 0 ? ble::ConnResult::Ok : ble::ConnResult::Failed;  // sender: no log lines of its own
+  if (rc != 0) {
+    blelog::logf("[ble] conn params request failed rc=%d conn=%u\n", rc, (unsigned)handle);
+    return ble::ConnResult::Failed;
+  }
+  if (mode == ble::ConnMode::Idle) {
+    blelog::logf("[ble] conn params idle conn=%u\n", (unsigned)handle);
+  } else if (mode == ble::ConnMode::Normal) {
+    blelog::logf("[ble] conn params active conn=%u\n", (unsigned)handle);
+  }
+  return ble::ConnResult::Ok;
+}
+
+// Owner task: per link, the idle step-down, the bulk request and the way back, see conn_idle.h.
+void BleServer::serviceConn(uint32_t now) {
+  const int32_t owner = bulkHandle_.load();
+  const bool dlBusy = histHandle_ >= 0 && (dl_.active() || tripDl_.active() || histReq_ != 0 || tripReq_ != 0);
+  for (auto& s : slots_) {
+    if (s.seen < 0 || !server_) continue;
+    // The interval the stack reported last comes before the step, so an update that finished since the last tick
+    // is not taken for the result of the request made now. Only a link that steps down can get stuck at the idle one.
+    const uint16_t reported = s.updInterval.exchange(0);
+    if (idleEnabled_) s.conn.updated(now, reported);
+    const bool idleAllowed = idleEnabled_ && s.state == AuthReady;
+    if (s.conn.step(now, idleAllowed, owner == s.seen, dlBusy && s.seen == histHandle_))
+      s.conn.result(now, requestConn((uint16_t)s.seen, s.conn.mode()));
+  }
+}
+
+void BleServer::logConnUpdate() {
+  if (!updNew_.exchange(false) || !idleEnabled_) return;
+  const uint32_t il = updIntervalLatency_.load();
+  blelog::logf("[ble] conn update conn=%u interval=%u latency=%u timeout=%u\n", (unsigned)updHandle_.load(),
+               (unsigned)(il & 0xFFFF), (unsigned)(il >> 16), (unsigned)updTimeout_.load() * 10u);
+}
+
+// Receiver, owner task: the short advertising burst again (ignition off), so a phone that has no link can wake the app.
+void BleServer::restartBurst(uint32_t now) {
+  if (!running() || connected()) return;
+  NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
+  adv->stop();
+  adv->setMinInterval(ble::kAdvFastMin);
+  adv->setMaxInterval(ble::kAdvFastMax);
+  burst_.begin(now);
+  adv->start();
+}
+
 void BleServer::service(uint32_t now) {
   if (!chrStatus_) return;
   syncSlots(now);
@@ -869,6 +940,8 @@ void BleServer::service(uint32_t now) {
   serviceHistory(now);
   serviceLog();
   serviceBulk();
+  serviceConn(now);
+  logConnUpdate();
   serviceStatus(now);
   if (burst_.tick(now, connected())) {
     NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();

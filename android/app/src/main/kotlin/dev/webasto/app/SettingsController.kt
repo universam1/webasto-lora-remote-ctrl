@@ -28,11 +28,9 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import webasto.protocol.MqttInput
 import webasto.protocol.Setup
 import webasto.protocol.SetupForm
 import webasto.protocol.Stage
-import webasto.protocol.WifiInput
 
 class UnitRef(val address: String?, val name: String?)
 
@@ -40,17 +38,11 @@ class Addresses(val receiver: UnitRef = UnitRef(null, null), val sender: UnitRef
     fun of(role: UnitRole): UnitRef = if (role == UnitRole.RECEIVER) receiver else sender
 }
 
-// The setup fields as typed. Passwords stay in memory only (no saved state) and are cleared after a successful run.
-class SetupFields(val code: String = "", val wifi: List<WifiInput> = List(3) { WifiInput() }, val mqtt: MqttInput = MqttInput(port = "1883")) {
-    fun copy(code: String = this.code, wifi: List<WifiInput> = this.wifi, mqtt: MqttInput = this.mqtt) = SetupFields(code, wifi, mqtt)
-    fun withWifi(i: Int, w: WifiInput) = copy(wifi = wifi.mapIndexed { n, old -> if (n == i) w else old })
-    fun withoutSecrets() = copy(code = "", wifi = wifi.map { it.copy(password = "") }, mqtt = mqtt.copy(password = ""))
-}
-
 class KeyState(val ble: Boolean, val lora: Boolean)
 
-// State and actions of the tab Einstellungen. One per process: a run (setup window, firmware update) must not end when
-// the tab is left, and the typed values stay while the tab is switched. All state is read and written on the main thread.
+// State and actions of the tab Einstellungen. One per process: a run (setup window, firmware update over Bluetooth) must
+// not end when the tab is left, and the typed values stay while the tab is switched. All state is read and written on the
+// main thread.
 class SettingsController private constructor(private val app: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val owner: LinkOwner get() = Links.of(app)
@@ -205,9 +197,10 @@ class SettingsController private constructor(private val app: Context) {
         accessLine = Line.of(say(Msg.KEYS_FORGOTTEN))
     }
 
-    // ---- setup, network change, clear ----
+    // ---- setup, clear ----
 
-    var fields by mutableStateOf(SetupFields())
+    // The setup code as typed. Memory only (no saved state), cleared after a successful run.
+    var setupCode by mutableStateOf("")
     var errorField by mutableStateOf<String?>(null)
         private set
     var setupLine by mutableStateOf(Line.NONE)
@@ -220,10 +213,9 @@ class SettingsController private constructor(private val app: Context) {
     var victronBusy by mutableStateOf(false)
         private set
 
-    val anyRun: Boolean get() = setupBusy || victronBusy || fwBusy || otaActive
+    val anyRun: Boolean get() = setupBusy || victronBusy || otaActive
 
-    private fun form(withKeys: Boolean): SetupForm =
-        SetupForm(code = fields.code, bleKey = if (withKeys) keyFile.load() else null, loraKey = if (withKeys) loraStore.load() else null, wifi = fields.wifi, mqtt = fields.mqtt)
+    private fun form(): SetupForm = SetupForm(code = setupCode, bleKey = keyFile.load(), loraKey = loraStore.load())
 
     private fun wipe(f: SetupForm) {
         f.bleKey?.fill(0)
@@ -235,7 +227,7 @@ class SettingsController private constructor(private val app: Context) {
         if (anyRun) return
         val address = addrFlow.value.of(unitFlow.value).address
         if (address == null) { setupLine = Line.of(say(Msg.NO_UNIT), Tone.ERR); return }
-        val errs = if (clearAll) Setup.codeErrors(fields.code) else form(true).let { f -> try { Setup.validate(f) } finally { wipe(f) } }
+        val errs = if (clearAll) Setup.codeErrors(setupCode) else form().let { f -> try { Setup.validate(f) } finally { wipe(f) } }
         if (errs.isNotEmpty()) {
             errorField = errs[0].field
             setupLine = Line.of(setupErrorSay(errs[0]), Tone.ERR)
@@ -249,13 +241,13 @@ class SettingsController private constructor(private val app: Context) {
         scope.launch {
             var f: SetupForm? = null
             val res = try {
-                f = form(true)
+                f = form()
                 // The normal link ends before the setup connection opens (stop() returns when it is closed): two clients
                 // of one LE link, and the firmware would see a connection that authenticated with K before the window.
                 owner.current(address)?.stop()?.join()
                 val connect: suspend (String) -> ProvOutcome = { code -> ProvLink.connect(app, address, code) { AppLog.add(app, it) } }
                 val progress = { s: Say -> setupLine = Line.of(s) }
-                if (clearAll) runClear(fields.code, connect, progress) else runSetup(f, connect, progress)
+                if (clearAll) runClear(setupCode, connect, progress) else runSetup(f, connect, progress)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -273,43 +265,8 @@ class SettingsController private constructor(private val app: Context) {
     private fun finish(res: FlowResult) {
         errorField = if (res.invalid) res.invalidField else null
         if (res.cancelled) { setupLine = Line.NONE; return }
-        if (res.ok) fields = fields.withoutSecrets()
+        if (res.ok) setupCode = ""
         setupLine = res.line()
-    }
-
-    // The checks before the confirmation: connected, nothing running, the form valid.
-    fun checkNet(): Boolean {
-        if (anyRun) return false
-        val s = session.value
-        if (s == null || s.state.value !is ConnState.Ready) { setupLine = Line.of(say(Msg.CONNECT_FIRST_APPLY), Tone.ERR); return false }
-        if (s.busy.value) { setupLine = Line.of(say(Msg.CMD_RUNNING), Tone.ERR); return false }
-        val errs = Setup.validateNet(form(false))
-        if (errs.isNotEmpty()) {
-            errorField = errs[0].field
-            setupLine = Line.of(setupErrorSay(errs[0]), Tone.ERR)
-            return false
-        }
-        errorField = null
-        return true
-    }
-
-    fun applyNet() {
-        if (!checkNet()) return
-        val s = session.value ?: return
-        val role = s.info.value?.role ?: return
-        val f = form(false)
-        setupBusy = true
-        scope.launch {
-            val res = try {
-                runNetChange(f, role, s.frames()) { setupLine = Line.of(it) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                FlowResult(false, listOf(say(Msg.PLAIN, e.message ?: e.javaClass.simpleName)))
-            }
-            setupBusy = false
-            finish(res)
-        }
     }
 
     // ---- Victron ----
@@ -387,30 +344,6 @@ class SettingsController private constructor(private val app: Context) {
     }
 
     // ---- firmware ----
-
-    var fwLine by mutableStateOf(Line.NONE)
-        private set
-    var fwBusy by mutableStateOf(false)
-        private set
-
-    fun startUpdate() {
-        if (fwBusy || anyRun) return
-        val s = session.value
-        fwBusy = true
-        scope.launch {
-            val res = try {
-                runUpdate(s != null && s.state.value is ConnState.Ready, { onStage -> s!!.command(Cmd.update(), onStage) }) { fwLine = Line.of(it) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                FlowResult(false, listOf(say(Msg.SEND_FAILED, e.message ?: "")))
-            }
-            fwBusy = false
-            fwLine = res.line()
-        }
-    }
-
-    // ---- firmware over Bluetooth ----
 
     private val otaRunner = OtaRunner.of(app)
     val ota: StateFlow<OtaState> get() = otaRunner.state

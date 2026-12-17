@@ -26,10 +26,13 @@ object TripMerge {
     }
 
     private fun combine(stored: Trip, inc: Trip): Trip {
-        if (inc.dated || !stored.dated) return inc
+        // The home flags are decided on the phone (HomeFlags) and the receiver sends them false: a flag once stored stays.
+        val startHome = stored.startHome || inc.startHome
+        val endHome = stored.endHome || inc.endHome
+        if (inc.dated || !stored.dated) return inc.withHome(startHome, endHome)
         return Trip(
             id = inc.id, startKm = inc.startKm, endKm = inc.endKm,
-            dated = true, open = inc.open, guess = inc.guess, startHome = inc.startHome, endHome = inc.endHome,
+            dated = true, open = inc.open, guess = inc.guess, startHome = startHome, endHome = endHome,
             startMs = stored.startMs, endMs = stored.endMs, km = inc.km,
         )
     }

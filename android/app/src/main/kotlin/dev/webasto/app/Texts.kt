@@ -9,6 +9,8 @@ object Texts {
     const val SETTING_TIME = "Uhrzeit setzen …"
     const val READING_TRIPS = "Fahrten werden geladen …"
     const val STORING_TRIPS = "Fahrten speichern …"
+    const val RIDING = "Fahrt wird begleitet"
+    const val ARRIVING = "Ankunft: Heimnetz wird geprüft …"
 
     const val TIMEOUT = "Zeitüberschreitung"
     const val NOT_CONNECTED = "Nicht verbunden"
@@ -49,6 +51,19 @@ object Texts {
 
     fun onTheRoad(day: String) = "$day, unterwegs"
     fun tripCount(n: String, km: String) = "$n Fahrten, $km km"
+    fun rideEnded(reason: webasto.logbook.RideEnd, minutes: Long): String {
+        val why = when (reason) {
+            webasto.logbook.RideEnd.ARRIVED -> "Ankunft ausgewertet"
+            webasto.logbook.RideEnd.SSID_TIMEOUT -> "Heimnetz nach 3 min nicht erkannt"
+            webasto.logbook.RideEnd.LINK_LOST -> "Verbindung verloren"
+            webasto.logbook.RideEnd.CAP -> "Höchstdauer erreicht"
+            webasto.logbook.RideEnd.DISABLED -> "abgeschaltet"
+            webasto.logbook.RideEnd.DOWNLOAD_FAILED -> "Fahrten nicht geladen"
+            webasto.logbook.RideEnd.SCREEN_COVERS -> "Bildschirm lädt die Fahrten"
+            webasto.logbook.RideEnd.ERROR -> "Fehler bei der Auswertung"
+        }
+        return "Fahrt begleitet ($minutes min): $why"
+    }
     fun visitOk(read: Int, total: Int) = "$read Fahrten gelesen, $total gespeichert"
     fun tripsFailed(why: String) = "Fahrten konnten nicht geladen werden: $why"
 

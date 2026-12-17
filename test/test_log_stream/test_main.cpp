@@ -98,7 +98,7 @@ void test_console_accepts_the_serial_commands() {
   TEST_ASSERT_TRUE(ok("  STATUS\n", "status"));
   TEST_ASSERT_TRUE(ok("can", "can"));
   TEST_ASSERT_TRUE(ok("can   wake", "can wake"));
-  TEST_ASSERT_TRUE(ok("update", "update"));
+  TEST_ASSERT_FALSE(ok("update", "update"));
   TEST_ASSERT_TRUE(ok("txpower 20", "txpower 20"));
   TEST_ASSERT_TRUE(ok("TxPower AUTO", "txpower auto"));
   TEST_ASSERT_TRUE(ok("txpower min", "txpower min"));

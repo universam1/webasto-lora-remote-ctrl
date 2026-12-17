@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_title">Heimnetz</string>
+    <string name="home_sum_off">Aus</string>
+    <string name="home_sum_missing">%1$s · Standort fehlt</string>
+    <string name="home_ssid_label">WLAN-Name zuhause (SSID)</string>
+    <string name="home_ssid_hint">Die App prüft nach dem Abruf der Fahrten, ob das Telefon in diesem WLAN ist. Dann markiert sie die zuletzt beendete Fahrt, wenn sie in den letzten 5 Minuten endete, als Ankunft zuhause, und eine laufende Fahrt, die in den letzten 5 Minuten begann (Zündung an), als Abfahrt von zuhause. Eine Fahrt, die in dieser Zeit niemand abgerufen hat, bleibt ohne Markierung.</string>
+    <string name="home_off_hint">Leer: die Funktion ist aus. Tippe den Namen deines WLAN ein, um sie einzuschalten; ohne Namen setzt die App keine Heim-Markierungen.</string>
+    <string name="home_permission_title">Standort</string>
+    <string name="home_permission">Genauer Standort</string>
+    <string name="home_granted">erlaubt</string>
+    <string name="home_missing">fehlt</string>
+    <string name="home_location_switch">Standortdienst</string>
+    <string name="home_on">an</string>
+    <string name="home_off">aus</string>
+    <string name="home_rationale">Android gibt den WLAN-Namen nur mit der Berechtigung für den genauen Standort heraus. Die App liest damit nur den Namen des verbundenen WLAN und speichert oder sendet keinen Standort. Den Zugriff im Hintergrund („immer“) fragt sie nicht an.</string>
+    <string name="home_ask">Genauen Standort erlauben</string>
+    <string name="home_denied_hint">Nicht erlaubt. Android fragt dann nicht noch einmal; erlaube den Standort in den App-Einstellungen.</string>
+    <string name="home_app_settings">App-Einstellungen öffnen</string>
+    <string name="home_location_hint">Der Standortdienst von Android ist aus, dann bleibt der WLAN-Name verborgen. Schalte ihn ein.</string>
+    <string name="home_location_settings">Standort-Einstellungen öffnen</string>
+    <string name="home_check">Jetzt prüfen</string>
+    <string name="home_state_off">Funktion aus.</string>
+    <string name="home_state_denied">Genauer Standort nicht erlaubt, der WLAN-Name ist nicht lesbar.</string>
+    <string name="home_state_none">Kein WLAN verbunden.</string>
+    <string name="home_state_unknown">WLAN verbunden, aber der Name ist verborgen (Standortdienst aus oder kein Zugriff).</string>
+    <string name="home_state_home">Verbunden mit %1$s: Heimnetz.</string>
+    <string name="home_state_other">Verbunden mit %1$s: nicht das Heimnetz.</string>
+    <string name="home_last">Letzte Auswertung (%1$s): %2$s</string>
+    <string name="home_last_none">Noch keine Auswertung bei einem Abruf der Fahrten.</string>
+    <string name="home_background_hint">Ob Android den WLAN-Namen auch dem Hintergrunddienst gibt, zeigt die Zeile „Letzte Auswertung“: ssid=unknown heißt, er blieb verborgen. Ein fremdes WLAN steht dort nur als ssid=other.</string>
+    <string name="home_ride">Fahrt begleiten</string>
+    <string name="home_ride_hint">Das Telefon bleibt mit dem Receiver verbunden, solange die Zündung an ist (höchstens 6 Stunden), und lädt die Fahrten nach dem Ausschalten noch einmal; dann liest es bis zu 3 Minuten lang alle 20 Sekunden den WLAN-Namen, bis das Telefon im Heimnetz ist. Der Receiver bleibt dafür die ganze Fahrt wach (etwa 150 mA aus der Fahrzeugbatterie), und das Telefon hält die Bluetooth-Verbindung und zeigt eine Benachrichtigung. Nur wirksam mit einem WLAN-Namen.</string>
+</resources>

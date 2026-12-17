@@ -104,6 +104,7 @@ fun SettingsScreen(
         SettingsPage.Log -> LogPage(c, session, back)
         SettingsPage.Firmware -> FirmwarePage(c, info, session, back)
         SettingsPage.Forwarding -> ForwardingPage(setup, draft, onSaveForwarding, onSendNow, back)
+        SettingsPage.HomeNet -> HomeNetPage(back)
         SettingsPage.Display -> DisplayPage(c, theme, onTheme, back)
         SettingsPage.About -> AboutPage(c, back)
     }
@@ -246,6 +247,15 @@ private fun SettingsHome(
                             fwd.mqtt?.let { stringResource(R.string.settings_fwd_sum_mqtt, it) },
                         ).joinToString(" · "),
                     ) { open(SettingsPage.Forwarding) }
+                }
+                row {
+                    val ctx = LocalContext.current
+                    val ssid = remember { HomeNet.configured(ctx) }
+                    val granted = remember { HomeNet.permitted(ctx) }
+                    SettingsRow(
+                        WebastoIcons.Home, stringResource(R.string.home_title), homeSummary(ssid, granted),
+                        if (ssid.isNotEmpty() && !granted) col.err else androidx.compose.ui.graphics.Color.Unspecified,
+                    ) { open(SettingsPage.HomeNet) }
                 }
                 row { SettingsSwitchRow(WebastoIcons.Flask, stringResource(R.string.settings_demo), stringResource(R.string.settings_demo_sum), demo) { c.setDemo(it) } }
                 if (demo) row { ScenarioRow(c) }

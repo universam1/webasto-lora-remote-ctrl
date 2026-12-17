@@ -18,6 +18,8 @@ constexpr uint32_t kOutsideMaxAgeMs = 1800000;
 constexpr uint32_t kOdometerMaxAgeMs = 1800000;
 constexpr uint32_t kEngineMaxAgeMs = 120000;
 constexpr uint32_t kIgnitionMaxAgeMs = 120000;
+// Ignition on as the trip logger (vehicleOn) and the BLE status count it: only a 0x575 frame this young.
+constexpr uint32_t kIgnitionFreshMs = 2000;
 constexpr uint32_t kBusAwakeMs = 1500;
 constexpr uint32_t kStatusValidMs = 3000;
 constexpr uint32_t kAssumedMaxMs = 35u * 60u * 1000u;

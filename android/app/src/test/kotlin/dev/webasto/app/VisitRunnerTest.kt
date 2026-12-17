@@ -31,9 +31,11 @@ private class FakeLink(
 private class FakeStore(private val events: MutableList<String>) : VisitStore {
     val visits = mutableListOf<Visit>()
     var merged: Pair<String, List<Trip>>? = null
+    var ignition: Boolean? = null
 
-    override fun mergeTrips(receiver: String, incoming: List<Trip>): Int {
+    override fun mergeTrips(receiver: String, incoming: List<Trip>, ignitionOn: Boolean?): Int {
         events.add("merge")
+        ignition = ignitionOn
         merged = receiver to incoming
         return incoming.size + 5
     }
@@ -56,6 +58,7 @@ class VisitRunnerTest {
         assertEquals(1_700_000_123L, link.timeSetEpochS)
         assertEquals("AA:BB:CC:DD:EE:FF", store.merged!!.first)
         assertEquals(2, store.merged!!.second.size)
+        assertEquals(true, store.ignition, "the ignition of the first Status goes to the home flag decision")
         assertTrue(v.ok)
         assertEquals(123_456L, v.odometerKm)
         assertEquals(true, v.ignitionOn)
@@ -152,5 +155,218 @@ class VisitRunnerTest {
         assertEquals("Fahrten unvollständig (Paket fehlt)", Texts.tripError("packet missing"))
         assertEquals("Fahrten vom Receiver abgebrochen", Texts.tripError("aborted by the receiver"))
         assertEquals(Texts.tripsFailed("x"), Texts.tripError("x"))
+    }
+
+    // A link that replays a script of samples, one per sample() call; the last one repeats.
+    private class RideLink(private val events: MutableList<String>, private val samples: MutableList<LinkSample>, private val trips: List<Trip> = emptyList()) : ReceiverLink {
+        var tripCalls = 0
+        override fun open(): Status = status(1_000, true)
+        override fun setTime(epochS: Long): Int = 1
+        override fun getTrips(): List<Trip> { events.add("getTrips"); tripCalls++; return trips }
+        override fun sample(): LinkSample = if (samples.size > 1) samples.removeAt(0) else samples[0]
+        override fun rearm() { events.add("rearm") }
+        override fun keepReconnecting(on: Boolean) { events.add("reconnect=$on") }
+        override fun close() { events.add("close") }
+    }
+
+    private class RideStore(private val events: MutableList<String>, private val retries: Int = 0) : VisitStore {
+        val visits = mutableListOf<Visit>()
+        var evaluations = 0
+        var rideTrips: List<Trip> = emptyList()
+        override fun mergeTrips(receiver: String, incoming: List<Trip>, ignitionOn: Boolean?): Int { events.add("merge"); return incoming.size }
+        override fun mergeForRide(receiver: String, incoming: List<Trip>, ignitionOn: Boolean?): Merged {
+            events.add("evaluate")
+            rideTrips = incoming
+            return Merged(incoming.size, ++evaluations <= retries)
+        }
+        override fun addVisit(visit: Visit) { events.add("visit"); visits.add(visit) }
+    }
+
+    private fun on(n: Int = 1) = MutableList(n) { LinkSample(true, status(1_000, true), 1_000) }
+    private fun off(n: Int = 1) = MutableList(n) { LinkSample(true, status(1_010, false), 1_000) }
+    private fun gone() = LinkSample(false, null, Long.MAX_VALUE)
+
+    private fun rideRunner(store: VisitStore, enabled: () -> Boolean = { true }, uplink: (String, Status?) -> String = { _, _ -> "" }): Pair<VisitRunner, () -> Long> {
+        var mono = 0L
+        val r = VisitRunner(store, { 0L }, uplink = uplink, rideOn = enabled, monoMs = { mono }, sleep = { mono += it })
+        return r to { mono }
+    }
+
+    @Test
+    fun withoutTheRideAlongTheOrderStaysAsBefore() {
+        val s = RideStore(events)
+        VisitRunner(s, { 0L }).run(RideLink(events, on()), "A")
+        assertEquals(listOf("getTrips", "merge", "close", "visit"), events)
+    }
+
+    @Test
+    fun theLinkIsHeldWhileTheIgnitionIsOnThenTripsAreDownloadedEvaluatedAndTheLinkClosed() {
+        val s = RideStore(events)
+        val uplinks = mutableListOf<Boolean?>()
+        val samples = (on(30) + off(1)).toMutableList()
+        val link = RideLink(events, samples, listOf(trip(1)))
+        val (runner, mono) = rideRunner(s, uplink = { _, st -> uplinks.add(st?.ignitionOn); "" })
+        val v = runner.run(link, "A")
+        assertEquals(listOf("getTrips", "merge", "reconnect=true", "rearm", "getTrips", "evaluate", "reconnect=false", "close", "visit"), events)
+        assertEquals(listOf<Boolean?>(true, false), uplinks, "one upload before the ride, one at the end with the newest Status")
+        assertTrue(mono() >= 30_000, "it waited while the ignition was on")
+        assertTrue(v.ok)
+        assertEquals(false, v.ignitionOn)
+        assertEquals(1_010L, v.odometerKm)
+        assertTrue(v.message.contains("Ankunft ausgewertet"), v.message)
+    }
+
+    @Test
+    fun theSsidIsReadAgainEvery20SecondsUntilItIsKnown() {
+        val s = RideStore(events, retries = 2)
+        val link = RideLink(events, off(1), listOf(trip(1)))
+        val (runner, mono) = rideRunner(s)
+        runner.run(link, "A")
+        assertEquals(3, s.evaluations)
+        assertTrue(mono() in 40_000..50_000, "two retries 20 s apart: ${mono()}")
+    }
+
+    @Test
+    fun theRideEndsAfter3MinutesWhenTheSsidStaysHidden() {
+        val s = RideStore(events, retries = 1_000)
+        val link = RideLink(events, off(1), listOf(trip(1)))
+        val (runner, mono) = rideRunner(s)
+        val v = runner.run(link, "A")
+        assertEquals(10, s.evaluations)
+        assertTrue(mono() <= 200_000)
+        assertTrue(v.ok)
+        assertTrue(v.message.contains("Heimnetz nach 3 min nicht erkannt"), v.message)
+    }
+
+    @Test
+    fun aDropWhileTheIgnitionIsOnIsReconnectedAndTheRideGoesOnToTheArrival() {
+        val s = RideStore(events)
+        val link = RideLink(events, (on(5) + List(40) { gone() } + on(2) + off(1)).toMutableList(), listOf(trip(1)))
+        val (runner, mono) = rideRunner(s)
+        val v = runner.run(link, "A")
+        assertEquals(listOf("getTrips", "merge", "reconnect=true", "rearm", "getTrips", "evaluate", "reconnect=false", "close", "visit"), events)
+        assertTrue(mono() >= 50_000, "it held through the drop: ${mono()}")
+        assertTrue(v.message.contains("Ankunft ausgewertet"), v.message)
+    }
+
+    @Test
+    fun aDropAfterTheIgnitionWentOffEndsTheRideWithoutADownload() {
+        val link = RideLink(events, (off(1) + gone()).toMutableList())
+        val v = rideRunner(RideStore(events)).first.run(link, "A")
+        assertEquals(1, link.tripCalls)
+        assertEquals(listOf("getTrips", "merge", "reconnect=true", "reconnect=false", "close", "visit"), events)
+        assertTrue(v.ok)
+        assertTrue(v.message.contains("Verbindung verloren"), v.message)
+    }
+
+    @Test
+    fun aSessionThatGaveUpEndsTheRideEvenWithTheIgnitionOn() {
+        val link = RideLink(events, (on(5) + LinkSample(false, null, Long.MAX_VALUE, gaveUp = true)).toMutableList())
+        val (runner, mono) = rideRunner(RideStore(events))
+        val v = runner.run(link, "A")
+        assertTrue(mono() < 60_000)
+        assertTrue(v.message.contains("Verbindung verloren"), v.message)
+        assertEquals("reconnect=false", events[events.indexOf("close") - 1])
+    }
+
+    @Test
+    fun aRideWhoseLinkNeverComesBackEndsAfterTheOutageLimit() {
+        val link = RideLink(events, (on(2) + gone()).toMutableList())
+        val (runner, mono) = rideRunner(RideStore(events))
+        val v = runner.run(link, "A")
+        assertEquals(1, link.tripCalls)
+        assertTrue(mono() in 300_000..310_000, "${mono()}")
+        assertTrue(v.message.contains("Verbindung verloren"), v.message)
+        assertEquals(listOf("getTrips", "merge", "reconnect=true", "reconnect=false", "close", "visit"), events)
+    }
+
+    @Test
+    fun theCapEndsTheRide() {
+        val s = RideStore(events)
+        val link = RideLink(events, on())
+        val (runner, mono) = rideRunner(s)
+        val v = runner.run(link, "A")
+        assertEquals(1, link.tripCalls)
+        assertTrue(mono() >= 6 * 3_600_000L)
+        assertTrue(v.message.contains("Höchstdauer"), v.message)
+    }
+
+    @Test
+    fun switchingTheRideOffEndsItAtOnce() {
+        var enabled = true
+        var polls = 0
+        val link = object : ReceiverLink by RideLink(events, on()) {
+            override fun sample(): LinkSample { if (++polls == 4) enabled = false; return LinkSample(true, status(1_000, true), 1_000) }
+        }
+        val v = rideRunner(RideStore(events), enabled = { enabled }).first.run(link, "A")
+        assertEquals(4, polls)
+        assertTrue(v.message.contains("abgeschaltet"), v.message)
+    }
+
+    @Test
+    fun noRideWhenTheFirstStatusShowsTheIgnitionOffAndNoTripEndedRecently() {
+        val link = object : ReceiverLink by RideLink(events, on()) {
+            override fun open(): Status = status(1_000, false)
+        }
+        rideRunner(RideStore(events)).first.run(link, "A")
+        assertEquals(listOf("getTrips", "merge", "close", "visit"), events)
+    }
+
+    @Test
+    fun aVisitThatStartsWithTheIgnitionOffAfterAnArrivalEvaluatesTheTripsItJustDownloadedAndRetriesTheSsid() {
+        val s = RideStore(events, retries = 1)
+        val ended = trip(1, 1_000_000L, 1_000_000L + 600_000)
+        val link = object : ReceiverLink by RideLink(events, off(1), listOf(ended)) {
+            override fun open(): Status = status(1_010, false)
+            override fun getTrips(): List<Trip> { events.add("getTrips"); return listOf(ended) }
+        }
+        var mono = 0L
+        val v = VisitRunner(s, { 1_000_000L + 600_000 + 30_000 }, rideOn = { true }, monoMs = { mono }, sleep = { mono += it }).run(link, "A")
+        assertEquals(listOf("getTrips", "merge", "reconnect=true", "evaluate", "evaluate", "reconnect=false", "close", "visit"), events.filter { it != "rearm" })
+        assertEquals(listOf(ended), s.rideTrips)
+        assertEquals(2, s.evaluations)
+        assertTrue(v.ok)
+        assertEquals(false, v.ignitionOn)
+        assertTrue(v.message.contains("Ankunft ausgewertet"), v.message)
+    }
+
+    @Test
+    fun aVisitThatStartsWithTheIgnitionOffDownloadsAgainOnlyWhenTheNewestTripWasStillOpen() {
+        val s = RideStore(events)
+        val ended = trip(1, 1_000_000L, 1_000_000L + 600_000)
+        val openNow = trip(2, 1_000_000L + 700_000, null, open = true)
+        val closed = trip(2, 1_000_000L + 700_000, 1_000_000L + 720_000)
+        var calls = 0
+        val link = object : ReceiverLink by RideLink(events, off(1)) {
+            override fun open(): Status = status(1_010, false)
+            override fun getTrips(): List<Trip> { events.add("getTrips"); return if (++calls == 1) listOf(ended, openNow) else listOf(ended, closed) }
+        }
+        var mono = 0L
+        VisitRunner(s, { 1_000_000L + 600_000 + 30_000 }, rideOn = { true }, monoMs = { mono }, sleep = { mono += it }).run(link, "A")
+        assertEquals(listOf("getTrips", "merge", "reconnect=true", "getTrips", "evaluate", "reconnect=false", "close", "visit"), events.filter { it != "rearm" })
+        assertEquals(listOf(ended, closed), s.rideTrips, "the evaluation uses the newest download")
+        assertTrue(mono in 3_000..5_000, "waited the 3 s repeat delay: $mono")
+    }
+
+    @Test
+    fun aVisitThatStartsWithTheIgnitionOffLongAfterTheTripEndedDoesNotRide() {
+        val ended = trip(1, 1_000_000L, 1_000_000L + 600_000)
+        val link = object : ReceiverLink by RideLink(events, off(1), listOf(ended)) {
+            override fun open(): Status = status(1_010, false)
+        }
+        VisitRunner(RideStore(events), { 1_000_000L + 600_000 + 3_600_000 }, rideOn = { true }).run(link, "A")
+        assertEquals(listOf("getTrips", "merge", "close", "visit"), events)
+    }
+
+    @Test
+    fun aFailedFinalDownloadEndsTheRideButNotTheVisit() {
+        val link = object : ReceiverLink by RideLink(events, off(1)) {
+            var n = 0
+            override fun getTrips(): List<Trip> { if (++n == 2) throw LinkException("weg"); return emptyList() }
+        }
+        val v = rideRunner(RideStore(events)).first.run(link, "A")
+        assertTrue(v.ok)
+        assertTrue(v.message.contains("Fahrten nicht geladen"), v.message)
+        assertFalse("evaluate" in events)
     }
 }
