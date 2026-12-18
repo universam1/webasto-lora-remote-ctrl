@@ -135,6 +135,9 @@ class BleServer {
   // Receiver, owner task: start the short advertising burst (adv_burst.h) again. Does nothing while a client is
   // connected or the stack is off.
   void restartBurst(uint32_t now);
+  // Receiver, owner task: let service() switch the BT controller's modem sleep on whenever modem_sleep.h allows it.
+  // Off by default (sender): the controller then never sleeps. No effect without CONFIG_BTDM_CTRL_MODEM_SLEEP.
+  void enableModemSleep(bool on) { modemSleepWanted_ = on; }
 
   bool connected() const { return connCount_.load() > 0; }
   // millis() of the last connect, authentication or command. 0 if never.
@@ -232,6 +235,10 @@ class BleServer {
 
   ble::AdvBurst burst_;  // owner task
   bool idleEnabled_ = false;  // receiver: idle connection parameters (conn_idle.h)
+  bool modemSleepWanted_ = false;  // owner task, enableModemSleep()
+  bool modemSleep_ = false;        // owner task: controller modem sleep currently on
+  std::atomic<uint32_t> lastLinkChange_{0};  // millis() of the last connect, disconnect or stack start
+  void setModemSleep(bool on);
   // Last connection update the stack reported (host task writes, service() logs): interval | latency << 16, timeout.
   std::atomic<uint32_t> updIntervalLatency_{0};
   std::atomic<uint16_t> updTimeout_{0};

@@ -12,7 +12,15 @@
 #include "ble_crypto.h"
 #include "../webasto_core/adv_burst.h"
 #include "../webasto_core/conn_idle.h"
+#include "../webasto_core/modem_sleep.h"
 #include "../common/blelog.h"
+
+#if defined(CONFIG_IDF_TARGET_ESP32) && defined(CONFIG_BTDM_CTRL_MODEM_SLEEP)
+#include <esp_bt.h>
+#define BLE_MODEM_SLEEP_BUILT 1
+#else
+#define BLE_MODEM_SLEEP_BUILT 0
+#endif
 
 // Arduino 4.0 frees the BLE controller memory in initArduino() unless this returns true; esp-nimble-cpp does not set it.
 extern "C" bool bleInUse(void) { return true; }
@@ -145,6 +153,7 @@ void BleServer::stop() {
   chrAuth_ = chrStatus_ = chrResult_ = chrHistory_ = chrLog_ = chrBulk_ = nullptr;
   for (auto& s : slots_) s.handle.store(-1);  // disconnect callbacks may not run during deinit
   connCount_.store(0);
+  modemSleep_ = false;  // the controller is gone; startStack() switches it off again
   syncSlots(millis());
   closeBulk();
   dl_.abort();
@@ -174,6 +183,10 @@ bool BleServer::startStack() {
   // mbedTLS 4 (IDF 6): the HMAC of the handshake runs through PSA and fails closed until it is initialised.
   if (psa_crypto_init() != PSA_SUCCESS) return false;
   if (!NimBLEDevice::init(deviceName)) return false;
+  // ORIG modem sleep starts enabled with the controller; it stays off until service() allows it (modem_sleep.h).
+  modemSleep_ = true;
+  setModemSleep(false);
+  lastLinkChange_.store(millis());
   NimBLEDevice::setMTU(kMtu);
   NimBLEDevice::setSecurityAuth(false, false, false);  // no pairing: see docs/ble.md
   NimBLEDevice::setSecurityIOCap(BLE_HS_IO_NO_INPUT_OUTPUT);
@@ -238,6 +251,7 @@ void BleServer::onConnected(uint16_t handle) {
     if (s.handle.compare_exchange_strong(expect, (int32_t)handle)) break;
   }
   connCount_.fetch_add(1);
+  lastLinkChange_.store(millis());
   touch();
 }
 
@@ -248,6 +262,7 @@ void BleServer::onDisconnected(uint16_t handle) {
   }
   uint8_t c = connCount_.load();
   if (c > 0) connCount_.store(c - 1);
+  lastLinkChange_.store(millis());
 }
 
 // Host task: remember what the stack reports after a connection update; service() logs it and ConnIdle checks the interval.
@@ -932,8 +947,27 @@ void BleServer::restartBurst(uint32_t now) {
   adv->start();
 }
 
+// Owner task. After disabling, a dormant controller stays asleep until its next scheduled event (IDF 6 has no public
+// wake-up request any more); it does not sleep again after that.
+void BleServer::setModemSleep(bool on) {
+#if BLE_MODEM_SLEEP_BUILT
+  if (on == modemSleep_) return;
+  const esp_err_t e = on ? esp_bt_sleep_enable() : esp_bt_sleep_disable();
+  if (e != ESP_OK) {
+    blelog::logf("[ble] modem sleep %s: %s\n", on ? "on" : "off", esp_err_to_name(e));
+    return;
+  }
+  modemSleep_ = on;
+  if (modemSleepWanted_) blelog::logf("[ble] modem sleep %s\n", on ? "on" : "off");
+#else
+  (void)on;
+#endif
+}
+
 void BleServer::service(uint32_t now) {
   if (!chrStatus_) return;
+  setModemSleep(modemSleepWanted_ &&
+                ble::modemSleepAllowed(now, burst_.fast(), bulkOpen(), lastLinkChange_.load()));
   syncSlots(now);
   InEvent ev;
   while (popIn(ev)) handleIn(ev, now);

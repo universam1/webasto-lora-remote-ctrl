@@ -1,5 +1,7 @@
 #include "oled_home.h"
 
+#include "oled_flush.h"
+
 #include <stdlib.h>
 #include <string.h>
 
@@ -147,7 +149,7 @@ void OledHome::drawHome(const wh::HomeInput& in) {
     d.setFontPosTop();
     drawLines(d, t.errHint, strchr(t.errHint, '\n') ? 39 : 46);  // two lines: 39..51 and 51..63
     d.setDrawColor(1);
-    d.sendBuffer();
+    oled::flush(d);
     return;
   }
 
@@ -195,7 +197,7 @@ void OledHome::drawHome(const wh::HomeInput& in) {
     }
   }
 
-  d.sendBuffer();
+  oled::flush(d);
 }
 
 void OledHome::drawPage(const wh::PageText& t, uint8_t dots, uint8_t cur) {
@@ -235,7 +237,7 @@ void OledHome::drawPage(const wh::PageText& t, uint8_t dots, uint8_t cur) {
       else d.drawCircle(x0 + i * pitch, 6, 1);
     }
   }
-  d.sendBuffer();
+  oled::flush(d);
 }
 
 void OledHome::drawMenu(const char* const* labels, uint8_t count, uint8_t selected, float holdProgress) {
@@ -276,7 +278,7 @@ void OledHome::drawMenu(const char* const* labels, uint8_t count, uint8_t select
     d.setFont(u8g2_font_6x12_tr);
     d.drawStr(0, 52, wh::menuHelp());
   }
-  d.sendBuffer();
+  oled::flush(d);
 }
 
 void OledHome::drawSetupCode(const char* code, uint32_t remainingMs) {
@@ -295,7 +297,7 @@ void OledHome::drawSetupCode(const char* code, uint32_t remainingMs) {
   snprintf(sub, sizeof sub, UI_TXT("noch %u s", "%u s left"), (unsigned)((remainingMs + 999) / 1000));
   d.setFont(u8g2_font_6x12_tr);
   d.drawStr(centerX(d.getStrWidth(sub)), 52, sub);
-  d.sendBuffer();
+  oled::flush(d);
 }
 
 void OledHome::drawOverlay(const wh::OledOverlay& o) {
@@ -328,5 +330,5 @@ void OledHome::drawOverlay(const wh::OledOverlay& o) {
   d.setFontPosTop();
   if (o.sub[0]) drawLines(d, o.sub, 50);
   d.setDrawColor(1);
-  d.sendBuffer();
+  oled::flush(d);
 }

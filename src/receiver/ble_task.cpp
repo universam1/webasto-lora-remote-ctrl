@@ -30,6 +30,10 @@ namespace rx {
 namespace {
 
 constexpr uint32_t kPeriodMs = 100;
+// BT controller modem sleep outside the advertising burst and link changes (modem_sleep.h, docs/power.md). 0 = never.
+#ifndef RX_BLE_MODEM_SLEEP
+#define RX_BLE_MODEM_SLEEP 1
+#endif
 constexpr uint32_t kBulkPeriodMs = 10;  // while a bulk transfer is open: ACKs must not wait for the 100 ms tick
 
 BleServer g_ble;
@@ -181,6 +185,7 @@ void startBleTask() {
     return;  // bleOk stays false
   }
   rt::logHeap("BLE init + advertising");
+  g_ble.enableModemSleep(RX_BLE_MODEM_SLEEP != 0);
   g_ble.setStatusProvider(provideStatus);
   g_ble.setProvHandler(prov::handle);
   g_ble.setUpdateHandler(fwu::requestBle);

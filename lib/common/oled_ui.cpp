@@ -2,6 +2,7 @@
 
 #include <Wire.h>
 
+#include "oled_flush.h"
 #include "project_config.h"
 
 // Charge pump setting for "on": 0x14 is the SSD1306 value (7.5 V). A SSD1315 panel may take 0x15 for 6.0 V; the
@@ -31,6 +32,7 @@ void OledUi::setPowerSave(bool enable) {
   } else {
     u8g2.sendF("ca", 0x8d, OLED_CHARGE_PUMP_ON);
     u8g2.setPowerSave(0);
+    oled::invalidate();  // the RAM survives display off; one full frame after the wake costs little
   }
 }
 
@@ -40,6 +42,8 @@ void OledUi::setTiming(uint8_t precharge, uint8_t vcomh) {
   u8g2.sendF("ca", 0xd9, precharge);
   u8g2.sendF("ca", 0xdb, vcomh);
 }
+
+void OledUi::setClock(uint8_t value) { u8g2.sendF("ca", 0xd5, value); }
 
 void OledUi::setLine(uint8_t idx, const String& text) {
   if (idx >= 6) return;
@@ -75,7 +79,7 @@ void OledUi::render() {
   }
   
   u8g2.setDrawColor(1);  // Reset to normal
-  u8g2.sendBuffer();
+  oled::flush(u8g2);
 }
 
 void OledUi::setInverted(bool inverted) {

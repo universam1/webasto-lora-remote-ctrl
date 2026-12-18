@@ -191,7 +191,7 @@ After `SENDER_DEEP_SLEEP_MS` without activity (default 180000, 3 min) the sender
 
 ## Receiver user interface
 
-`uiTask` polls the button every 20 ms and redraws the OLED every 100 ms, every 50 ms while the menu or an overlay is shown. The LED is solid while the heater runs and toggles on every LoRa packet.
+`uiTask` polls the button every 20 ms and redraws the OLED every 100 ms, every 50 ms while the menu or an overlay is shown. Only changed rows go over I2C (`oled::flush()`, [power.md](power.md), OLED rule). The LED is solid while the heater runs and toggles on every LoRa packet.
 
 Menu: the receiver has the same button menu as the sender with the items Aus, Heizen, Klima starten, Abfrage, TX-Leistung and, with BLE, Einrichten. Ping-Pong is hidden (the visible mask excludes `RangeTest`). Activation pushes a command with source Menu into `cmdQueue`, so it takes the same path as LoRa and BLE. Klima starten sends `ClimateSet` without values, so the receiver's stored target and duration apply. The overlay reads Gesendet when the command was queued and Beschaeftigt when the queue was full. The result of a menu command is not reported back. TX-Leistung cycles as on the sender.
 
@@ -261,7 +261,7 @@ Options are `-D` flags in `build_flags` of the environment, or `#define`s before
 | `UI_LANG_EN` | sender, receiver | undefined (German) | English OLED texts and decimal point. |
 | `SENDER_CMD_RETRY_INTERVAL_MS` | sender | 1300 | Lower bound of the command retry interval, see [protocol.md](protocol.md). |
 | `LORA_FREQUENCY_HZ`, `LORA_RANGE_*`, `LORA_TX_POWER_DBM`, `LORA_TX_POWER_AUTO_MAX`, `LORA_SYNC_WORD` | sender, receiver | see [radio.md](radio.md) | Frequency, radio profile and TX power. `LORA_FREQUENCY_HZ` has no default and stops the build when missing. |
-| `RX_ACTIVE_IDLE_MS`, `RX_PASSIVE_INTERVAL_MS`, `RX_OLED_IDLE_MS`, `RX_OLED_DIM_MS`, `RX_OLED_CONTRAST`, `RX_OLED_DIM_CONTRAST`, `RX_OLED_PRECHARGE`, `RX_OLED_VCOMH`, `RX_SLEEP_CAN_WAKE`, `RX_POWER_STATS` | receiver | see [power.md](power.md) | Sleep timing and statistics. |
+| `RX_ACTIVE_IDLE_MS`, `RX_PASSIVE_INTERVAL_MS`, `RX_OLED_IDLE_MS`, `RX_OLED_DIM_MS`, `RX_OLED_CONTRAST`, `RX_OLED_DIM_CONTRAST`, `RX_OLED_PRECHARGE`, `RX_OLED_VCOMH`, `RX_OLED_CLOCK`, `RX_BLE_MODEM_SLEEP`, `RX_SLEEP_CAN_WAKE`, `RX_POWER_STATS` | receiver | see [power.md](power.md) | Sleep timing, OLED panel settings, BT modem sleep and statistics. |
 | `RX_CPU_MAX_MHZ` | receiver | 160 | Highest CPU clock of the power manager (80, 160 or 240). See [power.md](power.md), section Power states. |
 | `FW_UPDATE_REPO` | receiver and sender | `universam1/webasto-lora-remote-ctrl` | GitHub repository the WLAN update client takes releases from (not built, see Build without WiFi). |
 | `FW_VERSION` | receiver and sender | git tag, `tools/fw_version.py` | Version string from `git describe` (`2.22.0` on the tag, `2.22.0-3-g1a2b3c4` after it, `-dirty` with local changes, `0.0.0-unknown` without git). A `-D FW_VERSION` in `build_flags` overrides it. |
