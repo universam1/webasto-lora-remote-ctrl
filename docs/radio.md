@@ -148,8 +148,9 @@ Serial monitor at 115200 baud on the sender:
 | `pingstop` | stop the range test |
 | `sleep` | deep sleep at once instead of after `SENDER_DEEP_SLEEP_MS` (bench); refused while a command or the range test runs. The button wakes it; opening the serial port also wakes it ([power.md](power.md), section Sender) |
 | `txpower ...` | see TX power |
+| `prov` | opens the setup window like the menu item Einrichten and prints the code to the serial port, see [ble.md](ble.md), section Provisioning |
 
-The receiver console has `txpower` (above), `sleep` (leaves Active at once, see [power.md](power.md), section Wake sources), `update`, `status` and `can`.
+The receiver console has `txpower` (above), `sleep` (leaves Active at once, see [power.md](power.md), section Wake sources), `update`, `status`, `can` and `prov`.
 
 | Command | Output |
 | --- | --- |

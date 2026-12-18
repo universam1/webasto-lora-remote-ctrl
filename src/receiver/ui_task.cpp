@@ -186,7 +186,7 @@ void printCan() {
     blelog::logln("[can] no 3E5 seen");
 }
 
-// Serial console: "txpower <2..20>|min|std|power|auto" and "sleep". Non-blocking, one byte at a time into a
+// Serial console: "txpower <2..20>|min|std|power|auto", "sleep" and "prov" (serial only, not in the BLE console). Non-blocking, one byte at a time into a
 // small buffer. txpower is a radio request: it goes into the same txPowerQueue as the menu, loraTask applies it.
 // sleep asks powerTask to leave Active at once (bench: no wait for activeIdleMs).
 void handleSerialLine(char* line) {
@@ -209,6 +209,13 @@ void handleSerialLine(char* line) {
     printStatus();
     return;
   }
+#if defined(ENABLE_BLE) && ENABLE_BLE
+  if (strcasecmp(cmd, "prov") == 0) {  // like the menu item Einrichten; the code goes to the serial port only
+    prov::request(true);
+    Serial.println("[prov] setup window requested, the code or the reason it failed follows on this port");
+    return;
+  }
+#endif
   if (strcasecmp(cmd, "can") == 0) {
     const char* sub = strtok(nullptr, " \t");
     if (sub != nullptr && strcasecmp(sub, "wake") == 0) {
@@ -224,7 +231,11 @@ void handleSerialLine(char* line) {
     return;
   }
   if (strcasecmp(cmd, "txpower") != 0) {
+#if defined(ENABLE_BLE) && ENABLE_BLE
+    Serial.println("Commands: status | can | can wake | txpower <2..20>|min|std|power|auto | sleep | prov");
+#else
     Serial.println("Commands: status | can | can wake | txpower <2..20>|min|std|power|auto | sleep");
+#endif
     return;
   }
   const char* arg = strtok(nullptr, " \t");

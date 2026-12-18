@@ -106,6 +106,7 @@ void test_console_accepts_the_serial_commands() {
 
 void test_console_rejects_everything_else() {
   TEST_ASSERT_TRUE(ok("sleep", nullptr));  // a connected phone keeps the receiver awake
+  TEST_ASSERT_TRUE(ok("prov", nullptr));   // the setup code goes to the serial port only, never through BLE
   TEST_ASSERT_TRUE(ok("", nullptr));
   TEST_ASSERT_TRUE(ok("can wake now", nullptr));
   TEST_ASSERT_TRUE(ok("status x", nullptr));

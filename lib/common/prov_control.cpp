@@ -23,6 +23,7 @@ constexpr uint8_t kBad = (uint8_t)wh::CmdResult::Unsupported;  // malformed or u
 constexpr uint8_t kFailed = (uint8_t)wh::CmdResult::NotAdopted;  // nothing to commit, or the NVS write failed
 
 std::atomic<uint32_t> g_requestMs{0};  // 0 = none
+std::atomic<bool> g_serialCode{false};  // print the next code to the serial port
 std::atomic<bool> g_open{false};
 std::atomic<uint32_t> g_endMs{0};
 std::atomic<uint32_t> g_seq{0};  // seqlock around g_code
@@ -86,8 +87,9 @@ uint8_t commit() {
 
 }  // namespace
 
-void request() {
+void request(bool serialCode) {
   const uint32_t now = millis();
+  g_serialCode.store(serialCode);
   g_requestMs.store(now ? now : 1);
 }
 
@@ -119,6 +121,17 @@ void service(BleServer& ble, uint32_t now) {
     if (!g_window.isOpen(now) || !ble.provisioning()) {
       Serial.println("[prov] window closed");
       closeWindow(ble);
+    } else if (g_requestMs.load() != 0) {
+      // A second request while the window is open: no new window, the serial console gets the code again.
+      g_requestMs.store(0);
+      if (g_serialCode.exchange(false)) {
+        char code[wprov::kCodeLen + 1];
+        uint32_t left = 0;
+        if (displayText(code, left)) {
+          Serial.printf("[prov] setup code %s, window still open for %u s\n", code, (unsigned)(left / 1000));
+          memset(code, 0, sizeof code);
+        }
+      }
     }
     return;
   }
@@ -126,6 +139,7 @@ void service(BleServer& ble, uint32_t now) {
   if (req == 0) return;
   if ((uint32_t)(now - req) > kRequestMaxAgeMs) {
     g_requestMs.store(0);
+    if (g_serialCode.exchange(false)) Serial.println("[prov] request dropped, BLE is not running (the receiver sleeps: reset it or press the button)");
     return;
   }
   if (!ble.running()) return;  // BLE is still coming up, try again next tick
@@ -148,8 +162,13 @@ void service(BleServer& ble, uint32_t now) {
   publishCode(code);
   g_endMs.store(now + wprov::kWindowMs);
   g_open.store(true);
+  if (g_serialCode.exchange(false)) {
+    // Serial only: USB access is physical access. Serial.printf does not reach the BLE log.
+    Serial.printf("[prov] setup code %s, window open for %u s\n", code, (unsigned)(wprov::kWindowMs / 1000));
+  } else {
+    Serial.println("[prov] window open, the code is on the display");
+  }
   memset(code, 0, sizeof code);
-  Serial.println("[prov] window open, the code is on the display");
 }
 
 uint8_t handle(uint8_t op, const uint8_t* args, size_t n) {

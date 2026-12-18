@@ -12,8 +12,10 @@
 
 namespace prov {
 
-// Any task (menu): ask for a provisioning window. Dropped when the BLE stack is not running within 5 s.
-void request();
+// Any task (menu): ask for a provisioning window. Dropped when the BLE stack is not running within 5 s. With
+// serialCode the code is also printed to the serial port (console command prov, never to the BLE log); the menu
+// passes false and shows it on the display only.
+void request(bool serialCode = false);
 // Any task: true while a window is open. Copies the code and the time left, for the display.
 bool active();
 bool displayText(char code[wprov::kCodeLen + 1], uint32_t& remainingMs);

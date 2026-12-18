@@ -234,6 +234,7 @@ Goal: a native Android app notices when the phone is at the car, reads the odome
 Built and measured on the dummy board ([ble.md](ble.md), sections Bulk transfer and Firmware update over BLE): about 60 kB/s, 1.04 MB compressed in 10 to 17 s, cancel, wrong hash and a reset in the middle behave as designed. Open:
 
 - A real receiver and a real sender (see Next steps at the bench).
+- Two of three updates from the release (2.24.0 to 2.28.0, 2026-12-18, dummy board, one phone) ran at 5 to 6 kB/s with about 500 NAKs and ended in the transfer timeout, the third took 17 s. The firmware and the Bluetooth code of the app were the same in all three. Cause not found: look at the connection parameters the phone really uses during the transfer and at the frames the board loses.
 - Resume after a dropped link, signed images and a delta update (see Secrets in NVS).
 - A hint in the app for a device on firmware older than 2.24.0, which has no BLE update and refuses the Install button.
 - The old WiFi update of a 2.23.0 device installs the CAN `receiver.bin` also on a W-BUS receiver. Such a device needs the cable once.

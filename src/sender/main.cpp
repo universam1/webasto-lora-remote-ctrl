@@ -883,6 +883,12 @@ static void handleSerialLine(const String &line)
     submit(proto::CommandKind::QueryStatus, 0, 0);
   }
 #if defined(ENABLE_BLE) && ENABLE_BLE
+  else if (line.equalsIgnoreCase("prov"))
+  {
+    // Like the menu item Einrichten; the code goes to the serial port only.
+    prov::request(true);
+    Serial.println("[prov] setup window requested, the code or the reason it failed follows on this port");
+  }
   else if (line.equalsIgnoreCase("update"))
   {
     // Same as the menu item FW aktualisieren: Ok = started, follow the [fwu] lines.
@@ -958,7 +964,7 @@ static void handleSerialLine(const String &line)
   }
   else
   {
-    Serial.println("Unknown command. Use: start | stop | run <min> | climate <C> <min> | climateoff | query | ping [n] | pingstop | txpower <2..20>|min|std|power|auto | sleep");
+    Serial.println("Unknown command. Use: start | stop | run <min> | climate <C> <min> | climateoff | query | ping [n] | pingstop | txpower <2..20>|min|std|power|auto | sleep | update | prov");
   }
 }
 
@@ -1021,7 +1027,7 @@ void setup()
     loraLink.enableInterrupt();
   }
 
-  Serial.println("Sender ready. Commands: start | stop | run <min> | climate <C> <min> | climateoff | query | update");
+  Serial.println("Sender ready. Commands: start | stop | run <min> | climate <C> <min> | climateoff | query | update | prov");
 }
 
 // Receive path: parse every valid status, overwrite RSSI/SNR with our own values.
