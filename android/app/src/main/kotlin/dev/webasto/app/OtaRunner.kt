@@ -135,8 +135,7 @@ class OtaRunner(
         // The unit the link belongs to now, not the one shown at the tap.
         if (!FwVersion.isUpdate(info?.fw, o.version)) return _state.update { OtaState(OtaRun.IDLE, o.version, message = phrase(R.string.ota_current), tone = Tone.OK, kind = "not-newer") }
         if (heaterRunning(s.status.value?.status)) return fail(phrase(R.string.ota_heater), "heater")
-        val entry = image.entry
-        val req = OtaRequest(role, image.wire, entry.imageSize, OtaRelease.fromHex(entry.sha256))
+        val req = OtaRequest(role, image.wire, image.imageSize, OtaRelease.fromHex(image.sha256))
         val total = image.wire.size.toLong()
         _state.value = OtaState(OtaRun.STARTING, o.version, 0, total, phrase(R.string.ota_starting))
         val before = s.info.value
@@ -182,7 +181,7 @@ class OtaRunner(
                 OtaFetch.NETWORK -> phrase(R.string.ota_err_network, why)
                 OtaFetch.BAD_RELEASE -> phrase(R.string.ota_err_release, why)
                 OtaFetch.NO_PACKAGE -> phrase(R.string.ota_err_no_package)
-                OtaFetch.BAD_MANIFEST -> phrase(R.string.ota_err_manifest, why)
+                OtaFetch.BAD_SUMS -> phrase(R.string.ota_err_sums, why)
                 OtaFetch.NO_IMAGE -> phrase(R.string.ota_err_no_image)
                 OtaFetch.BAD_FILE -> phrase(R.string.ota_err_file, why)
             }

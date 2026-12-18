@@ -20,55 +20,60 @@ import webasto.protocol.Ota
 @OptIn(ExperimentalCoroutinesApi::class)
 class OtaTestTest {
     private val image = testImage(40_000)
-    private val wire = zlib(image)
     private val k = ByteArray(32) { (it + 1).toByte() }
     private val base = 1_700_000_000_000L
 
     private fun tmp() = java.nio.file.Files.createTempDirectory("otatest").toFile().also { it.deleteOnExit() }
 
-    private fun release(
-        version: String = "2.99.0",
-        zsha: String = OtaRelease.sha256(wire),
-        file: ByteArray? = wire,
-        manifest: String? = null,
-    ): File = tmp().also { d ->
-        val m = manifest ?: """{"version":"$version","receiver":{"file":"receiver.bin.z","wireSize":${wire.size},"imageSize":${image.size},"sha256":"${OtaRelease.sha256(image)}","zsha256":"$zsha"}}"""
-        File(d, OtaRelease.MANIFEST).writeText(m)
-        if (file != null) File(d, "receiver.bin.z").writeBytes(file)
+    // A directory as the adb test expects it: version.txt and the raw receiver image.
+    private fun release(version: String = "2.99.0", file: ByteArray? = image): File = tmp().also { d ->
+        File(d, "version.txt").writeText(version + "\n")
+        if (file != null) File(d, "receiver.bin").writeBytes(file)
+    }
+
+    private fun inflate(wire: ByteArray): ByteArray {
+        val i = java.util.zip.Inflater()
+        i.setInput(wire)
+        val out = ByteArray(image.size + 16)
+        val n = i.inflate(out)
+        assertTrue(i.finished())
+        i.end()
+        return out.copyOf(n)
     }
 
     @Test
-    fun theLocalSourceReadsTheManifestAndTheFile() = runBlocking {
+    fun theLocalSourceReadsTheVersionAndCompressesTheImage() = runBlocking {
         val src = LocalOtaSource(release())
         val offer = src.latest()
         assertEquals("2.99.0", offer.version)
         assertEquals(setOf(Ota.ROLE_RECEIVER), offer.entries.keys)
         val img = src.image(offer, Ota.ROLE_RECEIVER)
-        assertContentEquals(wire, img.wire)
-        assertEquals(OtaRelease.sha256(image), img.entry.sha256)
+        assertContentEquals(image, inflate(img.wire))
+        assertEquals(OtaRelease.sha256(image), img.sha256)
+        assertEquals(image.size.toLong(), img.imageSize)
+        assertTrue(img.wire.size < image.size)
     }
 
     @Test
-    fun theVersionOfTheManifestIsTakenWithoutAPrefixOrTail() = runBlocking {
+    fun theVersionIsTakenWithoutAPrefixOrTail() = runBlocking {
         assertEquals("2.99.0", LocalOtaSource(release(version = "v2.99.0-3-gabc")).latest().version)
     }
 
     @Test
-    fun aMissingOrBrokenManifestIsRefused() = runBlocking {
+    fun aMissingOrBrokenReleaseIsRefused() = runBlocking {
         assertEquals(OtaFetch.NO_PACKAGE, assertFailsWith<OtaFetchException> { LocalOtaSource(tmp()).latest() }.kind)
-        assertEquals(OtaFetch.BAD_MANIFEST, assertFailsWith<OtaFetchException> { LocalOtaSource(release(manifest = "{nope")).latest() }.kind)
-        assertEquals(OtaFetch.BAD_MANIFEST, assertFailsWith<OtaFetchException> { LocalOtaSource(release(version = "next")).latest() }.kind)
+        assertEquals(OtaFetch.NO_PACKAGE, assertFailsWith<OtaFetchException> { LocalOtaSource(release(file = null)).latest() }.kind)
+        assertEquals(OtaFetch.BAD_RELEASE, assertFailsWith<OtaFetchException> { LocalOtaSource(release(version = "next")).latest() }.kind)
     }
 
     @Test
-    fun aBadOrMissingFileIsRefused() = runBlocking {
-        val bad = LocalOtaSource(release(zsha = "00".repeat(32)))
-        assertEquals(OtaFetch.BAD_FILE, assertFailsWith<OtaFetchException> { bad.image(bad.latest(), Ota.ROLE_RECEIVER) }.kind)
-        val short = LocalOtaSource(release(file = wire.copyOf(wire.size - 1)))
-        assertEquals(OtaFetch.BAD_FILE, assertFailsWith<OtaFetchException> { short.image(short.latest(), Ota.ROLE_RECEIVER) }.kind)
-        val none = LocalOtaSource(release(file = null))
-        assertEquals(OtaFetch.NO_IMAGE, assertFailsWith<OtaFetchException> { none.image(none.latest(), Ota.ROLE_RECEIVER) }.kind)
-        // The manifest lists only the receiver.
+    fun aFileThatIsNoEspImageIsRefused() = runBlocking {
+        val src = LocalOtaSource(release(file = ByteArray(500) { 7 }))
+        assertEquals(OtaFetch.BAD_FILE, assertFailsWith<OtaFetchException> { src.image(src.latest(), Ota.ROLE_RECEIVER) }.kind)
+    }
+
+    @Test
+    fun anImageOfAnotherRoleHasNoEntry() = runBlocking {
         val rx = LocalOtaSource(release())
         assertEquals(OtaFetch.NO_IMAGE, assertFailsWith<OtaFetchException> { rx.image(rx.latest(), Ota.ROLE_SENDER) }.kind)
     }
@@ -77,9 +82,9 @@ class OtaTestTest {
     fun theBadHashFlagChangesOnlyTheHashThatGoesToTheUnit() = runBlocking {
         val src = LocalOtaSource(release(), badHash = true)
         val img = src.image(src.latest(), Ota.ROLE_RECEIVER)
-        assertEquals(OtaRelease.sha256(image).substring(1), img.entry.sha256.substring(1))
-        assertTrue(img.entry.sha256 != OtaRelease.sha256(image))
-        assertContentEquals(wire, img.wire)
+        assertEquals(OtaRelease.sha256(image).substring(1), img.sha256.substring(1))
+        assertTrue(img.sha256 != OtaRelease.sha256(image))
+        assertContentEquals(image, inflate(img.wire))
     }
 
     @Test
@@ -143,7 +148,7 @@ class OtaTestTest {
         val rx = FakeReceiver(k)
         val run = drive(rx, LocalOtaSource(release()))
         val res = run.result()
-        assertTrue(res.startsWith("OTATEST result=ok kind=done bytes=${wire.size} "), res)
+        assertTrue(res.startsWith("OTATEST result=ok kind=done bytes=${OtaRelease.compress(image).size} "), res)
         assertTrue(res.endsWith(" version=2.99.0"), res)
         assertContentEquals(image, rx.otaInstalled)
         val phases = run.lines.filter { it.startsWith("OTATEST phase=") }.map { it.substringAfter("phase=").substringBefore(' ') }
@@ -188,7 +193,7 @@ class OtaTestTest {
     @Test
     fun aBrokenFileEndsWithItsKind() = runTest {
         val rx = FakeReceiver(k)
-        val run = drive(rx, LocalOtaSource(release(zsha = "00".repeat(32))))
+        val run = drive(rx, LocalOtaSource(release(file = ByteArray(0))))
         assertTrue(run.result().startsWith("OTATEST result=error kind=bad-file "), run.result())
     }
 

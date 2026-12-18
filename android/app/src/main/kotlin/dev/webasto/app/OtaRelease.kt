@@ -16,22 +16,23 @@ import org.json.JSONObject
 import webasto.protocol.FwVersion
 import webasto.protocol.Ota
 
-// The image of one role as the release publishes it (ota-manifest.json): the zlib file and the decompressed image.
-class OtaEntry(val file: String, val wireSize: Long, val imageSize: Long, val sha256: String, val zsha256: String)
+// The image of one role as the release publishes it: the raw .bin and its SHA-256 from SHA256SUMS.
+class OtaEntry(val file: String, val sha256: String)
 
-// The newest release: its version (without the v) and what the manifest lists. urls: asset name to download URL.
+// The newest release: its version (without the v) and the images it lists. urls: asset name to download URL.
 class OtaOffer(val version: String, val entries: Map<Int, OtaEntry>, val urls: Map<String, String>)
 
-class OtaImage(val version: String, val role: Int, val entry: OtaEntry, val wire: ByteArray)
+// wire is what the frames carry (the zlib stream of the image, made by the app); imageSize and sha256 describe the image.
+class OtaImage(val version: String, val role: Int, val sha256: String, val imageSize: Long, val wire: ByteArray)
 
-enum class OtaFetch { NETWORK, BAD_RELEASE, NO_PACKAGE, BAD_MANIFEST, NO_IMAGE, BAD_FILE }
+enum class OtaFetch { NETWORK, BAD_RELEASE, NO_PACKAGE, BAD_SUMS, NO_IMAGE, BAD_FILE }
 
 class OtaFetchException(val kind: OtaFetch, message: String) : Exception(message)
 
 interface OtaSource {
     suspend fun latest(): OtaOffer
 
-    // The cached or downloaded wire file of the role, checked against the manifest (size and zsha256).
+    // The image of the role, cached or downloaded and checked against SHA256SUMS, with its zlib stream.
     suspend fun image(offer: OtaOffer, role: Int): OtaImage
 }
 
@@ -90,13 +91,35 @@ object UrlHttp : Http {
 
 object OtaRelease {
     const val LATEST_URL = "https://api.github.com/repos/universam1/webasto-lora-remote-ctrl/releases/latest"
-    const val MANIFEST = "ota-manifest.json"
+    const val SUMS = "SHA256SUMS"
     const val JSON_MAX = 256 * 1024
     const val IMAGE_MAX = 4 * 1024 * 1024
     const val JSON_DEADLINE_MS = 30_000L
     const val IMAGE_DEADLINE_MS = 120_000L
 
     fun roleName(role: Int): String = if (role == Ota.ROLE_SENDER) "sender" else "receiver"
+
+    // The asset of the role: the image as the build makes it.
+    fun fileName(role: Int): String = roleName(role) + ".bin"
+
+    // The zlib stream (RFC 1950, level 9, 32 KB window) that OtaStart announces with the zlib flag. check runs between
+    // the blocks, so a cancel ends it.
+    fun compress(raw: ByteArray, check: () -> Unit = {}): ByteArray {
+        val d = java.util.zip.Deflater(9)
+        try {
+            d.setInput(raw)
+            d.finish()
+            val out = java.io.ByteArrayOutputStream(raw.size / 2 + 1024)
+            val buf = ByteArray(16 * 1024)
+            while (!d.finished()) {
+                check()
+                out.write(buf, 0, d.deflate(buf))
+            }
+            return out.toByteArray()
+        } finally {
+            d.end()
+        }
+    }
 
     // tag_name and the assets by name. Throws BAD_RELEASE.
     fun parseRelease(json: String): Pair<String, Map<String, String>> {
@@ -115,37 +138,13 @@ object OtaRelease {
         }
     }
 
-    // The manifest of the release: version and one entry per role that it lists. Throws BAD_MANIFEST.
-    fun parseManifest(json: String): Pair<String, Map<Int, OtaEntry>> {
-        try {
-            val o = JSONObject(json)
-            val entries = HashMap<Int, OtaEntry>()
-            for ((role, name) in listOf(Ota.ROLE_RECEIVER to "receiver", Ota.ROLE_SENDER to "sender")) {
-                val e = o.optJSONObject(name) ?: continue
-                val entry = OtaEntry(
-                    e.getString("file"), e.getLong("wireSize"), e.getLong("imageSize"),
-                    e.getString("sha256").lowercase(), e.getString("zsha256").lowercase(),
-                )
-                if (entry.wireSize !in 1..IMAGE_MAX || entry.imageSize !in 1..0xFFFFFFFFL || !isHex(entry.sha256) || !isHex(entry.zsha256) ||
-                    entry.file != "$name.bin.z"
-                ) throw OtaFetchException(OtaFetch.BAD_MANIFEST, "$name entry invalid")
-                entries[role] = entry
-            }
-            return o.getString("version") to entries
-        } catch (e: org.json.JSONException) {
-            throw OtaFetchException(OtaFetch.BAD_MANIFEST, e.message ?: "json")
-        }
-    }
-
-    private fun isHex(s: String) = s.length == 64 && s.all { it in '0'..'9' || it in 'a'..'f' }
-
     fun sha256(data: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
 
     fun fromHex(s: String): ByteArray = ByteArray(s.length / 2) { s.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
 }
 
-// GitHub releases/latest (no token), then ota-manifest.json, then the .z of the role. The files are cached in cacheDir
-// by version and role and checked again before every use.
+// GitHub releases/latest (no token), then SHA256SUMS, then the .bin of the role. The raw images are cached in cacheDir
+// by version and role and checked again before every use; the zlib stream is made from them on every call.
 class GithubOtaSource(
     private val cacheDir: File,
     private val http: Http = UrlHttp,
@@ -157,38 +156,49 @@ class GithubOtaSource(
     override suspend fun latest(): OtaOffer = withContext(io) {
         val (tag, urls) = OtaRelease.parseRelease(text(latestUrl, "application/vnd.github+json"))
         val version = FwVersion.release(tag) ?: throw OtaFetchException(OtaFetch.BAD_RELEASE, "tag $tag")
-        val manifestUrl = urls[OtaRelease.MANIFEST] ?: throw OtaFetchException(OtaFetch.NO_PACKAGE, "no ${OtaRelease.MANIFEST}")
-        val (mv, entries) = OtaRelease.parseManifest(text(manifestUrl, "application/octet-stream"))
-        if (FwVersion.release(mv) != version) throw OtaFetchException(OtaFetch.BAD_MANIFEST, "version $mv for $tag")
+        val sumsUrl = urls[OtaRelease.SUMS] ?: throw OtaFetchException(OtaFetch.NO_PACKAGE, "no ${OtaRelease.SUMS}")
+        val sums = text(sumsUrl, "application/octet-stream")
+        val entries = HashMap<Int, OtaEntry>()
+        for (role in listOf(Ota.ROLE_RECEIVER, Ota.ROLE_SENDER)) {
+            val file = OtaRelease.fileName(role)
+            if (urls[file] == null) continue
+            val sum = AppRelease.sumOf(sums, file) ?: throw OtaFetchException(OtaFetch.BAD_SUMS, "no hash of $file")
+            entries[role] = OtaEntry(file, sum)
+        }
+        if (entries.isEmpty()) throw OtaFetchException(OtaFetch.NO_PACKAGE, "no firmware image in the release")
         OtaOffer(version, entries, urls)
     }
 
     override suspend fun image(offer: OtaOffer, role: Int): OtaImage = withContext(io) {
         val entry = offer.entries[role] ?: throw OtaFetchException(OtaFetch.NO_IMAGE, "no ${OtaRelease.roleName(role)} entry")
-        val file = File(cacheDir, "${offer.version}-${OtaRelease.roleName(role)}.z")
-        cached(file, entry)?.let { return@withContext OtaImage(offer.version, role, entry, it) }
-        val url = offer.urls[entry.file] ?: throw OtaFetchException(OtaFetch.NO_IMAGE, "no asset ${entry.file}")
-        val data = get(url, "application/octet-stream", (entry.wireSize + 1).toInt(), imageDeadlineMs)
-        check(data, entry)
-        runCatching {
-            cacheDir.mkdirs()
-            cacheDir.listFiles()?.filter { it.name.endsWith(".z") || it.name.endsWith(".part") }?.forEach { it.delete() }
-            val part = File(cacheDir, file.name + ".part")
-            part.writeBytes(data)
-            if (!part.renameTo(file)) part.delete()
+        val file = File(cacheDir, "${offer.version}-${OtaRelease.roleName(role)}.bin")
+        val raw = cached(file, entry) ?: run {
+            val url = offer.urls[entry.file] ?: throw OtaFetchException(OtaFetch.NO_IMAGE, "no asset ${entry.file}")
+            val data = get(url, "application/octet-stream", OtaRelease.IMAGE_MAX + 1, imageDeadlineMs)
+            check(data, entry)
+            runCatching {
+                cacheDir.mkdirs()
+                cacheDir.listFiles()?.filter { it.name.endsWith(".z") || it.name.endsWith(".bin") || it.name.endsWith(".part") }?.forEach { it.delete() }
+                val part = File(cacheDir, file.name + ".part")
+                part.writeBytes(data)
+                if (!part.renameTo(file)) part.delete()
+            }
+            data
         }
-        OtaImage(offer.version, role, entry, data)
+        val ctx = currentCoroutineContext()
+        OtaImage(offer.version, role, entry.sha256, raw.size.toLong(), OtaRelease.compress(raw) { ctx.ensureActive() })
     }
 
     private fun cached(file: File, entry: OtaEntry): ByteArray? {
-        if (!file.isFile || file.length() != entry.wireSize) return null
+        if (!file.isFile || file.length() !in 1..OtaRelease.IMAGE_MAX.toLong()) return null
         val data = runCatching { file.readBytes() }.getOrNull() ?: return null
-        return data.takeIf { OtaRelease.sha256(it) == entry.zsha256 } ?: run { file.delete(); null }
+        return data.takeIf { OtaRelease.sha256(it) == entry.sha256 } ?: run { file.delete(); null }
     }
 
     private fun check(data: ByteArray, entry: OtaEntry) {
-        if (data.size.toLong() != entry.wireSize) throw OtaFetchException(OtaFetch.BAD_FILE, "size ${data.size} of ${entry.wireSize}")
-        if (OtaRelease.sha256(data) != entry.zsha256) throw OtaFetchException(OtaFetch.BAD_FILE, "zsha256 mismatch")
+        if (data.isEmpty() || data.size > OtaRelease.IMAGE_MAX) throw OtaFetchException(OtaFetch.BAD_FILE, "size ${data.size}")
+        if (OtaRelease.sha256(data) != entry.sha256) throw OtaFetchException(OtaFetch.BAD_FILE, "sha256 mismatch")
+        if (data[0] != 0xE9.toByte()) throw OtaFetchException(OtaFetch.BAD_FILE, "not an ESP32 app image")
     }
 
     private suspend fun text(url: String, accept: String): String = String(get(url, accept, OtaRelease.JSON_MAX, jsonDeadlineMs), Charsets.UTF_8)

@@ -26,7 +26,7 @@
     <string name="ota_err_network">No connection to GitHub: %1$s</string>
     <string name="ota_err_release">The release data from GitHub cannot be read: %1$s</string>
     <string name="ota_err_no_package">This release has no update package for Bluetooth.</string>
-    <string name="ota_err_manifest">The update package is invalid: %1$s</string>
+    <string name="ota_err_sums">The checksums of the release are invalid: %1$s</string>
     <string name="ota_err_no_image">The release has no file for this unit.</string>
     <string name="ota_err_file">The downloaded file is corrupt: %1$s</string>
     <string name="ota_err_not_connected">No connection to the unit.</string>

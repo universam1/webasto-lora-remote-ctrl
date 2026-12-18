@@ -43,7 +43,7 @@ fun testImage(n: Int): ByteArray {
     return noise + pattern
 }
 
-class FakeSource(var offer: OtaOffer? = null, var error: OtaFetchException? = null, val images: MutableMap<Int, ByteArray> = mutableMapOf()) : OtaSource {
+class FakeSource(var offer: OtaOffer? = null, var error: OtaFetchException? = null, val images: MutableMap<Int, ByteArray> = mutableMapOf(), val sizes: MutableMap<Int, Long> = mutableMapOf()) : OtaSource {
     var latestCalls = 0
     var imageCalls = 0
 
@@ -56,15 +56,15 @@ class FakeSource(var offer: OtaOffer? = null, var error: OtaFetchException? = nu
     override suspend fun image(offer: OtaOffer, role: Int): OtaImage {
         imageCalls++
         error?.let { throw it }
-        return OtaImage(offer.version, role, offer.entries.getValue(role), images.getValue(role))
+        return OtaImage(offer.version, role, offer.entries.getValue(role).sha256, sizes.getValue(role), images.getValue(role))
     }
 
     companion object {
-        // shaOverride: a wrong hash of the decompressed image in the manifest.
+        // shaOverride: a wrong hash of the image.
         fun of(version: String, image: ByteArray, role: Int = Ota.ROLE_RECEIVER, shaOverride: String? = null): FakeSource {
             val wire = zlib(image)
-            val e = OtaEntry("x.bin.z", wire.size.toLong(), image.size.toLong(), shaOverride ?: OtaRelease.sha256(image), OtaRelease.sha256(wire))
-            return FakeSource(OtaOffer(version, mapOf(role to e), emptyMap()), images = mutableMapOf(role to wire))
+            val e = OtaEntry("x.bin", shaOverride ?: OtaRelease.sha256(image))
+            return FakeSource(OtaOffer(version, mapOf(role to e), emptyMap()), images = mutableMapOf(role to wire), sizes = mutableMapOf(role to image.size.toLong()))
         }
     }
 }
@@ -415,6 +415,7 @@ class OtaSessionTest {
         val fresh = FakeSource.of("2.99.0", newer)
         src.offer = fresh.offer
         src.images.putAll(fresh.images)
+        src.sizes.putAll(fresh.sizes)
         r.install("2.15.0", Role.RECEIVER) { s }
         assertEquals(OtaRun.DONE, r.finished().run)
         assertEquals(2, src.latestCalls)

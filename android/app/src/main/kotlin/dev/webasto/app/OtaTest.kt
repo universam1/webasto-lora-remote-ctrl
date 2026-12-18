@@ -8,6 +8,7 @@ import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.transformWhile
@@ -15,20 +16,26 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-// The release files of the adb test: a directory with ota-manifest.json and the .z files as the release publishes them.
-// Same checks as GithubOtaSource (manifest, wireSize, zsha256), no network. badHash sends a wrong sha256 of the image
-// in OtaStart, so the unit has to refuse at Finish.
+// The release files of the adb test: a directory with version.txt (the version as a tag or number) and receiver.bin
+// and/or sender.bin as the build makes them. Same checks and the same compression as GithubOtaSource, no network.
+// badHash sends a wrong sha256 of the image in OtaStart, so the unit has to refuse at Finish.
 class LocalOtaSource(private val dir: File, private val badHash: Boolean = false) : OtaSource {
     override suspend fun latest(): OtaOffer = withContext(Dispatchers.IO) {
-        val f = File(dir, OtaRelease.MANIFEST)
-        if (!f.isFile) throw OtaFetchException(OtaFetch.NO_PACKAGE, "no ${OtaRelease.MANIFEST} in ${dir.name}")
+        val f = File(dir, "version.txt")
+        if (!f.isFile) throw OtaFetchException(OtaFetch.NO_PACKAGE, "no version.txt in ${dir.name}")
         val text = try {
-            String(f.readBytes(), Charsets.UTF_8)
+            String(f.readBytes(), Charsets.UTF_8).trim()
         } catch (e: IOException) {
             throw OtaFetchException(OtaFetch.NO_PACKAGE, e.message ?: "read")
         }
-        val (mv, entries) = OtaRelease.parseManifest(text)
-        val version = webasto.protocol.FwVersion.release(mv) ?: throw OtaFetchException(OtaFetch.BAD_MANIFEST, "version $mv")
+        val version = webasto.protocol.FwVersion.release(text) ?: throw OtaFetchException(OtaFetch.BAD_RELEASE, "version $text")
+        val entries = HashMap<Int, OtaEntry>()
+        for (role in listOf(webasto.protocol.Ota.ROLE_RECEIVER, webasto.protocol.Ota.ROLE_SENDER)) {
+            val file = OtaRelease.fileName(role)
+            val img = File(dir, file)
+            if (img.isFile) entries[role] = OtaEntry(file, OtaRelease.sha256(read(img)))
+        }
+        if (entries.isEmpty()) throw OtaFetchException(OtaFetch.NO_PACKAGE, "no image in ${dir.name}")
         OtaOffer(version, entries, emptyMap())
     }
 
@@ -36,15 +43,19 @@ class LocalOtaSource(private val dir: File, private val badHash: Boolean = false
         val entry = offer.entries[role] ?: throw OtaFetchException(OtaFetch.NO_IMAGE, "no ${OtaRelease.roleName(role)} entry")
         val f = File(dir, entry.file)
         if (!f.isFile) throw OtaFetchException(OtaFetch.NO_IMAGE, "no file ${entry.file}")
-        val data = try {
-            f.readBytes()
-        } catch (e: IOException) {
-            throw OtaFetchException(OtaFetch.BAD_FILE, e.message ?: "read")
-        }
-        if (data.size.toLong() != entry.wireSize) throw OtaFetchException(OtaFetch.BAD_FILE, "size ${data.size} of ${entry.wireSize}")
-        if (OtaRelease.sha256(data) != entry.zsha256) throw OtaFetchException(OtaFetch.BAD_FILE, "zsha256 mismatch")
-        val sent = if (badHash) OtaEntry(entry.file, entry.wireSize, entry.imageSize, flipFirst(entry.sha256), entry.zsha256) else entry
-        OtaImage(offer.version, role, sent, data)
+        val data = read(f)
+        if (data.isEmpty() || data.size > OtaRelease.IMAGE_MAX) throw OtaFetchException(OtaFetch.BAD_FILE, "size ${data.size}")
+        if (OtaRelease.sha256(data) != entry.sha256) throw OtaFetchException(OtaFetch.BAD_FILE, "sha256 mismatch")
+        if (data[0] != 0xE9.toByte()) throw OtaFetchException(OtaFetch.BAD_FILE, "not an ESP32 app image")
+        val ctx = kotlin.coroutines.coroutineContext
+        val sha = if (badHash) flipFirst(entry.sha256) else entry.sha256
+        OtaImage(offer.version, role, sha, data.size.toLong(), OtaRelease.compress(data) { ctx.ensureActive() })
+    }
+
+    private fun read(f: File): ByteArray = try {
+        f.readBytes()
+    } catch (e: IOException) {
+        throw OtaFetchException(OtaFetch.BAD_FILE, e.message ?: "read")
     }
 
     private fun flipFirst(hex: String) = (if (hex[0] == '0') "1" else "0") + hex.substring(1)
