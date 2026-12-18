@@ -71,6 +71,11 @@
 #ifndef RX_LORA_CAD
 #define RX_LORA_CAD 1
 #endif
+// Receiver outside Sleep (with RX_LORA_CAD): continuous RX only this long after the last valid sender packet, then
+// the same CAD scan as in Sleep (power_task.cpp, docs/power.md). 0 = continuous RX in Active and Passive.
+#ifndef RX_LORA_CAD_ACTIVE_MS
+#define RX_LORA_CAD_ACTIVE_MS 120000UL
+#endif
 // Period of the receiver's tasks in Sleep, also the CAD scan period (power_task.cpp, lora_task.cpp).
 #ifndef RX_SLEEP_FLOOR_MS
 #define RX_SLEEP_FLOOR_MS 500

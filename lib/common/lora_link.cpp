@@ -185,6 +185,13 @@ void LoRaLink::cadService() {
     cadState = CadState::Idle;
   }
   if (cadState != CadState::Idle) return;
+  // One scan per scan period. In Sleep every pass is that long; outside Sleep loraTask runs every 10 ms. The gap is a
+  // little shorter than the period, so a Sleep pass is never skipped and the long preamble always spans a scan.
+  constexpr uint32_t kMinScanGapMs = RX_SLEEP_FLOOR_MS * 9 / 10;
+  const uint32_t now = millis();
+  if (scanned_ && (uint32_t)(now - lastScanMs) < kMinScanGapMs) return;
+  scanned_ = true;
+  lastScanMs = now;
   holdIsrCount = isrCallCount;
   if (cadScanOnce()) {
     holdStartMs = millis();

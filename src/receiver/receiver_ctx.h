@@ -82,7 +82,8 @@ struct Ctx {
   std::atomic<bool> forceSleep{false};
   // powerTask -> serial console: current wh::PowerState (0 Sleep, 1 Passive, 2 Active), for the "status" line.
   std::atomic<uint8_t> powerState{2};
-  // powerTask -> loraTask: true in Sleep with RX_LORA_CAD, the radio scans (CAD) instead of listening.
+  // powerTask -> loraTask: true with RX_LORA_CAD in Sleep, and outside Sleep RX_LORA_CAD_ACTIVE_MS after the last
+  // sender packet: the radio scans (CAD) instead of listening.
   std::atomic<bool> loraCad{false};
   std::atomic<uint32_t> buttonCount{0};  // GPIO0 presses latched by the interrupt in powerTask
   // loraTask -> ctrlTask/uiTask: last received packet and radio state.

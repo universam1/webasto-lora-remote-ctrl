@@ -48,8 +48,8 @@ class LoRaLink {
 
   // recv() returns only packets with the right magic and a valid MAC, decrypted. The replay check
   // (lib/webasto_core/replay_guard.h) is the caller's: it knows which packets have side effects.
-  // Receiver in Sleep: scan with CAD (channel activity detection) once per cadService() instead of
-  // listening continuously, radio in sleep mode in between (docs/power.md). Only the task that owns the
+  // Receiver in Sleep, and outside Sleep once the sender is quiet (RX_LORA_CAD_ACTIVE_MS): scan with CAD (channel
+  // activity detection) at most once per RX_SLEEP_FLOOR_MS instead of listening continuously, radio in sleep mode in between (docs/power.md). Only the task that owns the
   // SPI bus may call these. setCad(false) returns to continuous RX. While a scan hit holds the radio in
   // RX (rxHold()), send() and setTxPowerDbm() return false so they do not abort the wake packet.
   void setCad(bool on);
@@ -82,6 +82,8 @@ class LoRaLink {
   bool cadWanted = false;
   CadState cadState = CadState::Off;
   uint32_t holdStartMs = 0;
+  uint32_t lastScanMs = 0;  // start of the last CAD scan
+  bool scanned_ = false;
   uint32_t holdIsrCount = 0;
   CadStats cadStat;
   bool cadScanOnce();   // true: a LoRa preamble was detected, the radio is in continuous RX

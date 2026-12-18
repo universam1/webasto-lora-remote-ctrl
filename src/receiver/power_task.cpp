@@ -234,7 +234,12 @@ void powerTaskFn(void*) {
     netTaskSetWifiSearch(!sleep && !out.peek && (!in.vehicleOn || fwu::active()));
 #endif
     c.bleWanted.store(out.bleOn || out.scanOn);  // scanOn: Victron scan in the listen phase of a passive window
-    c.loraCad.store(RX_LORA_CAD && sleep);
+    // CAD outside Sleep once the sender has been quiet for RX_LORA_CAD_ACTIVE_MS (or never sent since boot); a sender
+    // packet caught by a scan switches back to continuous RX for that time.
+    const bool senderQuiet = RX_LORA_CAD_ACTIVE_MS > 0 &&
+                             (!c.everRequested.load() ||
+                              (uint32_t)(now - c.lastSenderRequestMs.load()) >= (uint32_t)RX_LORA_CAD_ACTIVE_MS);
+    c.loraCad.store(RX_LORA_CAD && (sleep || senderQuiet));
     // The OLED is on in Active only, and only for kOledIdleMs after the last activity. lastState still
     // holds the previous state here, so the first pass in Active counts as activity.
     if (in.wakeLora || in.wakeButton || userCmd ||
