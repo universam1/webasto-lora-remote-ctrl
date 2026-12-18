@@ -165,8 +165,8 @@ void printCan() {
   }
   static const char* const kState[] = {"stopped", "running", "bus-off", "recovering"};
   const uint32_t now = millis();
-  blelog::logf("[can] driver=%s mode=%s suspended=%d twai=%s tec=%u rec=%u msgs_to_tx=%u rx_queued=%u rx_missed=%u\n",
-                d.installed ? "installed" : "none", d.normal ? "normal" : "listen-only", d.suspended,
+  blelog::logf("[can] driver=%s mode=%s suspended=%d parked=%d twai=%s tec=%u rec=%u msgs_to_tx=%u rx_queued=%u rx_missed=%u\n",
+                d.installed ? "installed" : "none", d.normal ? "normal" : "listen-only", d.suspended, d.parked,
                 d.twaiState < 4 ? kState[d.twaiState] : "-", (unsigned)d.tec, (unsigned)d.rec, (unsigned)d.msgsToTx,
                 (unsigned)d.rxQueued, (unsigned)d.rxMissed);
   blelog::logf("[can] rx=%u busErrors=%u errPass=%u busOff=%u queueFull=%u lastRx=%s\n", (unsigned)d.rxFrames,

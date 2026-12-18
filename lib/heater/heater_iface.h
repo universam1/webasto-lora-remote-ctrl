@@ -33,6 +33,7 @@ enum class LogCode : uint8_t {
   Status,       // before leaving normal mode: v0 = state, v1 = tec | rec << 16, v2 = msgs_to_tx | failed << 16
   Bus,          // v0 = awake, v1 = id of the frame that ended the silence
   Alert,        // v0 = 1 error-passive, 2 bus-off, 3 recovered, 4 rx queue full
+  Park,         // v0 = 1 driver parked (bus silent), 0 installed again; v1 = 1 woken by a dominant RX level
 };
 
 struct LogEvent {
@@ -43,7 +44,7 @@ struct LogEvent {
 
 // Live counters of the CAN driver for the serial "can" command (copy, approximate).
 struct CanDiag {
-  bool installed = false, normal = false, suspended = false;
+  bool installed = false, normal = false, suspended = false, parked = false;
   uint8_t twaiState = 0xFF;  // 0 stopped, 1 running, 2 bus-off, 3 recovering, 0xFF no driver
   uint16_t tec = 0, rec = 0;
   uint32_t msgsToTx = 0, rxMissed = 0, rxQueued = 0;

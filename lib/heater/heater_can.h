@@ -13,7 +13,7 @@
 
 namespace heater {
 
-// CAN (TWAI) transport. begin() starts canTask (core 1, prio 5, 2 ms tick). That task is the
+// CAN (TWAI) transport. begin() starts canTask (core 1, prio 5, 10 ms tick). That task is the
 // only code that touches TWAI after begin() returns. Everything else uses submit(), snapshot()
 // and popEvent().
 class HeaterCan : public IHeater, public wh::CanPort {
@@ -101,6 +101,8 @@ class HeaterCan : public IHeater, public wh::CanPort {
   std::atomic<uint32_t> maxGapMs_;
   std::atomic<bool> suspendReq_{false};
   bool suspended_ = false;  // canTask: driver uninstalled on purpose
+  bool parked_ = false;     // canTask: driver uninstalled because the bus is silent (CAN_PARK_WHEN_SILENT)
+  uint32_t installedAt_ = 0;
 };
 
 }  // namespace heater

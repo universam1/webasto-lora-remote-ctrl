@@ -12,7 +12,7 @@
 namespace heater {
 
 namespace {
-constexpr uint32_t kTickMs = 2;
+constexpr uint32_t kTickMs = 10;  // the 256 entry RX queue holds about 0.8 s at 330 frames/s
 constexpr uint32_t kPublishMs = 100;
 constexpr uint32_t kReinstallMs = 1000;
 constexpr uint32_t kRetryGapMs = 2000;
@@ -24,6 +24,15 @@ constexpr int kMaxFramesPerTick = 64;
 constexpr uint32_t kSuspendedTickMs = 100;  // canTask period while suspended (lets light sleep run)
 constexpr uint32_t kDiagMs = 250;           // refresh of the CanDiag snapshot for the serial console
 constexpr uint32_t kRxSilentMs = 1500;      // no frame for this long: the bus counts as asleep in the log
+// Active, bus silent this long (and as long since the last install), nothing to send: the driver is uninstalled
+// ("parked") so its APB lock lets the power manager lower the clock. canTask then samples CAN RX every tick and
+// installs again at the first dominant level (docs/power.md, CAN parked while the bus sleeps).
+constexpr uint32_t kParkSilentMs = 3000;
+
+#ifndef CAN_PARK_WHEN_SILENT
+// 1 = uninstall the TWAI driver in Active while the bus is silent (see kParkSilentMs). 0 = keep it installed.
+#define CAN_PARK_WHEN_SILENT 1
+#endif
 
 #ifndef CAN_TX_SINGLE_SHOT
 // 0 = auto retransmit (same as the proven sniffer firmware). A frame sent to a sleeping bus is
@@ -115,6 +124,7 @@ bool HeaterCan::install(bool normal) {
   installed_ = true;
   started_ = true;
   normal_ = normal;
+  installedAt_ = millis();
   pushLog(LogCode::Install, normal, 2, 0);
   return true;
 }
@@ -159,6 +169,7 @@ void HeaterCan::updateDiag(uint32_t now) {
   d_.installed = installed_;
   d_.normal = normal_;
   d_.suspended = suspended_;
+  d_.parked = parked_;
   d_.busOff = busOffTotal_.load();
   d_.uptimeMs = now;
   d_.twaiState = 0xFF;
@@ -282,7 +293,7 @@ void HeaterCan::updateHealth(uint32_t now) {
   } else if (overflowBad) {
     healthy_ = false;
     healthDetail_ = 2;
-  } else if (!installed_ && !suspended_) {
+  } else if (!installed_ && !suspended_ && !parked_) {
     healthy_ = false;
     healthDetail_ = 3;  // driver not running: no frames can be received
   } else {
@@ -367,6 +378,7 @@ void HeaterCan::run() {
     const bool idle = !requestActive_ && !retryWait_ && !fsm_.busy() && mb_.load(std::memory_order_acquire) == kMbEmpty;
     if (suspendReq_.load() && idle) {
       if (!suspended_) {
+        parked_ = false;
         uninstall();
         pinMode(CAN_TX_PIN, OUTPUT);
         digitalWrite(CAN_TX_PIN, HIGH);  // recessive while the driver is gone
@@ -384,7 +396,29 @@ void HeaterCan::run() {
       timer = rt::LoopTimer(kTickMs);  // no catch-up burst after the slow ticks
     }
 
-    if (!installed_) {
+#if CAN_PARK_WHEN_SILENT
+    if (parked_) {
+      // A dominant level (bus wakes) or work to do (request, retry, our own wake poll): back to listen-only. The FSM
+      // installs normal mode itself when it sends.
+      const bool dominant = gpio_get_level((gpio_num_t)CAN_RX_PIN) == 0;
+      if (dominant || !idle || (CAN_WAKE_POLL && monitor_.wantWake(now))) {
+        parked_ = false;
+        pushLog(LogCode::Park, 0, dominant);
+        lastInstallTry_ = now;
+        install(false);
+      }
+    } else if (installed_ && !normal_ && idle && rxSilent_ && (uint32_t)(now - d_.lastRxMs) >= kParkSilentMs &&
+               (uint32_t)(now - installedAt_) >= kParkSilentMs) {
+      uninstall();
+      pinMode(CAN_TX_PIN, OUTPUT);
+      digitalWrite(CAN_TX_PIN, HIGH);  // recessive while the driver is gone
+      gpio_input_enable((gpio_num_t)CAN_RX_PIN);
+      parked_ = true;
+      pushLog(LogCode::Park, 1, 0);
+    }
+#endif
+
+    if (!installed_ && !parked_) {
       // driver failed or is gone: retry in listen-only mode, no frames are sent
       if ((uint32_t)(now - lastInstallTry_) >= kReinstallMs) {
         lastInstallTry_ = now;

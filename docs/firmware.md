@@ -27,7 +27,7 @@ What the firmware decides on its own: which builds exist, how the receiver and s
 
 | Task | Core | Priority | Stack in bytes | Period | Owns |
 |---|---|---|---|---|---|
-| `canTask` | 1 | 5 | 3072 (`kStackCan`) | 2 ms, 100 ms while suspended | TWAI driver, CAN command FSM (CAN build) |
+| `canTask` | 1 | 5 | 3072 (`kStackCan`) | 10 ms, 100 ms while suspended | TWAI driver, CAN command FSM (CAN build); parks the driver while the bus is silent ([power.md](power.md)) |
 | `wbusTask` | 1 | 4 | 6144 (`kStackWbus`) | 10 ms | `Serial2` (W-BUS build) |
 | `loraTask` | 1 | 4 | 5120 (`kStackLora`) | 10 ms | SX1276 and SPI |
 | `ctrlTask` | 1 | 3 | 6144 (`kStackCtrl`) | 100 ms | DS18B20 (OneWire), NVS, battery ADC, climate controller, command router |
@@ -246,6 +246,7 @@ Options are `-D` flags in `build_flags` of the environment, or `#define`s before
 | `WEBASTO_NO_WIFI` | receiver, sender | 1 in `[idf]`, so in every IDF environment | Build without WiFi, see Build without WiFi. Excludes `ENABLE_MQTT_CONTROL` (compile error). |
 | `HEATER_TRANSPORT_WBUS` | receiver | undefined (CAN), 1 in `[env:receiver_wbus]` | Selects W-BUS instead of CAN. Pins and related flags: [wbus.md](wbus.md). |
 | `CAN_ALLOW_TX` | receiver, cansniffer | 1 on the receiver, 0 on the sniffer | 0 builds a listen-only unit: no frame is sent and a command that needs the bus fails with NoBus. Use it for the first test in a car. |
+| `CAN_PARK_WHEN_SILENT` | receiver (CAN build) | 1 | 1 uninstalls the TWAI driver in Active after 3 s of bus silence and installs it again at the first dominant RX level, see [power.md](power.md), CAN parked while the bus sleeps. 0 keeps the driver installed. |
 | `CAN_TX_PIN`, `CAN_RX_PIN` | receiver, cansniffer | 32 and 33 in `project_config.h` (sniffer: 11, 9) | CAN pins. Pin table: [hw/README.md](hw/README.md). |
 | `CAN_RS_PIN` | receiver, cansniffer | 25 in `project_config.h`, -1 in the sniffer | Transceiver Rs pin: HIGH while listening, LOW while sending. -1 means not wired. See [power.md](power.md), section Rs pin wiring. |
 | `CAN_BITRATE` | receiver, cansniffer | 100000 | The receiver accepts only 100000 and stops the build for any other value. |

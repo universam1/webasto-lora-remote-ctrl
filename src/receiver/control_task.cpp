@@ -147,6 +147,10 @@ void printHeaterLog(const heater::LogEvent& e) {
       if (e.v[0]) blelog::logf("[can] %.3f bus awake, first frame %03X\n", t, (unsigned)e.v[1]);
       else blelog::logf("[can] %.3f bus silent\n", t);
       break;
+    case heater::LogCode::Park:
+      if (e.v[0]) blelog::logf("[can] %.3f driver parked (bus silent)\n", t);
+      else blelog::logf("[can] %.3f driver unparked%s\n", t, e.v[1] ? " (RX dominant)" : "");
+      break;
     case heater::LogCode::Alert:
       blelog::logf("[can] %.3f alert %s\n", t,
                     e.v[0] == 1 ? "error-passive" : (e.v[0] == 2 ? "bus-off" : (e.v[0] == 3 ? "recovered" : "rx-queue-full")));
