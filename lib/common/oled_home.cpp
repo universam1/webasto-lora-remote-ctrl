@@ -95,29 +95,39 @@ const TilePair kTilePairs[] = {
 constexpr int kTilePairCount = sizeof(kTilePairs) / sizeof(kTilePairs[0]);
 constexpr int kTileW = kW / 2;
 
-// Safety net: first pair in which value and decimal fit one tile. For -39 to 99 this is the sign rule's pair.
-int tilePairFor(U8G2& d, const char* value, const char* dec) {
+// Safety net: first pair in which value, decimal and unit fit a tile of tileW px. For -39 to 99 this is the sign
+// rule's pair.
+int tilePairFor(U8G2& d, const char* value, const char* dec, const char* unit, int tileW) {
+  d.setFont(u8g2_font_7x13B_tr);
+  const int unitW = d.getStrWidth(unit);
   int i = 0;
   for (; i < kTilePairCount - 1; i++) {
     d.setFont(kTilePairs[i].dec);
     const int decW = d.getStrWidth(dec);
     d.setFont(kTilePairs[i].main);
-    if (d.getStrWidth(value) + 2 + decW <= kTileW - 2) break;
+    if (d.getStrWidth(value) + 2 + (decW > unitW ? decW : unitW) <= tileW - 2) break;
   }
   return i;
 }
 
 // Pair of two tiles, home screen and extra pages alike: the large one, and the small one from a whole value of -10 or
 // less or 100 or more until both are back above -8 and below 98, so a value at a boundary does not make the numbers
-// jump between two sizes. The extra pages format their values to two digits and a decimal (kW, l, V), so only
-// temperatures ever take the small pair. The fit check only catches what the rule does not cover.
-int tilePairIdx(U8G2& d, const char* v0, const char* d0, const char* v1, const char* d1, bool& small) {
-  const int a = atoi(v0), b = atoi(v1);
-  const int lo = a < b ? a : b, hi = a > b ? a : b;
-  if (lo <= -10 || hi >= 100) small = true;
-  else if (lo > -8 && hi < 98) small = false;
+// jump between two sizes. The rule applies to temperature tiles; the other extra pages format their values to fit
+// their tiles (kW, l, V, the Solar page with a wider PV tile). The fit check only catches what the rule does not cover.
+int tilePairIdx(U8G2& d, const char* const v[2], const char* const dec[2], const char* const unit[2], const int w[2],
+                bool& small) {
+  const char* v0 = v[0];
+  const char* v1 = v[1];
+  if (strcmp(unit[0], "C") == 0 && strcmp(unit[1], "C") == 0) {  // the rule is for temperatures
+    const int a = atoi(v0), b = atoi(v1);
+    const int lo = a < b ? a : b, hi = a > b ? a : b;
+    if (lo <= -10 || hi >= 100) small = true;
+    else if (lo > -8 && hi < 98) small = false;
+  } else {
+    small = false;  // kW, l, V, W and A are formatted to fit their tiles
+  }
   int idx = small ? 1 : 0;
-  const int fa = tilePairFor(d, v0, d0), fb = tilePairFor(d, v1, d1);
+  const int fa = tilePairFor(d, v0, dec[0], unit[0], w[0]), fb = tilePairFor(d, v1, dec[1], unit[1], w[1]);
   if (fa > idx) idx = fa;
   if (fb > idx) idx = fb;
   return idx;
@@ -125,11 +135,11 @@ int tilePairIdx(U8G2& d, const char* v0, const char* d0, const char* v1, const c
 
 // One tile: small label on top, the value large, the small part at the baseline to its right and the unit above
 // the small part.
-void drawTile(U8G2& d, int x0, const char* label, const char* value, const char* dec, const char* unit,
+void drawTile(U8G2& d, int x0, int tileW, const char* label, const char* value, const char* dec, const char* unit,
               const TilePair& p) {
   d.setFontPosTop();
   d.setFont(u8g2_font_6x12_tr);
-  d.drawStr(x0 + (kTileW - d.getStrWidth(label)) / 2, 16, label);  // glyphs 16..27
+  d.drawStr(x0 + (tileW - d.getStrWidth(label)) / 2, 16, label);  // glyphs 16..27
   d.setFontPosBaseline();
   d.setFont(u8g2_font_7x13B_tr);
   const int unitW = d.getStrWidth(unit);
@@ -137,7 +147,7 @@ void drawTile(U8G2& d, int x0, const char* label, const char* value, const char*
   const int decW = d.getStrWidth(dec);
   d.setFont(p.main);
   const int w = d.getStrWidth(value);
-  const int x = x0 + (kTileW - (w + 2 + (decW > unitW ? decW : unitW))) / 2;
+  const int x = x0 + (tileW - (w + 2 + (decW > unitW ? decW : unitW))) / 2;
   d.drawStr(x, kHomeBase, value);
   d.setFont(p.dec);
   d.drawStr(x + w + 2, kHomeBase, dec);
@@ -179,10 +189,13 @@ void OledHome::drawHome(const wh::HomeInput& in) {
   d.drawStr(0, 0, t.status);
 
   if (t.tiles) {  // interior left, outside right, 64 px each
-    const TilePair& pair =
-        kTilePairs[tilePairIdx(d, t.tileValue[0], t.tileDec[0], t.tileValue[1], t.tileDec[1], tileSmall_)];
-    drawTile(d, 0, t.tileLabel[0], t.tileValue[0], t.tileDec[0], "C", pair);
-    drawTile(d, kW / 2, t.tileLabel[1], t.tileValue[1], t.tileDec[1], "C", pair);
+    const char* const v[2] = {t.tileValue[0], t.tileValue[1]};
+    const char* const dec[2] = {t.tileDec[0], t.tileDec[1]};
+    const char* const unit[2] = {"C", "C"};
+    const int w[2] = {kTileW, kTileW};
+    const TilePair& pair = kTilePairs[tilePairIdx(d, v, dec, unit, w, tileSmall_)];
+    drawTile(d, 0, kTileW, t.tileLabel[0], t.tileValue[0], t.tileDec[0], "C", pair);
+    drawTile(d, kTileW, kTileW, t.tileLabel[1], t.tileValue[1], t.tileDec[1], "C", pair);
   } else {  // One big value: label on top, the number at a fixed size
     d.setFontPosTop();
     d.setFont(u8g2_font_6x12_tr);
@@ -222,9 +235,14 @@ void OledHome::drawPage(const wh::PageText& t, uint8_t dots, uint8_t cur) {
   d.drawStr(0, 0, t.title);
 
   if (t.tiles) {  // two values, 64 px each, as the home tiles
-    const TilePair& pair =
-        kTilePairs[tilePairIdx(d, t.tileValue[0], t.tileDec[0], t.tileValue[1], t.tileDec[1], pageSmall_)];
-    for (int i = 0; i < 2; i++) drawTile(d, i * kTileW, t.tileLabel[i], t.tileValue[i], t.tileDec[i], t.tileUnit[i], pair);
+    const int split = t.tileSplit ? t.tileSplit : kTileW;  // the Solar page moves it right for the 3 digit watts
+    const char* const v[2] = {t.tileValue[0], t.tileValue[1]};
+    const char* const dec[2] = {t.tileDec[0], t.tileDec[1]};
+    const char* const unit[2] = {t.tileUnit[0], t.tileUnit[1]};
+    const int w[2] = {split, kW - split};
+    const TilePair& pair = kTilePairs[tilePairIdx(d, v, dec, unit, w, pageSmall_)];
+    drawTile(d, 0, split, t.tileLabel[0], t.tileValue[0], t.tileDec[0], t.tileUnit[0], pair);
+    drawTile(d, split, kW - split, t.tileLabel[1], t.tileValue[1], t.tileDec[1], t.tileUnit[1], pair);
   } else {
     d.setFontPosBaseline();
     d.setFont(u8g2_font_7x13B_tr);

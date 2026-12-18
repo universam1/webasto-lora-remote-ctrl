@@ -33,6 +33,8 @@ struct Solar {
   uint16_t pv_W = 0;
   bool yieldValid = false;
   uint32_t yield_Wh = 0;   // yield today
+  bool loadValid = false;  // false on chargers without a load output (raw 0x1FF)
+  uint16_t load_dA = 0;    // load output current, 0.1 A
 };
 
 enum class Result : uint8_t { Ok, TooShort, NotVictron, WrongRecord, KeyMismatch, CryptoFail, Implausible };
@@ -100,6 +102,11 @@ inline Result decodeSolar(const uint8_t key[kKeyLen], const uint8_t* m, size_t n
   if (pvRaw != 0xFFFF) {
     s.pvValid = true;
     s.pv_W = pvRaw;
+  }
+  const uint16_t loadRaw = u16(10) & 0x1FF;  // 9 bit, 0.1 A; 0x1FF = not available
+  if (loadRaw != 0x1FF) {
+    s.loadValid = true;
+    s.load_dA = loadRaw;
   }
   out = s;
   return Result::Ok;

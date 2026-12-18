@@ -337,6 +337,8 @@ wh::HomeInput makeHomeInput(const wh::SystemSnapshot& s, bool haveSnap) {
   if (s.solar.fresh(s.nowMs, wh::kSolarMaxAgeMs) && s.solar.v.pvValid) {
     in.pvValid = true;
     in.pv_W = s.solar.v.pv_W;
+    in.loadValid = s.solar.v.loadValid;
+    in.load_dA = s.solar.v.load_dA;
   }
   in.p = wh::makeOledInput(s);
   in.haveData = true;

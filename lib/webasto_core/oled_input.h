@@ -45,6 +45,7 @@ struct PageText {
   char tileValue[2][8];  // large part ("12", "850")
   char tileDec[2][4];    // small part right of it (",45"), may be empty
   char tileUnit[2][4];   // unit above the small part
+  uint8_t tileSplit;     // x where the right tile starts; 0 = the middle (64)
 };
 
 // Builds the screen input from a snapshot.

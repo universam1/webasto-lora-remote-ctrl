@@ -32,6 +32,8 @@ struct HomeInput {
   uint16_t board_mV = 0;
   bool pvValid = false;      // receiver: PV power from a fresh Victron record
   uint16_t pv_W = 0;
+  bool loadValid = false;    // receiver: load output current from the same Victron record
+  uint16_t load_dA = 0;
   bool remoteCellValid = false;  // sender only: the cell of this remote control, no car battery
   uint16_t remoteCell_mV = 0;
   bool rssiValid = false;    // RSSI of the last packet from the other device (sender: status, receiver: command)
@@ -174,6 +176,17 @@ inline void setTileLitres(PageText& t, int i, const char* label, unsigned ml) {
     snprintf(dec, sizeof(dec), UI_DEC_FMT "%u", tenths % 10u);
   }
   setTile(t, i, label, val, dec, "l");
+}
+
+// Solar page: the right tile (load current) starts here, the PV tile on the left is 80 px wide.
+constexpr uint8_t kSolarTileSplit = 80;
+
+// Tile with a value in tenths and one decimal ("1" ",2" A).
+inline void setTileTenths(PageText& t, int i, const char* label, uint16_t tenths, const char* unit) {
+  char val[8], dec[4];
+  snprintf(val, sizeof(val), "%u", (unsigned)(tenths / 10u));
+  snprintf(dec, sizeof(dec), UI_DEC_FMT "%u", (unsigned)(tenths % 10u));
+  setTile(t, i, label, val, dec, unit);
 }
 
 // Tile with volts and one decimal ("12" ",4" V).
@@ -377,7 +390,16 @@ inline PageText formatHomePage(HomePage pg, const HomeInput& in) {
     case HomePage::Solar:
       setStr(t.title, sizeof(t.title), UI_TXT("SOLAR", "SOLAR"));
       fmtPowerBig(t.value, sizeof(t.value), t.unit, sizeof(t.unit), in.pv_W);
-      setStr(t.sub, sizeof(t.sub), UI_TXT("Solarleistung", "PV power"));
+      if (in.loadValid) {  // PV power and the load output current side by side
+        t.tiles = true;
+        // PV in whole watts (up to 220 W on this charger, "220 W" is 69 px) needs the wider tile, the load current (up
+        // to 9 A, "9,9 A" 39 px) the narrower one.
+        char w[8];
+        snprintf(w, sizeof w, "%u", (unsigned)in.pv_W);
+        setTile(t, 0, UI_TXT("PV", "PV"), w, "", "W");
+        setTileTenths(t, 1, UI_TXT("Last", "Load"), in.load_dA, "A");
+        t.tileSplit = kSolarTileSplit;
+      }  // a charger without load output: the PV power alone, full screen
       break;
     case HomePage::Temps: {  // heater coolant (0x3E5) and engine coolant (0x35B, not while the bus sleeps)
       setStr(t.title, sizeof(t.title), UI_TXT("KUEHLMITTEL", "COOLANT"));

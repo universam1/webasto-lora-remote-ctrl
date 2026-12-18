@@ -41,6 +41,8 @@ void test_decodes_published_vector() {
   TEST_ASSERT_EQUAL(30, s.yield_Wh);
   TEST_ASSERT_TRUE(s.pvValid);
   TEST_ASSERT_EQUAL(19, s.pv_W);
+  TEST_ASSERT_TRUE(s.loadValid);  // bytes 10..11 decrypt to 00 FE: 9 bit load current 0
+  TEST_ASSERT_EQUAL(0, s.load_dA);
 }
 
 void test_key_byte_mismatch_is_rejected_before_crypto() {

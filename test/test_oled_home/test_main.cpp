@@ -224,11 +224,29 @@ static void test_solar_page() {
   TEST_ASSERT_EQUAL_STRING("SOLAR", t.title);
   TEST_ASSERT_EQUAL_STRING("19", t.value);
   TEST_ASSERT_EQUAL_STRING("W", t.unit);
-  TEST_ASSERT_EQUAL_STRING(UI_TXT("Solarleistung", "PV power"), t.sub);
+  TEST_ASSERT_EQUAL_STRING("", t.sub);  // no load output: nothing below the value
   in.pv_W = 1250;
   t = formatHomePage(HomePage::Solar, in);
   TEST_ASSERT_EQUAL_STRING(UI_TXT("1,3", "1.3"), t.value);
   TEST_ASSERT_EQUAL_STRING("kW", t.unit);
+  in.loadValid = true;  // with a load output: PV and load current side by side
+  in.load_dA = 12;
+  in.pv_W = 85;
+  t = formatHomePage(HomePage::Solar, in);
+  TEST_ASSERT_TRUE(t.tiles);
+  TEST_ASSERT_EQUAL_STRING("PV", t.tileLabel[0]);
+  TEST_ASSERT_EQUAL_STRING("85", t.tileValue[0]);
+  TEST_ASSERT_EQUAL_STRING("", t.tileDec[0]);
+  TEST_ASSERT_EQUAL_STRING("W", t.tileUnit[0]);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("Last", "Load"), t.tileLabel[1]);
+  TEST_ASSERT_EQUAL_STRING("1", t.tileValue[1]);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT(",2", ".2"), t.tileDec[1]);
+  TEST_ASSERT_EQUAL_STRING("A", t.tileUnit[1]);
+  TEST_ASSERT_EQUAL(home_detail::kSolarTileSplit, t.tileSplit);  // wider PV tile for three digit watts
+  in.pv_W = 220;  // the charger's maximum, still in watts
+  t = formatHomePage(HomePage::Solar, in);
+  TEST_ASSERT_EQUAL_STRING("220", t.tileValue[0]);
+  TEST_ASSERT_EQUAL_STRING("W", t.tileUnit[0]);
 }
 
 static void test_link_page_only_with_flag() {
