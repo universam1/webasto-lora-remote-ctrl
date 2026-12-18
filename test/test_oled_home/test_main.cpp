@@ -256,20 +256,22 @@ static void test_heater_page_power_and_fuel() {
   TEST_ASSERT_EQUAL_STRING(UI_TXT(",1", ".1"), t.tileDec[0]);
   TEST_ASSERT_EQUAL_STRING("kW", t.tileUnit[0]);
   TEST_ASSERT_EQUAL_STRING(UI_TXT("Verbrauch", "Fuel"), t.tileLabel[1]);
-  TEST_ASSERT_EQUAL_STRING("26", t.tileValue[1]);
-  TEST_ASSERT_EQUAL_STRING("", t.tileDec[1]);
-  TEST_ASSERT_EQUAL_STRING("ml", t.tileUnit[1]);
-  in.p.powerW = 850;
-  in.p.fuelUsedMl = 1260;  // from 1000 ml in litres, like the power in kW
-  t = formatHomePage(HomePage::Heater, in);
-  TEST_ASSERT_EQUAL_STRING("850", t.tileValue[0]);
-  TEST_ASSERT_EQUAL_STRING("", t.tileDec[0]);
-  TEST_ASSERT_EQUAL_STRING("W", t.tileUnit[0]);
-  TEST_ASSERT_EQUAL_STRING("1", t.tileValue[1]);
-  TEST_ASSERT_EQUAL_STRING(UI_TXT(",3", ".3"), t.tileDec[1]);
+  TEST_ASSERT_EQUAL_STRING("0", t.tileValue[1]);  // litres with two decimals: home tile size, two digits at most
+  TEST_ASSERT_EQUAL_STRING(UI_TXT(",03", ".03"), t.tileDec[1]);
   TEST_ASSERT_EQUAL_STRING("l", t.tileUnit[1]);
-  in.p.fuelUsedMl = 16383;  // 14 bit maximum
+  in.p.powerW = 850;
+  in.p.fuelUsedMl = 1260;
+  t = formatHomePage(HomePage::Heater, in);
+  TEST_ASSERT_EQUAL_STRING("0", t.tileValue[0]);  // always kW
+  TEST_ASSERT_EQUAL_STRING(UI_TXT(",9", ".9"), t.tileDec[0]);
+  TEST_ASSERT_EQUAL_STRING("kW", t.tileUnit[0]);
+  TEST_ASSERT_EQUAL_STRING("1", t.tileValue[1]);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT(",26", ".26"), t.tileDec[1]);
+  in.p.fuelUsedMl = 9994;  // last value with two decimals
+  TEST_ASSERT_EQUAL_STRING(UI_TXT(",99", ".99"), formatHomePage(HomePage::Heater, in).tileDec[1]);
+  in.p.fuelUsedMl = 16383;  // 14 bit maximum: one decimal from 10 l
   TEST_ASSERT_EQUAL_STRING("16", formatHomePage(HomePage::Heater, in).tileValue[1]);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT(",4", ".4"), formatHomePage(HomePage::Heater, in).tileDec[1]);
   in.p.phase = HeaterPhase::RunOn;  // no power: the fuel used alone, full screen
   in.p.fuelUsedMl = 26;
   t = formatHomePage(HomePage::Heater, in);
@@ -323,11 +325,12 @@ static void test_temps_page() {
   TEST_ASSERT_TRUE(t.tiles);
   TEST_ASSERT_EQUAL_STRING(UI_TXT("KUEHLMITTEL", "COOLANT"), t.title);
   TEST_ASSERT_EQUAL_STRING(UI_TXT("Heizung", "Heater"), t.tileLabel[0]);
-  TEST_ASSERT_EQUAL_STRING("71", t.tileValue[0]);  // whole degrees
-  TEST_ASSERT_EQUAL_STRING("", t.tileDec[0]);
+  TEST_ASSERT_EQUAL_STRING("71", t.tileValue[0]);  // as the home tiles: whole degrees and the decimal
+  TEST_ASSERT_EQUAL_STRING(UI_TXT(",2", ".2"), t.tileDec[0]);
   TEST_ASSERT_EQUAL_STRING("C", t.tileUnit[0]);
   TEST_ASSERT_EQUAL_STRING(UI_TXT("Motor", "Engine"), t.tileLabel[1]);
-  TEST_ASSERT_EQUAL_STRING("-14", t.tileValue[1]);
+  TEST_ASSERT_EQUAL_STRING("-13", t.tileValue[1]);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT(",5", ".5"), t.tileDec[1]);
   TEST_ASSERT_EQUAL_STRING("C", t.tileUnit[1]);
   in.p.engineCoolantValid = false;  // bus asleep: the heater value alone, full screen
   t = formatHomePage(HomePage::Temps, in);
@@ -359,14 +362,14 @@ static void test_battery_page() {
   TEST_ASSERT_EQUAL_STRING(UI_TXT("BATTERIE", "BATTERY"), t.title);
   TEST_ASSERT_EQUAL_STRING("Starter", t.tileLabel[0]);
   TEST_ASSERT_EQUAL_STRING("12", t.tileValue[0]);
-  TEST_ASSERT_EQUAL_STRING(UI_TXT(",45", ".45"), t.tileDec[0]);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT(",5", ".5"), t.tileDec[0]);  // one decimal: home tile size
   TEST_ASSERT_EQUAL_STRING("V", t.tileUnit[0]);
   TEST_ASSERT_EQUAL_STRING("Board", t.tileLabel[1]);
   TEST_ASSERT_EQUAL_STRING("13", t.tileValue[1]);
-  TEST_ASSERT_EQUAL_STRING(UI_TXT(",88", ".88"), t.tileDec[1]);
-  in.board_mV = 9050;  // two decimals with a leading zero
+  TEST_ASSERT_EQUAL_STRING(UI_TXT(",9", ".9"), t.tileDec[1]);
+  in.board_mV = 9050;
   TEST_ASSERT_EQUAL_STRING("9", formatHomePage(HomePage::Battery, in).tileValue[1]);
-  TEST_ASSERT_EQUAL_STRING(UI_TXT(",05", ".05"), formatHomePage(HomePage::Battery, in).tileDec[1]);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT(",1", ".1"), formatHomePage(HomePage::Battery, in).tileDec[1]);
   in.board_mV = 13880;
   in.p.starterValid = false;  // bus asleep: the board battery alone, full screen
   t = formatHomePage(HomePage::Battery, in);

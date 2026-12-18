@@ -107,9 +107,21 @@ int tilePairFor(U8G2& d, const char* value, const char* dec) {
   return i;
 }
 
-// Fixed pair of the two-value extra pages (heater, coolant, batteries), whatever the digits. Widest value: "100" ml
-// (46 + 2 + 13 = 61 of 62 px); "143" C 54, "16" ",4" l 48, "12" ",45" V 55.
-constexpr int kPageTilePair = 1;
+// Pair of two tiles, home screen and extra pages alike: the large one, and the small one from a whole value of -10 or
+// less or 100 or more until both are back above -8 and below 98, so a value at a boundary does not make the numbers
+// jump between two sizes. The extra pages format their values to two digits and a decimal (kW, l, V), so only
+// temperatures ever take the small pair. The fit check only catches what the rule does not cover.
+int tilePairIdx(U8G2& d, const char* v0, const char* d0, const char* v1, const char* d1, bool& small) {
+  const int a = atoi(v0), b = atoi(v1);
+  const int lo = a < b ? a : b, hi = a > b ? a : b;
+  if (lo <= -10 || hi >= 100) small = true;
+  else if (lo > -8 && hi < 98) small = false;
+  int idx = small ? 1 : 0;
+  const int fa = tilePairFor(d, v0, d0), fb = tilePairFor(d, v1, d1);
+  if (fa > idx) idx = fa;
+  if (fb > idx) idx = fb;
+  return idx;
+}
 
 // One tile: small label on top, the value large, the small part at the baseline to its right and the unit above
 // the small part.
@@ -167,16 +179,8 @@ void OledHome::drawHome(const wh::HomeInput& in) {
   d.drawStr(0, 0, t.status);
 
   if (t.tiles) {  // interior left, outside right, 64 px each
-    // Both tiles use the same size. "-10" and below needs the smaller one; it stays until both values are above
-    // -8, so a value around -10 does not make the numbers jump between two sizes.
-    const int lo = atoi(t.tileValue[0]) < atoi(t.tileValue[1]) ? atoi(t.tileValue[0]) : atoi(t.tileValue[1]);
-    if (lo <= -10) tileSmall_ = true;
-    else if (lo > -8) tileSmall_ = false;
-    int idx = tileSmall_ ? 1 : 0;  // the fit check below only catches what no sign rule covers (100 and more)
-    const int a = tilePairFor(d, t.tileValue[0], t.tileDec[0]), b = tilePairFor(d, t.tileValue[1], t.tileDec[1]);
-    if (a > idx) idx = a;
-    if (b > idx) idx = b;
-    const TilePair& pair = kTilePairs[idx];
+    const TilePair& pair =
+        kTilePairs[tilePairIdx(d, t.tileValue[0], t.tileDec[0], t.tileValue[1], t.tileDec[1], tileSmall_)];
     drawTile(d, 0, t.tileLabel[0], t.tileValue[0], t.tileDec[0], "C", pair);
     drawTile(d, kW / 2, t.tileLabel[1], t.tileValue[1], t.tileDec[1], "C", pair);
   } else {  // One big value: label on top, the number at a fixed size
@@ -218,8 +222,9 @@ void OledHome::drawPage(const wh::PageText& t, uint8_t dots, uint8_t cur) {
   d.drawStr(0, 0, t.title);
 
   if (t.tiles) {  // two values, 64 px each, as the home tiles
-    for (int i = 0; i < 2; i++)
-      drawTile(d, i * kTileW, t.tileLabel[i], t.tileValue[i], t.tileDec[i], t.tileUnit[i], kTilePairs[kPageTilePair]);
+    const TilePair& pair =
+        kTilePairs[tilePairIdx(d, t.tileValue[0], t.tileDec[0], t.tileValue[1], t.tileDec[1], pageSmall_)];
+    for (int i = 0; i < 2; i++) drawTile(d, i * kTileW, t.tileLabel[i], t.tileValue[i], t.tileDec[i], t.tileUnit[i], pair);
   } else {
     d.setFontPosBaseline();
     d.setFont(u8g2_font_7x13B_tr);

@@ -150,33 +150,38 @@ inline void setTile(PageText& t, int i, const char* label, const char* value, co
   setStr(t.tileUnit[i], sizeof(t.tileUnit[i]), unit);
 }
 
-// Tile with a value below 1000 whole ("850" W) and from 1000 in thousands with one decimal ("2" ",1" kW).
-inline void setTileThousands(PageText& t, int i, const char* label, unsigned v, const char* unit, const char* unitK) {
-  char val[8], dec[4] = {0};
-  if (v >= 1000) {
-    const unsigned tenths = (v + 50u) / 100u;
+// Extra page tiles use the home tile size, so the large part has at most two digits and the small part one or two.
+
+// Tile with kilowatts and one decimal ("2" ",5" kW, "0" ",8" kW) from watts.
+inline void setTileKw(PageText& t, int i, const char* label, unsigned w) {
+  const unsigned tenths = (w + 50u) / 100u;
+  char val[8], dec[4];
+  snprintf(val, sizeof(val), "%u", tenths / 10u);
+  snprintf(dec, sizeof(dec), UI_DEC_FMT "%u", tenths % 10u);
+  setTile(t, i, label, val, dec, "kW");
+}
+
+// Tile with litres from millilitres: two decimals below 10 l ("0" ",25" l), one decimal from 10 l ("12" ",3" l).
+inline void setTileLitres(PageText& t, int i, const char* label, unsigned ml) {
+  char val[8], dec[4];
+  if (ml < 9995u) {
+    const unsigned hundredths = (ml + 5u) / 10u;
+    snprintf(val, sizeof(val), "%u", hundredths / 100u);
+    snprintf(dec, sizeof(dec), UI_DEC_FMT "%02u", hundredths % 100u);
+  } else {
+    const unsigned tenths = (ml + 50u) / 100u;
     snprintf(val, sizeof(val), "%u", tenths / 10u);
     snprintf(dec, sizeof(dec), UI_DEC_FMT "%u", tenths % 10u);
-    setTile(t, i, label, val, dec, unitK);
-  } else {
-    snprintf(val, sizeof(val), "%u", v);
-    setTile(t, i, label, val, "", unit);
   }
+  setTile(t, i, label, val, dec, "l");
 }
 
-// Tile with whole degrees from 0.1 degC.
-inline void setTileDeg(PageText& t, int i, const char* label, int dC) {
-  char val[8];
-  snprintf(val, sizeof(val), "%d", roundDeg(dC));
-  setTile(t, i, label, val, "", "C");
-}
-
-// Tile with volts: whole volts large, two decimals small (",45").
+// Tile with volts and one decimal ("12" ",4" V).
 inline void setTileVolts(PageText& t, int i, const char* label, unsigned mV) {
-  const unsigned hundredths = (mV + 5u) / 10u;
+  const unsigned tenths = (mV + 50u) / 100u;
   char val[8], dec[4];
-  snprintf(val, sizeof(val), "%u", hundredths / 100u);
-  snprintf(dec, sizeof(dec), UI_DEC_FMT "%02u", hundredths % 100u);
+  snprintf(val, sizeof(val), "%u", tenths / 10u);
+  snprintf(dec, sizeof(dec), UI_DEC_FMT "%u", tenths % 10u);
   setTile(t, i, label, val, dec, "V");
 }
 
@@ -185,6 +190,13 @@ inline void fmtTile(char* ip, size_t in, char* dec, size_t dn, int dC) {
   const unsigned a = (unsigned)(dC < 0 ? -dC : dC);
   snprintf(ip, in, "%s%u", dC < 0 ? "-" : "", a / 10u);
   snprintf(dec, dn, UI_DEC_FMT "%u", a % 10u);
+}
+
+// Tile with degrees as on the home screen: whole degrees large, the decimal small ("85" ",3" C).
+inline void setTileDeg(PageText& t, int i, const char* label, int dC) {
+  char val[8], dec[4];
+  fmtTile(val, sizeof(val), dec, sizeof(dec), dC);
+  setTile(t, i, label, val, dec, "C");
 }
 
 }  // namespace home_detail
@@ -354,8 +366,8 @@ inline PageText formatHomePage(HomePage pg, const HomeInput& in) {
       if (p.phase == HeaterPhase::Heating) {  // power and fuel used
         t.tiles = true;
         setStr(t.title, sizeof(t.title), UI_TXT("HEIZUNG", "HEATER"));
-        setTileThousands(t, 0, UI_TXT("Leistung", "Power"), p.powerW, "W", "kW");
-        setTileThousands(t, 1, UI_TXT("Verbrauch", "Fuel"), p.fuelUsedMl, "ml", "l");
+        setTileKw(t, 0, UI_TXT("Leistung", "Power"), p.powerW);
+        setTileLitres(t, 1, UI_TXT("Verbrauch", "Fuel"), p.fuelUsedMl);
       } else {  // fuel used of the last run
         setStr(t.title, sizeof(t.title), UI_TXT("VERBRAUCH", "FUEL"));
         snprintf(t.value, sizeof(t.value), "%u", (unsigned)p.fuelUsedMl);

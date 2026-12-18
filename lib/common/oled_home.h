@@ -24,5 +24,6 @@ class OledHome {
 
  private:
   U8G2* u8g2_ = nullptr;
-  bool tileSmall_ = false;  // home tiles in the smaller size (value of -10 or less, until above -8)
+  bool tileSmall_ = false;  // home tiles in the smaller size (see tilePairIdx in oled_home.cpp)
+  bool pageSmall_ = false;  // the same for the two-value extra pages
 };
