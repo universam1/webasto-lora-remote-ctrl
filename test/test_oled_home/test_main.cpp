@@ -188,24 +188,23 @@ static void test_pages_cycle() {
   in.p.starter_mV = 12800;
   in.boardValid = true;
   in.board_mV = 13300;
-  // Home, Heater, Fuel, Temps, Starter, Board, Link (sender: no PV, Link shown)
-  TEST_ASSERT_EQUAL(7, homePageCount(in));
-  HomePage want[] = {HomePage::Heater, HomePage::Fuel, HomePage::Temps, HomePage::Starter, HomePage::Board,
-                     HomePage::Link, HomePage::Home};
+  // Home, Heater, Temps, Battery, Link (sender: no PV, Link shown)
+  TEST_ASSERT_EQUAL(5, homePageCount(in));
+  HomePage want[] = {HomePage::Heater, HomePage::Temps, HomePage::Battery, HomePage::Link, HomePage::Home};
   HomePage p = HomePage::Home;
   for (HomePage w : want) {
     p = nextHomePage(p, in);
     TEST_ASSERT_EQUAL((int)w, (int)p);
   }
-  TEST_ASSERT_EQUAL(4, homePageIndex(HomePage::Starter, in));
-  // Receiver with PV and WiFi, without the Link page: Home, Solar, Heater, Fuel, Temps, Starter, Board, Wifi
+  TEST_ASSERT_EQUAL(3, homePageIndex(HomePage::Battery, in));
+  // Receiver with PV and WiFi, without the Link page: Home, Solar, Heater, Temps, Battery, Wifi
   in.pvValid = true;
   in.pv_W = 120;
   in.linkPage = false;
   in.net = HomeNet::Up;
-  TEST_ASSERT_EQUAL(8, homePageCount(in));
-  HomePage want2[] = {HomePage::Solar, HomePage::Heater, HomePage::Fuel, HomePage::Temps,
-                      HomePage::Starter, HomePage::Board, HomePage::Wifi, HomePage::Home};
+  TEST_ASSERT_EQUAL(6, homePageCount(in));
+  HomePage want2[] = {HomePage::Solar, HomePage::Heater, HomePage::Temps, HomePage::Battery, HomePage::Wifi,
+                      HomePage::Home};
   p = HomePage::Home;
   for (HomePage w : want2) {
     p = nextHomePage(p, in);
@@ -242,24 +241,46 @@ static void test_link_page_only_with_flag() {
   TEST_ASSERT_EQUAL(1, homePageCount(none));  // Home only
 }
 
-static void test_heater_page_only_while_heating() {
+// Heating: power and fuel used side by side. Otherwise the fuel used of the last run alone.
+static void test_heater_page_power_and_fuel() {
   HomeInput in = base();
-  TEST_ASSERT_FALSE(homePageAvailable(HomePage::Heater, in));
-  in.p.phase = HeaterPhase::RunOn;
-  TEST_ASSERT_FALSE(homePageAvailable(HomePage::Heater, in));
   in.p.phase = HeaterPhase::Heating;
   in.p.powerW = 2070;
-  in.p.fuelRate_mlph = 482;
+  in.p.fuelUsedMl = 26;
   TEST_ASSERT_TRUE(homePageAvailable(HomePage::Heater, in));
   PageText t = formatHomePage(HomePage::Heater, in);
+  TEST_ASSERT_TRUE(t.tiles);
   TEST_ASSERT_EQUAL_STRING(UI_TXT("HEIZUNG", "HEATER"), t.title);
-  TEST_ASSERT_EQUAL_STRING(UI_TXT("2,1", "2.1"), t.value);
-  TEST_ASSERT_EQUAL_STRING("kW", t.unit);
-  TEST_ASSERT_EQUAL_STRING(UI_TXT("0,48 l/h", "0.48 l/h"), t.sub);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("Leistung", "Power"), t.tileLabel[0]);
+  TEST_ASSERT_EQUAL_STRING("2", t.tileValue[0]);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT(",1", ".1"), t.tileDec[0]);
+  TEST_ASSERT_EQUAL_STRING("kW", t.tileUnit[0]);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("Verbrauch", "Fuel"), t.tileLabel[1]);
+  TEST_ASSERT_EQUAL_STRING("26", t.tileValue[1]);
+  TEST_ASSERT_EQUAL_STRING("", t.tileDec[1]);
+  TEST_ASSERT_EQUAL_STRING("ml", t.tileUnit[1]);
   in.p.powerW = 850;
+  in.p.fuelUsedMl = 1260;  // from 1000 ml in litres, like the power in kW
   t = formatHomePage(HomePage::Heater, in);
-  TEST_ASSERT_EQUAL_STRING("850", t.value);
-  TEST_ASSERT_EQUAL_STRING("W", t.unit);
+  TEST_ASSERT_EQUAL_STRING("850", t.tileValue[0]);
+  TEST_ASSERT_EQUAL_STRING("", t.tileDec[0]);
+  TEST_ASSERT_EQUAL_STRING("W", t.tileUnit[0]);
+  TEST_ASSERT_EQUAL_STRING("1", t.tileValue[1]);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT(",3", ".3"), t.tileDec[1]);
+  TEST_ASSERT_EQUAL_STRING("l", t.tileUnit[1]);
+  in.p.fuelUsedMl = 16383;  // 14 bit maximum
+  TEST_ASSERT_EQUAL_STRING("16", formatHomePage(HomePage::Heater, in).tileValue[1]);
+  in.p.phase = HeaterPhase::RunOn;  // no power: the fuel used alone, full screen
+  in.p.fuelUsedMl = 26;
+  t = formatHomePage(HomePage::Heater, in);
+  TEST_ASSERT_FALSE(t.tiles);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("VERBRAUCH", "FUEL"), t.title);
+  TEST_ASSERT_EQUAL_STRING("26", t.value);
+  TEST_ASSERT_EQUAL_STRING("ml", t.unit);
+  TEST_ASSERT_EQUAL_STRING("", t.sub);
+  in.p.phase = HeaterPhase::Off;
+  TEST_ASSERT_TRUE(homePageAvailable(HomePage::Heater, in));
+  TEST_ASSERT_FALSE(formatHomePage(HomePage::Heater, in).tiles);
 }
 
 static void test_climate_page_only_in_a_session() {
@@ -290,78 +311,110 @@ static void test_climate_page_only_in_a_session() {
   TEST_ASSERT_FALSE(homePageAvailable(HomePage::Climate, in));
 }
 
-static void test_fuel_page_is_one_page() {
-  HomeInput in = base();
-  in.p.fuelUsedMl = 26;
-  in.p.fuelRate_mlph = 482;
-  PageText t = formatHomePage(HomePage::Fuel, in);
-  TEST_ASSERT_EQUAL_STRING(UI_TXT("VERBRAUCH", "FUEL"), t.title);
-  TEST_ASSERT_EQUAL_STRING("26", t.value);
-  TEST_ASSERT_EQUAL_STRING("ml", t.unit);
-  TEST_ASSERT_EQUAL_STRING("", t.sub);  // the rate sits on the heater page
-}
-
+// Heater coolant (0x3E5) and engine coolant (0x35B) side by side; with the bus asleep the engine value is not fresh.
 static void test_temps_page() {
-  HomeInput in = base();  // interior 18.5
+  HomeInput in = base();  // interior 18.5: on the Home screen, not a reason for this page
+  TEST_ASSERT_FALSE(homePageAvailable(HomePage::Temps, in));
+  in.p.coolant_dC = 712;
+  in.p.engineCoolantValid = true;
+  in.p.engineCoolant_dC = -135;
   TEST_ASSERT_TRUE(homePageAvailable(HomePage::Temps, in));
-  in.p.coolant_dC = 712;  // "71" in whole degrees: one decimal is too wide
-  in.p.outsideValid = true;
-  in.p.outside_dC = 85;
   PageText t = formatHomePage(HomePage::Temps, in);
+  TEST_ASSERT_TRUE(t.tiles);
   TEST_ASSERT_EQUAL_STRING(UI_TXT("KUEHLMITTEL", "COOLANT"), t.title);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("Heizung", "Heater"), t.tileLabel[0]);
+  TEST_ASSERT_EQUAL_STRING("71", t.tileValue[0]);  // whole degrees
+  TEST_ASSERT_EQUAL_STRING("", t.tileDec[0]);
+  TEST_ASSERT_EQUAL_STRING("C", t.tileUnit[0]);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("Motor", "Engine"), t.tileLabel[1]);
+  TEST_ASSERT_EQUAL_STRING("-14", t.tileValue[1]);
+  TEST_ASSERT_EQUAL_STRING("C", t.tileUnit[1]);
+  in.p.engineCoolantValid = false;  // bus asleep: the heater value alone, full screen
+  t = formatHomePage(HomePage::Temps, in);
+  TEST_ASSERT_FALSE(t.tiles);
   TEST_ASSERT_EQUAL_STRING("71", t.value);
   TEST_ASSERT_EQUAL_STRING("C", t.unit);
-  TEST_ASSERT_EQUAL_STRING("", t.sub);  // interior and outside are on the Home screen
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("Heizung", "Heater"), t.sub);
+  in.p.engineCoolantValid = true;  // heater coolant unknown: the engine value alone
   in.p.coolant_dC = kUnknownDC;
-  TEST_ASSERT_EQUAL_STRING("--", formatHomePage(HomePage::Temps, in).value);
-  in.p.interiorValid = false;
-  in.p.outsideValid = false;
+  t = formatHomePage(HomePage::Temps, in);
+  TEST_ASSERT_FALSE(t.tiles);
+  TEST_ASSERT_EQUAL_STRING("-14", t.value);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("Motor", "Engine"), t.sub);
+  in.p.engineCoolantValid = false;  // neither: no page
   TEST_ASSERT_FALSE(homePageAvailable(HomePage::Temps, in));
 }
 
-static void test_starter_battery_page() {
+// Starter (0x571) and board battery (Victron) side by side, otherwise the one that is known.
+static void test_battery_page() {
   HomeInput in = base();
-  TEST_ASSERT_FALSE(homePageAvailable(HomePage::Starter, in));
+  TEST_ASSERT_FALSE(homePageAvailable(HomePage::Battery, in));
   in.p.starterValid = true;
-  in.p.starter_mV = 12800;
-  TEST_ASSERT_TRUE(homePageAvailable(HomePage::Starter, in));
-  PageText t = formatHomePage(HomePage::Starter, in);
-  TEST_ASSERT_EQUAL_STRING("STARTER", t.title);
-  TEST_ASSERT_EQUAL_STRING(UI_TXT("12,80", "12.80"), t.value);
-  TEST_ASSERT_EQUAL_STRING("V", t.unit);
-  TEST_ASSERT_EQUAL_STRING(UI_TXT("Starterbatterie", "Starter battery"), t.sub);
-}
-
-static void test_board_battery_page() {
-  HomeInput in = base();
-  TEST_ASSERT_FALSE(homePageAvailable(HomePage::Board, in));
+  in.p.starter_mV = 12450;
   in.boardValid = true;
   in.board_mV = 13880;
-  in.pvValid = true;
-  in.pv_W = 19;
-  TEST_ASSERT_TRUE(homePageAvailable(HomePage::Board, in));
-  PageText t = formatHomePage(HomePage::Board, in);
+  TEST_ASSERT_TRUE(homePageAvailable(HomePage::Battery, in));
+  PageText t = formatHomePage(HomePage::Battery, in);
+  TEST_ASSERT_TRUE(t.tiles);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("BATTERIE", "BATTERY"), t.title);
+  TEST_ASSERT_EQUAL_STRING("Starter", t.tileLabel[0]);
+  TEST_ASSERT_EQUAL_STRING("12", t.tileValue[0]);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT(",45", ".45"), t.tileDec[0]);
+  TEST_ASSERT_EQUAL_STRING("V", t.tileUnit[0]);
+  TEST_ASSERT_EQUAL_STRING("Board", t.tileLabel[1]);
+  TEST_ASSERT_EQUAL_STRING("13", t.tileValue[1]);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT(",88", ".88"), t.tileDec[1]);
+  in.board_mV = 9050;  // two decimals with a leading zero
+  TEST_ASSERT_EQUAL_STRING("9", formatHomePage(HomePage::Battery, in).tileValue[1]);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT(",05", ".05"), formatHomePage(HomePage::Battery, in).tileDec[1]);
+  in.board_mV = 13880;
+  in.p.starterValid = false;  // bus asleep: the board battery alone, full screen
+  t = formatHomePage(HomePage::Battery, in);
+  TEST_ASSERT_FALSE(t.tiles);
   TEST_ASSERT_EQUAL_STRING("BOARD", t.title);
   TEST_ASSERT_EQUAL_STRING(UI_TXT("13,88", "13.88"), t.value);
   TEST_ASSERT_EQUAL_STRING("V", t.unit);
-  TEST_ASSERT_EQUAL_STRING(UI_TXT("Boardbatterie", "Board battery"), t.sub);  // PV is on the Solar page
-  in.pvValid = false;  // W-BUS build or a record without PV
-  TEST_ASSERT_EQUAL_STRING(UI_TXT("Boardbatterie", "Board battery"), formatHomePage(HomePage::Board, in).sub);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("Boardbatterie", "Board battery"), t.sub);
+  in.p.starterValid = true;  // no Victron record (sender): the starter battery alone
+  in.boardValid = false;
+  t = formatHomePage(HomePage::Battery, in);
+  TEST_ASSERT_FALSE(t.tiles);
+  TEST_ASSERT_EQUAL_STRING("STARTER", t.title);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("12,45", "12.45"), t.value);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("Starterbatterie", "Starter battery"), t.sub);
   HomeInput none;  // no heater data yet: the page still shows once the board voltage is known
   none.boardValid = true;
   none.board_mV = 13200;
-  TEST_ASSERT_TRUE(homePageAvailable(HomePage::Board, none));
+  TEST_ASSERT_TRUE(homePageAvailable(HomePage::Battery, none));
+  TEST_ASSERT_EQUAL_STRING("BOARD", formatHomePage(HomePage::Battery, none).title);
+}
+
+// The vehicle values from the CAN count only while fresh: 0x35B and 0x571 stop when the bus sleeps.
+static void test_oled_input_freshness() {
+  SystemSnapshot s;
+  s.nowMs = 1000000;
+  s.heater.engineCoolant_dC.set(885, s.nowMs - kEngineCoolantMaxAgeMs);
+  s.heater.starter_mV.set(12450, s.nowMs - kStarterMaxAgeMs);
+  OledInput p = makeOledInput(s);
+  TEST_ASSERT_TRUE(p.engineCoolantValid);
+  TEST_ASSERT_EQUAL_INT16(885, p.engineCoolant_dC);
+  TEST_ASSERT_TRUE(p.starterValid);
+  s.nowMs += 1;
+  p = makeOledInput(s);
+  TEST_ASSERT_FALSE(p.engineCoolantValid);
+  TEST_ASSERT_FALSE(p.starterValid);
+  TEST_ASSERT_FALSE(makeOledInput(SystemSnapshot()).engineCoolantValid);  // never seen
 }
 
 static void test_pages_skip_without_data() {
   HomeInput in = base();
-  TEST_ASSERT_EQUAL(4, homePageCount(in));  // Home, Fuel, Temps (interior known), Link
+  TEST_ASSERT_EQUAL(3, homePageCount(in));  // Home, Heater (fuel used), Link
   in.linkPage = false;
-  TEST_ASSERT_EQUAL(3, homePageCount(in));  // receiver: no Link
+  TEST_ASSERT_EQUAL(2, homePageCount(in));  // receiver: no Link
   in.linkPage = true;
-  TEST_ASSERT_EQUAL((int)HomePage::Fuel, (int)nextHomePage(HomePage::Home, in));
-  in.p.interiorValid = false;
-  TEST_ASSERT_EQUAL(3, homePageCount(in));  // Home, Fuel, Link
+  TEST_ASSERT_EQUAL((int)HomePage::Heater, (int)nextHomePage(HomePage::Home, in));
+  in.p.coolant_dC = 712;
+  TEST_ASSERT_EQUAL(4, homePageCount(in));  // Home, Heater, Temps, Link
   HomeInput none;
   TEST_ASSERT_EQUAL(2, homePageCount(none));  // Home, Link
 }
@@ -370,24 +423,25 @@ static void test_nav_timeout_and_fallback() {
   HomeInput in = base();
   HomeNav nav;
   nav.press(1000, in);
-  TEST_ASSERT_EQUAL((int)HomePage::Fuel, (int)nav.tick(1100, in));
+  TEST_ASSERT_EQUAL((int)HomePage::Heater, (int)nav.tick(1100, in));
   TEST_ASSERT_EQUAL_UINT32(300000, HomeNav::kReturnMs);  // 5 minutes
-  TEST_ASSERT_EQUAL((int)HomePage::Fuel, (int)nav.tick(1000 + HomeNav::kReturnMs - 1, in));
+  TEST_ASSERT_EQUAL((int)HomePage::Heater, (int)nav.tick(1000 + HomeNav::kReturnMs - 1, in));
   TEST_ASSERT_EQUAL((int)HomePage::Home, (int)nav.tick(1000 + HomeNav::kReturnMs, in));
   // Every press starts the time again.
+  in.p.coolant_dC = 712;
   in.p.starterValid = true;
   in.p.starter_mV = 12800;
   nav = HomeNav();
-  nav.press(0, in);       // Fuel
+  nav.press(0, in);       // Heater
   nav.press(200000, in);  // Temps
   TEST_ASSERT_EQUAL((int)HomePage::Temps, (int)nav.tick(200000 + HomeNav::kReturnMs - 1, in));
   TEST_ASSERT_EQUAL((int)HomePage::Home, (int)nav.tick(200000 + HomeNav::kReturnMs, in));
   // A page that lost its data falls back to Home at once.
   nav = HomeNav();
-  nav.press(0, in);   // Fuel
+  nav.press(0, in);   // Heater
   nav.press(10, in);  // Temps
-  nav.press(20, in);  // Starter
-  TEST_ASSERT_EQUAL((int)HomePage::Starter, (int)nav.tick(30, in));
+  nav.press(20, in);  // Battery
+  TEST_ASSERT_EQUAL((int)HomePage::Battery, (int)nav.tick(30, in));
   in.p.starterValid = false;
   TEST_ASSERT_EQUAL((int)HomePage::Home, (int)nav.tick(40, in));
 }
@@ -396,7 +450,7 @@ static void test_nav_millis_wrap() {
   HomeInput in = base();
   HomeNav nav;
   nav.press(0xFFFFFF00u, in);
-  TEST_ASSERT_EQUAL((int)HomePage::Fuel, (int)nav.tick(0x100u, in));  // 512 ms later
+  TEST_ASSERT_EQUAL((int)HomePage::Heater, (int)nav.tick(0x100u, in));  // 512 ms later
   TEST_ASSERT_EQUAL((int)HomePage::Home, (int)nav.tick(0x100u + HomeNav::kReturnMs, in));
 }
 
@@ -513,8 +567,10 @@ static void test_all_texts_fit() {
   HomeInput in = base();
   in.p.phase = HeaterPhase::Heating;
   in.p.powerW = 2070;
-  in.p.fuelRate_mlph = 482;
+  in.p.fuelUsedMl = 16383;
   in.p.coolant_dC = 712;
+  in.p.engineCoolantValid = true;
+  in.p.engineCoolant_dC = -135;
   in.p.outsideValid = true;
   in.p.outside_dC = -123;
   in.p.starterValid = true;
@@ -540,6 +596,7 @@ static void test_all_texts_fit() {
       const PageText t = formatHomePage((HomePage)pg, in);
       expectLines(t.sub, kOledCols, "page");
       expectLines(t.title, 11, "page title");
+      for (int i = 0; i < 2; i++) expectLines(t.tileLabel[i], 10, "tile label");  // 6x12 in a 64 px tile
     }
   }
   in.wifiRssi_dBm = 0;
@@ -588,12 +645,11 @@ int main() {
   RUN_TEST(test_pages_cycle);
   RUN_TEST(test_solar_page);
   RUN_TEST(test_link_page_only_with_flag);
-  RUN_TEST(test_heater_page_only_while_heating);
+  RUN_TEST(test_heater_page_power_and_fuel);
   RUN_TEST(test_climate_page_only_in_a_session);
-  RUN_TEST(test_fuel_page_is_one_page);
   RUN_TEST(test_temps_page);
-  RUN_TEST(test_starter_battery_page);
-  RUN_TEST(test_board_battery_page);
+  RUN_TEST(test_battery_page);
+  RUN_TEST(test_oled_input_freshness);
   RUN_TEST(test_pages_skip_without_data);
   RUN_TEST(test_nav_timeout_and_fallback);
   RUN_TEST(test_nav_millis_wrap);

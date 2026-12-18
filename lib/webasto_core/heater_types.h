@@ -11,6 +11,7 @@ constexpr int16_t kUnknownDC = INT16_MIN;  // unknown temperature, in 0.1 degC
 constexpr uint32_t kSolarMaxAgeMs = 5UL * 60UL * 1000UL;  // Victron record older than this is dropped (OLED, BLE, history, controller)
 constexpr uint32_t kSolarMqttMaxAgeMs = 13UL * 60UL * 60UL * 1000UL;  // MQTT keeps the last Victron record as long as expire_after (46800 s)
 constexpr uint32_t kStarterMaxAgeMs = 10UL * 60UL * 1000UL;  // 0x571 stops when the bus sleeps
+constexpr uint32_t kEngineCoolantMaxAgeMs = 10UL * 60UL * 1000UL;  // 0x35B stops when the bus sleeps (OLED)
 constexpr uint32_t kBoardMaxAgeMs = 10UL * 60UL * 1000UL;    // W-BUS heater supply voltage older than this is dropped
 constexpr uint32_t kDriveMaxAgeMs = 5000;   // rpm, speed, pedals, 0x470, 0x5E1: sent every 50-200 ms while the bus is awake
 

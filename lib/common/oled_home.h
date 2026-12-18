@@ -13,7 +13,7 @@ class OledHome {
 
   // Home screen (state, big value, one sentence, icons) or the full-screen error alert.
   void drawHome(const wh::HomeInput& in);
-  // Extra page with one big value. dots: number of pages, cur: index of this one.
+  // Extra page with one big value, or two side by side (PageText::tiles). dots: number of pages, cur: index of this one.
   void drawPage(const wh::PageText& t, uint8_t dots, uint8_t cur);
   // Menu list: three rows, the selected one inverted, help line or hold progress at the bottom.
   void drawMenu(const char* const* labels, uint8_t count, uint8_t selected, float holdProgress);

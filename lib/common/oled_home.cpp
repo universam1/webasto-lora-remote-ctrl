@@ -107,23 +107,30 @@ int tilePairFor(U8G2& d, const char* value, const char* dec) {
   return i;
 }
 
-// One tile: small label on top, whole degrees large, the decimal at the baseline to their right and the unit
-// above the decimal.
-void drawTile(U8G2& d, int x0, const char* label, const char* value, const char* dec, const TilePair& p) {
+// Fixed pair of the two-value extra pages (heater, coolant, batteries), whatever the digits. Widest value: "100" ml
+// (46 + 2 + 13 = 61 of 62 px); "143" C 54, "16" ",4" l 48, "12" ",45" V 55.
+constexpr int kPageTilePair = 1;
+
+// One tile: small label on top, the value large, the small part at the baseline to its right and the unit above
+// the small part.
+void drawTile(U8G2& d, int x0, const char* label, const char* value, const char* dec, const char* unit,
+              const TilePair& p) {
   d.setFontPosTop();
   d.setFont(u8g2_font_6x12_tr);
   d.drawStr(x0 + (kTileW - d.getStrWidth(label)) / 2, 16, label);  // glyphs 16..27
   d.setFontPosBaseline();
+  d.setFont(u8g2_font_7x13B_tr);
+  const int unitW = d.getStrWidth(unit);
   d.setFont(p.dec);
   const int decW = d.getStrWidth(dec);
   d.setFont(p.main);
   const int w = d.getStrWidth(value);
-  const int x = x0 + (kTileW - (w + 2 + decW)) / 2;
+  const int x = x0 + (kTileW - (w + 2 + (decW > unitW ? decW : unitW))) / 2;
   d.drawStr(x, kHomeBase, value);
   d.setFont(p.dec);
   d.drawStr(x + w + 2, kHomeBase, dec);
   d.setFont(u8g2_font_7x13B_tr);
-  d.drawStr(x + w + 2, kHomeBase - p.digitH + 11, "C");  // top of the digits, above the decimal
+  d.drawStr(x + w + 2, kHomeBase - p.digitH + 11, unit);  // top of the digits, above the small part
 }
 }  // namespace
 
@@ -170,8 +177,8 @@ void OledHome::drawHome(const wh::HomeInput& in) {
     if (a > idx) idx = a;
     if (b > idx) idx = b;
     const TilePair& pair = kTilePairs[idx];
-    drawTile(d, 0, t.tileLabel[0], t.tileValue[0], t.tileDec[0], pair);
-    drawTile(d, kW / 2, t.tileLabel[1], t.tileValue[1], t.tileDec[1], pair);
+    drawTile(d, 0, t.tileLabel[0], t.tileValue[0], t.tileDec[0], "C", pair);
+    drawTile(d, kW / 2, t.tileLabel[1], t.tileValue[1], t.tileDec[1], "C", pair);
   } else {  // One big value: label on top, the number at a fixed size
     d.setFontPosTop();
     d.setFont(u8g2_font_6x12_tr);
@@ -210,25 +217,31 @@ void OledHome::drawPage(const wh::PageText& t, uint8_t dots, uint8_t cur) {
   d.setFont(u8g2_font_7x13B_tr);
   d.drawStr(0, 0, t.title);
 
-  d.setFontPosBaseline();
-  d.setFont(u8g2_font_7x13B_tr);
-  const int unitW = t.unit[0] ? d.getStrWidth(t.unit) + 3 : 0;
-  const bool number = isNumber(t.value);
-  d.setFont(number ? u8g2_font_logisoso32_tn : u8g2_font_logisoso16_tr);
-  int w = d.getStrWidth(t.value);
-  if (w + unitW > kW && number) {
-    d.setFont(u8g2_font_logisoso24_tn);
-    w = d.getStrWidth(t.value);
-  }
-  const int x = centerX(w + unitW);
-  d.drawStr(x, number ? kValueBase : kValueBase - 8, t.value);
-  if (t.unit[0]) {
+  if (t.tiles) {  // two values, 64 px each, as the home tiles
+    for (int i = 0; i < 2; i++)
+      drawTile(d, i * kTileW, t.tileLabel[i], t.tileValue[i], t.tileDec[i], t.tileUnit[i], kTilePairs[kPageTilePair]);
+  } else {
+    d.setFontPosBaseline();
     d.setFont(u8g2_font_7x13B_tr);
-    d.drawStr(x + w + 3, number ? kValueBase : kValueBase - 8, t.unit);
+    const int unitW = t.unit[0] ? d.getStrWidth(t.unit) + 3 : 0;
+    const bool number = isNumber(t.value);
+    d.setFont(number ? u8g2_font_logisoso32_tn : u8g2_font_logisoso16_tr);
+    int w = d.getStrWidth(t.value);
+    if (w + unitW > kW && number) {
+      d.setFont(u8g2_font_logisoso24_tn);
+      w = d.getStrWidth(t.value);
+    }
+    const int x = centerX(w + unitW);
+    d.drawStr(x, number ? kValueBase : kValueBase - 8, t.value);
+    if (t.unit[0]) {
+      d.setFont(u8g2_font_7x13B_tr);
+      d.drawStr(x + w + 3, number ? kValueBase : kValueBase - 8, t.unit);
+    }
+    d.setFontPosTop();
+    if (t.sub[0]) drawLines(d, t.sub, kSubY);
   }
 
   d.setFontPosTop();
-  if (t.sub[0]) drawLines(d, t.sub, kSubY);
   if (dots > 1) {
     const int pitch = 8;
     const int x0 = kW - 3 - (dots - 1) * pitch;

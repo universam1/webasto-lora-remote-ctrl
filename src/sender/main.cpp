@@ -568,7 +568,6 @@ static void renderOled(uint32_t now)
     p.phase = gStatus.phase;
     p.powerW = gStatus.powerW;
     p.fuelUsedMl = gStatus.fuelUsedMl;
-    p.fuelRate_mlph = gStatus.fuelRate_mlph;
     p.coolant_dC = gStatus.coolant_dC;
     p.interior_dC = gStatus.interior_dC;
     p.interiorValid = gStatus.interiorValid && gStatus.interior_dC != wh::kUnknownDC;

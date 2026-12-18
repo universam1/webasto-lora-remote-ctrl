@@ -17,8 +17,9 @@ struct OledInput {
   HeaterPhase phase = HeaterPhase::Unknown;
   uint16_t powerW = 0;
   uint16_t fuelUsedMl = 0;
-  uint16_t fuelRate_mlph = 0;
-  int16_t coolant_dC = kUnknownDC;
+  int16_t coolant_dC = kUnknownDC;  // heater coolant (0x3E5)
+  int16_t engineCoolant_dC = kUnknownDC;  // engine coolant (0x35B), receiver only
+  bool engineCoolantValid = false;
   int16_t interior_dC = kUnknownDC;
   bool interiorValid = false;
   int16_t outside_dC = kUnknownDC;
@@ -39,6 +40,11 @@ struct PageText {
   char unit[8];
   char sub[28];
   bool alert;
+  bool tiles;            // two values side by side instead of value, unit and sub
+  char tileLabel[2][12]; // small label above each value
+  char tileValue[2][8];  // large part ("12", "850")
+  char tileDec[2][4];    // small part right of it (",45"), may be empty
+  char tileUnit[2][4];   // unit above the small part
 };
 
 // Builds the screen input from a snapshot.
@@ -48,14 +54,15 @@ inline OledInput makeOledInput(const SystemSnapshot& s) {
   in.phase = h.phase;
   in.powerW = heatingPowerW(h.powerRaw);
   in.fuelUsedMl = h.fuelUsedMl;
-  in.fuelRate_mlph = wh::fuelRate_mlph(h.powerRaw);
   in.coolant_dC = h.coolant_dC;
+  in.engineCoolant_dC = h.engineCoolant_dC.v;
+  in.engineCoolantValid = h.engineCoolant_dC.fresh(s.nowMs, kEngineCoolantMaxAgeMs) && h.engineCoolant_dC.v != kUnknownDC;
   in.interior_dC = s.interior_dC;
   in.interiorValid = s.interiorValid && s.interior_dC != kUnknownDC;
   in.outside_dC = h.outside_dC.v;
   in.outsideValid = h.outside_dC.seen && h.outside_dC.v != kUnknownDC;
   in.starter_mV = h.starter_mV.v;
-  in.starterValid = h.starter_mV.seen && h.starter_mV.v != 0;
+  in.starterValid = h.starter_mV.fresh(s.nowMs, kStarterMaxAgeMs) && h.starter_mV.v != 0;
   in.climateActive = s.climateActive;
   in.climateStatus = s.climateStatus;
   in.climateTargetC = s.climateTargetC;
@@ -101,12 +108,6 @@ inline const char* errorText(uint8_t code) {
     case 6: return UI_TXT("Ueberhitzung", "Overheat");
     default: return UI_TXT("Stoerung", "Fault");
   }
-}
-
-// l/h with two decimals from ml/h.
-inline void fmtRate(char* dst, size_t n, uint16_t mlph) {
-  unsigned h = ((unsigned)mlph + 5u) / 10u;  // hundredths of l/h
-  snprintf(dst, n, "%u" UI_DEC_FMT "%02u l/h", h / 100u, h % 100u);
 }
 
 // Volts with two decimals from mV, for the battery pages.

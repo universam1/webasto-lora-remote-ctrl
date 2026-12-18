@@ -142,6 +142,44 @@ inline void fmtPowerBig(char* val, size_t vn, char* unit, size_t un, unsigned w)
   }
 }
 
+// Extra page tile: label, large part, small part and unit.
+inline void setTile(PageText& t, int i, const char* label, const char* value, const char* dec, const char* unit) {
+  setStr(t.tileLabel[i], sizeof(t.tileLabel[i]), label);
+  setStr(t.tileValue[i], sizeof(t.tileValue[i]), value);
+  setStr(t.tileDec[i], sizeof(t.tileDec[i]), dec);
+  setStr(t.tileUnit[i], sizeof(t.tileUnit[i]), unit);
+}
+
+// Tile with a value below 1000 whole ("850" W) and from 1000 in thousands with one decimal ("2" ",1" kW).
+inline void setTileThousands(PageText& t, int i, const char* label, unsigned v, const char* unit, const char* unitK) {
+  char val[8], dec[4] = {0};
+  if (v >= 1000) {
+    const unsigned tenths = (v + 50u) / 100u;
+    snprintf(val, sizeof(val), "%u", tenths / 10u);
+    snprintf(dec, sizeof(dec), UI_DEC_FMT "%u", tenths % 10u);
+    setTile(t, i, label, val, dec, unitK);
+  } else {
+    snprintf(val, sizeof(val), "%u", v);
+    setTile(t, i, label, val, "", unit);
+  }
+}
+
+// Tile with whole degrees from 0.1 degC.
+inline void setTileDeg(PageText& t, int i, const char* label, int dC) {
+  char val[8];
+  snprintf(val, sizeof(val), "%d", roundDeg(dC));
+  setTile(t, i, label, val, "", "C");
+}
+
+// Tile with volts: whole volts large, two decimals small (",45").
+inline void setTileVolts(PageText& t, int i, const char* label, unsigned mV) {
+  const unsigned hundredths = (mV + 5u) / 10u;
+  char val[8], dec[4];
+  snprintf(val, sizeof(val), "%u", hundredths / 100u);
+  snprintf(dec, sizeof(dec), UI_DEC_FMT "%02u", hundredths % 100u);
+  setTile(t, i, label, val, dec, "V");
+}
+
 // Home tile: whole degrees ("-12", "-0" below zero) and the decimal (",3") from tenths of a degree.
 inline void fmtTile(char* ip, size_t in, char* dec, size_t dn, int dC) {
   const unsigned a = (unsigned)(dC < 0 ? -dC : dC);
@@ -240,26 +278,29 @@ inline HomeText formatHome(const HomeInput& in) {
 
 // ---- Extra pages (short button press) ------------------------------------------------------------
 
-enum class HomePage : uint8_t { Home, Climate, Solar, Heater, Fuel, Temps, Starter, Board, Link, Wifi, Count };
+// Heater: power and fuel used. Temps: heater and engine coolant. Battery: starter and board battery.
+enum class HomePage : uint8_t { Home, Climate, Solar, Heater, Temps, Battery, Link, Wifi, Count };
 
 // A page without data is skipped. Home always exists, Link on the sender (the receiver sets linkPage = false).
+// Heater, Temps and Battery show two values side by side when both are known, otherwise the one that is.
 inline bool homePageAvailable(HomePage pg, const HomeInput& in) {
   const OledInput& p = in.p;
   switch (pg) {
     case HomePage::Home: return true;
     case HomePage::Link: return in.linkPage;
     case HomePage::Solar: return in.pvValid;  // from the receiver's own Victron link, no LoRa status needed
-    case HomePage::Board: return in.boardValid;  // from the receiver's own Victron link, no LoRa status needed
+    case HomePage::Battery:  // board voltage from the receiver's own Victron link, no LoRa status needed
+      if (in.boardValid) return true;
+      break;
     case HomePage::Wifi: return in.net != HomeNet::None;
     default: break;
   }
   if (!in.haveData) return false;
   switch (pg) {
-    case HomePage::Heater: return p.phase == HeaterPhase::Heating;
+    case HomePage::Heater: return true;  // fuel used always, the power only while heating
     case HomePage::Climate: return p.climateActive;
-    case HomePage::Fuel: return true;
-    case HomePage::Temps: return p.coolant_dC != kUnknownDC || p.interiorValid || p.outsideValid;
-    case HomePage::Starter: return p.starterValid;
+    case HomePage::Temps: return p.coolant_dC != kUnknownDC || p.engineCoolantValid;
+    case HomePage::Battery: return p.starterValid;
     default: return false;
   }
 }
@@ -310,37 +351,53 @@ inline PageText formatHomePage(HomePage pg, const HomeInput& in) {
       snprintf(t.sub, sizeof(t.sub), UI_TXT("Ziel %uC", "Goal %uC"), (unsigned)p.climateTargetC);
       break;
     case HomePage::Heater:
-      setStr(t.title, sizeof(t.title), UI_TXT("HEIZUNG", "HEATER"));
-      fmtPowerBig(t.value, sizeof(t.value), t.unit, sizeof(t.unit), p.powerW);
-      oled_detail::fmtRate(t.sub, sizeof(t.sub), p.fuelRate_mlph);
+      if (p.phase == HeaterPhase::Heating) {  // power and fuel used
+        t.tiles = true;
+        setStr(t.title, sizeof(t.title), UI_TXT("HEIZUNG", "HEATER"));
+        setTileThousands(t, 0, UI_TXT("Leistung", "Power"), p.powerW, "W", "kW");
+        setTileThousands(t, 1, UI_TXT("Verbrauch", "Fuel"), p.fuelUsedMl, "ml", "l");
+      } else {  // fuel used of the last run
+        setStr(t.title, sizeof(t.title), UI_TXT("VERBRAUCH", "FUEL"));
+        snprintf(t.value, sizeof(t.value), "%u", (unsigned)p.fuelUsedMl);
+        setStr(t.unit, sizeof(t.unit), "ml");
+      }
       break;
     case HomePage::Solar:
       setStr(t.title, sizeof(t.title), UI_TXT("SOLAR", "SOLAR"));
       fmtPowerBig(t.value, sizeof(t.value), t.unit, sizeof(t.unit), in.pv_W);
       setStr(t.sub, sizeof(t.sub), UI_TXT("Solarleistung", "PV power"));
       break;
-    case HomePage::Fuel:
-      setStr(t.title, sizeof(t.title), UI_TXT("VERBRAUCH", "FUEL"));
-      snprintf(t.value, sizeof(t.value), "%u", (unsigned)p.fuelUsedMl);
-      setStr(t.unit, sizeof(t.unit), "ml");
-      break;
-    case HomePage::Temps:
+    case HomePage::Temps: {  // heater coolant (0x3E5) and engine coolant (0x35B, not while the bus sleeps)
       setStr(t.title, sizeof(t.title), UI_TXT("KUEHLMITTEL", "COOLANT"));
-      if (p.coolant_dC != kUnknownDC) snprintf(t.value, sizeof(t.value), "%d", roundDeg(p.coolant_dC));
-      else setStr(t.value, sizeof(t.value), "--");
-      setStr(t.unit, sizeof(t.unit), "C");  // interior and outside are on the Home screen
+      const bool heater = p.coolant_dC != kUnknownDC;
+      if (heater && p.engineCoolantValid) {
+        t.tiles = true;
+        setTileDeg(t, 0, UI_TXT("Heizung", "Heater"), p.coolant_dC);
+        setTileDeg(t, 1, UI_TXT("Motor", "Engine"), p.engineCoolant_dC);
+      } else {
+        snprintf(t.value, sizeof(t.value), "%d", roundDeg(heater ? p.coolant_dC : p.engineCoolant_dC));
+        setStr(t.unit, sizeof(t.unit), "C");  // interior and outside are on the Home screen
+        setStr(t.sub, sizeof(t.sub), heater ? UI_TXT("Heizung", "Heater") : UI_TXT("Motor", "Engine"));
+      }
       break;
-    case HomePage::Starter:  // CAN 0x571
-      setStr(t.title, sizeof(t.title), UI_TXT("STARTER", "STARTER"));
-      oled_detail::fmtVolts(t.value, sizeof(t.value), p.starter_mV);
-      setStr(t.unit, sizeof(t.unit), "V");
-      setStr(t.sub, sizeof(t.sub), UI_TXT("Starterbatterie", "Starter battery"));
-      break;
-    case HomePage::Board:  // Victron record (W-BUS build: the heater supply, without PV)
-      setStr(t.title, sizeof(t.title), UI_TXT("BOARD", "BOARD"));
-      oled_detail::fmtVolts(t.value, sizeof(t.value), in.board_mV);
-      setStr(t.unit, sizeof(t.unit), "V");
-      setStr(t.sub, sizeof(t.sub), UI_TXT("Boardbatterie", "Board battery"));  // PV is on the Solar page
+    }
+    case HomePage::Battery:  // starter: CAN 0x571; board: Victron record (W-BUS build: the heater supply)
+      if (p.starterValid && in.boardValid) {
+        t.tiles = true;
+        setStr(t.title, sizeof(t.title), UI_TXT("BATTERIE", "BATTERY"));
+        setTileVolts(t, 0, UI_TXT("Starter", "Starter"), p.starter_mV);
+        setTileVolts(t, 1, UI_TXT("Board", "Board"), in.board_mV);
+      } else if (p.starterValid) {
+        setStr(t.title, sizeof(t.title), UI_TXT("STARTER", "STARTER"));
+        oled_detail::fmtVolts(t.value, sizeof(t.value), p.starter_mV);
+        setStr(t.unit, sizeof(t.unit), "V");
+        setStr(t.sub, sizeof(t.sub), UI_TXT("Starterbatterie", "Starter battery"));
+      } else {
+        setStr(t.title, sizeof(t.title), UI_TXT("BOARD", "BOARD"));
+        oled_detail::fmtVolts(t.value, sizeof(t.value), in.board_mV);
+        setStr(t.unit, sizeof(t.unit), "V");
+        setStr(t.sub, sizeof(t.sub), UI_TXT("Boardbatterie", "Board battery"));  // PV is on the Solar page
+      }
       break;
     case HomePage::Link:
       setStr(t.title, sizeof(t.title), UI_TXT("VERBINDUNG", "LINK"));
