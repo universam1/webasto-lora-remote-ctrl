@@ -8,6 +8,18 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -48,8 +60,15 @@ enum class AppTab(@StringRes val label: Int, val icon: ImageVector) {
     Settings(R.string.tab_settings, WebastoIcons.Gear),
 }
 
-// Shell: title, the active tab and the bottom tab bar. The tab is plain state, no navigation library. The draft of
-// the settings lives in AppViewModel, so a rotation keeps it.
+/** Landscape: the tabs move into a rail at the start edge and the title is left out, so the height goes to the content. */
+@Composable
+fun isLandscape(): Boolean {
+    val c = LocalConfiguration.current
+    return c.screenWidthDp > c.screenHeightDp
+}
+
+// Shell: title, the active tab and the tab bar (bottom in portrait, a rail at the start edge in landscape). The tab is
+// plain state, no navigation library. The draft of the settings lives in AppViewModel, so a rotation keeps it.
 @Composable
 fun AppScreen(
     setup: SetupState,
@@ -70,16 +89,14 @@ fun AppScreen(
     val lists = AppTab.entries.associateWith { rememberLazyListState() }
 
     WebastoTheme(theme) {
-        Scaffold(
-            containerColor = WebastoColors.current.bg,
-            contentWindowInsets = WindowInsets.statusBars,
-            bottomBar = { TabBar(tab) { tab = it } },
-        ) { pad ->
-            Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                Column(Modifier.widthIn(max = WebastoDims.contentWidth).fillMaxSize()) {
+        val landscape = isLandscape()
+        val content: @Composable () -> Unit = {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                val wide = landscape && tab in wideTabs
+                Column(Modifier.widthIn(max = if (wide) WebastoDims.wideContentWidth else WebastoDims.contentWidth).fillMaxSize()) {
                     // A detail page of Einstellungen has its own top bar with the back arrow.
                     val detail = tab == AppTab.Settings && SettingsController.of(LocalContext.current).nav.page != SettingsPage.Home
-                    if (!detail) Text(
+                    if (!detail && !landscape) Text(
                         stringResource(R.string.shell_title), style = MaterialTheme.typography.titleLarge,
                         modifier = Modifier.padding(start = WebastoDims.screenPadding, end = WebastoDims.screenPadding, top = 10.dp, bottom = 4.dp),
                     )
@@ -95,6 +112,67 @@ fun AppScreen(
                     }
                 }
             }
+        }
+        if (landscape) {
+            Row(Modifier.fillMaxSize().background(WebastoColors.current.bg)) {
+                TabRail(tab) { tab = it }
+                Box(Modifier.weight(1f).fillMaxHeight().windowInsetsPadding(contentInsetsLandscape)) { content() }
+            }
+        } else {
+            Scaffold(
+                containerColor = WebastoColors.current.bg,
+                contentWindowInsets = WindowInsets.statusBars,
+                bottomBar = { TabBar(tab) { tab = it } },
+            ) { pad ->
+                Box(Modifier.padding(pad).fillMaxSize()) { content() }
+            }
+        }
+    }
+}
+
+// Tabs whose content uses two columns in landscape (Übersicht, Klima) or profits from the width (Verlauf).
+private val wideTabs = setOf(AppTab.Overview, AppTab.Climate, AppTab.History)
+
+// The rail takes the start edge with its insets; the content keeps clear of the other bars and the cutout.
+private val contentInsetsLandscape: WindowInsets
+    @Composable get() = WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top + WindowInsetsSides.End + WindowInsetsSides.Bottom)
+
+// Tab rail (landscape): card color, border at the end, accent bar at the start of the active tab.
+@Composable
+private fun TabRail(current: AppTab, onSelect: (AppTab) -> Unit) {
+    val c = WebastoColors.current
+    val insets = WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Start + WindowInsetsSides.Vertical)
+    Row(Modifier.fillMaxHeight().background(c.card).windowInsetsPadding(insets)) {
+        Column(
+            Modifier.width(WebastoDims.railWidth).fillMaxHeight().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            for (t in AppTab.entries) RailItem(t, t == current) { onSelect(t) }
+        }
+        VerticalDivider(color = c.border)
+    }
+}
+
+@Composable
+private fun RailItem(tab: AppTab, selected: Boolean, onClick: () -> Unit) {
+    val c = WebastoColors.current
+    val color = if (selected) c.accent else c.muted
+    val bar by animateFloatAsState(if (selected) 1f else 0f, label = "railBar")
+    Box(
+        Modifier.fillMaxWidth().heightIn(min = WebastoDims.railItemHeight).selectable(selected, role = Role.Tab, onClick = onClick),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            Modifier.width(3.dp).fillMaxHeight(.6f).graphicsLayer { scaleY = bar }
+                .background(c.accent, RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp)),
+        )
+        Column(
+            Modifier.fillMaxWidth().heightIn(min = WebastoDims.railItemHeight).padding(horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Icon(tab.icon, contentDescription = null, tint = color)
+            Text(stringResource(tab.label), color = color, style = WebastoType.tab, maxLines = 1)
         }
     }
 }

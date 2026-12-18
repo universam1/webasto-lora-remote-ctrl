@@ -118,7 +118,10 @@ fun HistoryScreen(state: LazyListState) {
             delay(10_000)
         }
     }
-    val widthDp = minOf(config.screenWidthDp, 720) - 32 - 28 - 2.0
+    val landscape = isLandscape()
+    val contentDp = if (landscape) minOf(config.screenWidthDp - WebastoDims.railWidth.value.toInt(), WebastoDims.wideContentWidth.value.toInt())
+        else minOf(config.screenWidthDp, WebastoDims.contentWidth.value.toInt())
+    val widthDp = contentDp - 32 - 28 - 2.0
     val nameList = listOf(
         stringResource(R.string.history_series_interior), stringResource(R.string.history_series_outside),
         stringResource(R.string.history_series_coolant), stringResource(R.string.history_series_target),

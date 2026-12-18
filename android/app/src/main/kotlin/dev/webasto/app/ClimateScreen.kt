@@ -61,41 +61,44 @@ private fun ClimateContent() {
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(WebastoDims.gap)) {
         LiveStaleBanner(live, now, lf)
-        WebastoCard {
-            ClimateRing(if (s != null && sum != null && sample != null) climateView(s, sum, sample.receivedAtMs, lf) else null)
-        }
-        WebastoCard {
-            CardTitle(stringId(R.string.presets_title))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (p in ClimateLogic.PRESETS) {
-                    ClimateChip(ClimateLogic.presetLabel(p).text(), matched == p.id) { setTarget(p.targetC); setDuration(p.durationMin) }
+        AdaptiveColumns({
+            WebastoCard {
+                ClimateRing(if (s != null && sum != null && sample != null) climateView(s, sum, sample.receivedAtMs, lf) else null)
+            }
+            WebastoCard {
+                CardTitle(stringId(R.string.presets_title))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (p in ClimateLogic.PRESETS) {
+                        ClimateChip(ClimateLogic.presetLabel(p).text(), matched == p.id) { setTarget(p.targetC); setDuration(p.durationMin) }
+                    }
                 }
             }
-        }
-        WebastoCard {
-            CardTitle(stringId(R.string.target_title))
-            ClimateDial(target, setTarget)
-        }
-        WebastoCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    phrase(R.string.session_title, ClimateLogic.durationLabel(duration, lf)).text(),
-                    style = MaterialTheme.typography.titleMedium,
-                )
+        }, {
+            WebastoCard {
+                CardTitle(stringId(R.string.target_title))
+                ClimateDial(target, setTarget)
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (m in ClimateLogic.DURATIONS) ClimateChip(phrase(R.string.dur_h, m / 60).text(), duration == m) { setDuration(m) }
+            WebastoCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        phrase(R.string.session_title, ClimateLogic.durationLabel(duration, lf)).text(),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (m in ClimateLogic.DURATIONS) ClimateChip(phrase(R.string.dur_h, m / 60).text(), duration == m) { setDuration(m) }
+                }
+                DurationSlider(duration, setDuration)
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PrimaryButton(stringId(R.string.btn_climate_on), Modifier.weight(1f), canCommand) { run(R.string.btn_climate_on, climateStartCmd(target, duration)) }
+                    SecondaryButton(stringId(R.string.btn_climate_off), Modifier.weight(1f), canCommand) { run(R.string.btn_climate_off, Cmd.climateOff()) }
+                }
+                if (line.kind != LineKind.IDLE) LiveCmdLine(line)
+                if (!live.connected) MutedText(stringId(R.string.reason_not_connected))
+                else if (live.busy) MutedText(stringId(R.string.reason_busy))
+                MutedText(stringId(R.string.climate_hint), Modifier.padding(top = 4.dp))
             }
-            DurationSlider(duration, setDuration)
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PrimaryButton(stringId(R.string.btn_climate_on), Modifier.weight(1f), canCommand) { run(R.string.btn_climate_on, climateStartCmd(target, duration)) }
-                SecondaryButton(stringId(R.string.btn_climate_off), Modifier.weight(1f), canCommand) { run(R.string.btn_climate_off, Cmd.climateOff()) }
-            }
-            if (line.kind != LineKind.IDLE) LiveCmdLine(line)
-            if (!live.connected) MutedText(stringId(R.string.reason_not_connected))
-            else if (live.busy) MutedText(stringId(R.string.reason_busy))
-            MutedText(stringId(R.string.climate_hint), Modifier.padding(top = 4.dp))
-        }
+        })
     }
 }
 

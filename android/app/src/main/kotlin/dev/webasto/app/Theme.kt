@@ -229,6 +229,9 @@ object WebastoDims {
     val buttonHeight = 48.dp
     val tabHeight = 62.dp
     val contentWidth = 720.dp
+    val wideContentWidth = 1100.dp
+    val railWidth = 80.dp
+    val railItemHeight = 56.dp
 }
 
 /** Text styles that Material has no slot for. */

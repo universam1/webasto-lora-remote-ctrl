@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -100,6 +101,20 @@ fun webastoSwitchColors() = WebastoColors.current.let { c ->
 }
 
 /** Scrolling column of a tab: 16 dp around, 12 dp between the cards, at most 720 dp wide (the parent centers it). */
+/** Landscape: the two groups side by side; portrait: one below the other. */
+@Composable
+fun AdaptiveColumns(first: @Composable ColumnScope.() -> Unit, second: @Composable ColumnScope.() -> Unit) {
+    val col = Arrangement.spacedBy(WebastoDims.gap)
+    if (isLandscape()) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(WebastoDims.gap)) {
+            Column(Modifier.weight(1f), verticalArrangement = col, content = first)
+            Column(Modifier.weight(1f), verticalArrangement = col, content = second)
+        }
+    } else {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = col) { first(); second() }
+    }
+}
+
 @Composable
 fun ScreenList(state: LazyListState, content: LazyListScope.() -> Unit) = LazyColumn(
     Modifier.fillMaxSize(),
