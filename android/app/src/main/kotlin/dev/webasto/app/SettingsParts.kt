@@ -48,9 +48,11 @@ import androidx.compose.ui.unit.dp
 
 // Building blocks of the tab Einstellungen: grouped list, detail page, choice controls.
 
-// The keyboard covers the tab bar, so the page gives up only the part of the keyboard above it.
+// The keyboard covers the tab bar (portrait) or the navigation bar (landscape, the tabs are in the rail), so the page
+// gives up only the part of the keyboard above it.
 private val keyboardOverTabBar: WindowInsets
-    @Composable get() = WindowInsets.ime.exclude(WindowInsets.navigationBars).exclude(WindowInsets(bottom = WebastoDims.tabHeight + 1.dp))
+    @Composable get() = WindowInsets.ime.exclude(WindowInsets.navigationBars)
+        .exclude(WindowInsets(bottom = if (isLandscape()) 0.dp else WebastoDims.tabHeight + 1.dp))
 
 private val rowHeight = 56.dp
 private val rowPadding = 16.dp

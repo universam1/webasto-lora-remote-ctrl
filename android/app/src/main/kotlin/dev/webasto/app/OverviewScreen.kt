@@ -56,26 +56,29 @@ private fun OverviewContent(visit: VisitEntity?, trip: TripFormat) {
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(WebastoDims.gap)) {
         LiveStaleBanner(live, now, lf)
-        ConnectionCard(live, view, s, onConnect = { connectLive(ctx, live) }, onDisconnect = { live.session?.stop() })
-        HeroTile(
-            sum, sum?.let(::heroSub), loading, sparkPoints(samples) { it.interior }, now, reason, canCommand, lf,
-            onHeat = { run(R.string.btn_heat, Cmd.heat()) },
-            onStop = { if (s != null && s.phase in Phase.HEATING..Phase.VENTILATING) stopAsk = true else run(R.string.btn_off, Cmd.stop()) },
-        )
-        if (s != null && sum?.kind == HeroKind.ERROR) ErrorBox(s, lf)
-        ValuesCard(s, sender, samples, s?.takeIf { it.lastCmdId != 0 }?.let { phrase(R.string.last_cmd_fmt, it.lastCmdId, resultText(it.lastCmdResult)) }, now, lf)
-        CommandCard(
-            line, live, now, lf, canCommand,
-            onShare = {
-                if (s != null && sample != null) {
-                    val text = shareText(s, sample.receivedAtMs, lf).text(ctx)
-                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text).putExtra(Intent.EXTRA_TITLE, ctx.getString(R.string.share_title))
-                    ctx.startActivity(Intent.createChooser(send, null))
-                }
-            },
-            onQuery = { run(R.string.btn_query, Cmd.query()) },
-        )
-        StatusCard(visit, trip)
+        AdaptiveColumns({
+            ConnectionCard(live, view, s, onConnect = { connectLive(ctx, live) }, onDisconnect = { live.session?.stop() })
+            HeroTile(
+                sum, sum?.let(::heroSub), loading, sparkPoints(samples) { it.interior }, now, reason, canCommand, lf,
+                onHeat = { run(R.string.btn_heat, Cmd.heat()) },
+                onStop = { if (s != null && s.phase in Phase.HEATING..Phase.VENTILATING) stopAsk = true else run(R.string.btn_off, Cmd.stop()) },
+            )
+            if (s != null && sum?.kind == HeroKind.ERROR) ErrorBox(s, lf)
+        }, {
+            ValuesCard(s, sender, samples, s?.takeIf { it.lastCmdId != 0 }?.let { phrase(R.string.last_cmd_fmt, it.lastCmdId, resultText(it.lastCmdResult)) }, now, lf)
+            CommandCard(
+                line, live, now, lf, canCommand,
+                onShare = {
+                    if (s != null && sample != null) {
+                        val text = shareText(s, sample.receivedAtMs, lf).text(ctx)
+                        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text).putExtra(Intent.EXTRA_TITLE, ctx.getString(R.string.share_title))
+                        ctx.startActivity(Intent.createChooser(send, null))
+                    }
+                },
+                onQuery = { run(R.string.btn_query, Cmd.query()) },
+            )
+            StatusCard(visit, trip)
+        })
     }
     if (stopAsk && s != null) {
         StopSheet(
