@@ -21,7 +21,6 @@ static void test_no_data() {
   HomeText t = formatHome(in);
   TEST_ASSERT_EQUAL_STRING(UI_TXT("Keine Daten", "No data"), t.status);
   TEST_ASSERT_EQUAL_STRING("--", t.value);
-  TEST_ASSERT_FALSE(t.alert);
 }
 
 static void test_off_shows_interior() {
@@ -104,14 +103,31 @@ static void test_heating_and_runon() {
   TEST_ASSERT_EQUAL_STRING(UI_TXT("Nachlauf", "Run-on"), t.status);
 }
 
-static void test_error_alert() {
+// An error does not replace the Home screen: the values stay, the status line names the error and the Fehler page
+// (one press away) has the details.
+static void test_error_status_and_page() {
   HomeInput in = base();
+  TEST_ASSERT_FALSE(homePageAvailable(HomePage::Error, in));
   in.p.errorCode = 2;
   HomeText t = formatHome(in);
-  TEST_ASSERT_TRUE(t.alert);
-  TEST_ASSERT_EQUAL_STRING(UI_TXT("Tank leer", "Tank empty"), t.errTitle);
-  TEST_ASSERT_EQUAL_STRING(UI_TXT("Tank fuellen", "Refuel"), t.errHint);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("Tank leer", "Tank empty"), t.status);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("18,5", "18.5"), t.value);  // the interior temperature stays
   TEST_ASSERT_TRUE(t.icons & kIconWarn);
+  TEST_ASSERT_TRUE(homePageAvailable(HomePage::Error, in));
+  TEST_ASSERT_EQUAL((int)HomePage::Error, (int)nextHomePage(HomePage::Home, in));  // first page after Home
+  PageText p = formatHomePage(HomePage::Error, in);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("FEHLER 2", "ERROR 2"), p.title);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("Tank leer", "Tank empty"), p.value);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("Tank fuellen", "Refuel"), p.sub);
+  in.p.errorCode = 3;  // a hint longer than one line wraps into two
+  p = formatHomePage(HomePage::Error, in);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("Heizg. defekt", "Heater fault"), p.value);
+  TEST_ASSERT_NOT_NULL(strchr(p.sub, '\n'));
+  in.p.errorCode = 0;
+  in.p.phase = HeaterPhase::Error;  // error phase without a code
+  TEST_ASSERT_TRUE(homePageAvailable(HomePage::Error, in));
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("FEHLER", "ERROR"), formatHomePage(HomePage::Error, in).title);
+  TEST_ASSERT_EQUAL_STRING(UI_TXT("Stoerung", "Fault"), formatHome(in).status);
 }
 
 // A fault replaces the state in the status line, the most important first.
@@ -546,7 +562,6 @@ static void test_wrap_hint() {
 
 static void checkHome(const HomeInput& in, const char* name) {
   const HomeText t = formatHome(in);
-  expectLines(t.errHint, kOledCols, name);
   expectLines(t.status, kOledStatusCols, name);
 }
 
@@ -620,6 +635,13 @@ static void test_all_texts_fit() {
       for (int i = 0; i < 2; i++) expectLines(t.tileLabel[i], 10, "tile label");  // 6x12 in a 64 px tile
     }
   }
+  for (int code = 0; code <= 7; code++) {  // the Fehler page: hint lines fit, title fits
+    in.p.errorCode = (uint8_t)code;
+    const PageText t = formatHomePage(HomePage::Error, in);
+    expectLines(t.sub, kOledCols, "error page");
+    expectLines(t.title, 11, "error page title");
+  }
+  in.p.errorCode = 0;
   in.wifiRssi_dBm = 0;
   in.net = HomeNet::Connecting;
   expectLines(formatHomePage(HomePage::Wifi, in).sub, kOledCols, "wifi searching");
@@ -658,7 +680,7 @@ int main() {
   RUN_TEST(test_tiles_when_both_temps_known);
   RUN_TEST(test_climate_status_word);
   RUN_TEST(test_heating_and_runon);
-  RUN_TEST(test_error_alert);
+  RUN_TEST(test_error_status_and_page);
   RUN_TEST(test_fault_replaces_status);
   RUN_TEST(test_radio_bars);
   RUN_TEST(test_wifi_arcs);

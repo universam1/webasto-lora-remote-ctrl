@@ -11,7 +11,7 @@ class OledHome {
  public:
   void begin(U8G2& display) { u8g2_ = &display; }
 
-  // Home screen (state, big value, one sentence, icons) or the full-screen error alert.
+  // Home screen (state or fault, big value, icons).
   void drawHome(const wh::HomeInput& in);
   // Extra page with one big value, or two side by side (PageText::tiles). dots: number of pages, cur: index of this one.
   void drawPage(const wh::PageText& t, uint8_t dots, uint8_t cur);

@@ -164,24 +164,6 @@ void OledHome::drawHome(const wh::HomeInput& in) {
   d.clearBuffer();
   d.setFontMode(1);
   d.setFontPosTop();
-  if (t.alert) {
-    d.setDrawColor(1);
-    d.drawBox(0, 0, kW, kH);
-    d.setDrawColor(0);
-    d.setFont(u8g2_font_7x13B_tr);
-    d.drawStr(2, 0, t.status);
-    iconWarn(d, kW - 10, 2);  // black on white: the triangle is drawn white, so draw it as a frame
-    d.setFontPosBaseline();
-    d.setFont(u8g2_font_logisoso16_tr);
-    if (d.getStrWidth(t.errTitle) > kW) d.setFont(u8g2_font_7x13B_tr);
-    d.drawStr(centerX(d.getStrWidth(t.errTitle)), 34, t.errTitle);  // 16 px tall: 18..34, below the status row
-    d.setFontPosTop();
-    drawLines(d, t.errHint, strchr(t.errHint, '\n') ? 39 : 46);  // two lines: 39..51 and 51..63
-    d.setDrawColor(1);
-    oled::flush(d);
-    return;
-  }
-
   d.setDrawColor(1);
   drawIcons(d, t.icons, t.radioBars, t.wifiArcs);
   d.setFont(u8g2_font_7x13B_tr);
@@ -250,8 +232,8 @@ void OledHome::drawPage(const wh::PageText& t, uint8_t dots, uint8_t cur) {
     const bool number = isNumber(t.value);
     d.setFont(number ? u8g2_font_logisoso32_tn : u8g2_font_logisoso16_tr);
     int w = d.getStrWidth(t.value);
-    if (w + unitW > kW && number) {
-      d.setFont(u8g2_font_logisoso24_tn);
+    if (w + unitW > kW) {  // a long number, or a long sentence (the error names)
+      d.setFont(number ? u8g2_font_logisoso24_tn : u8g2_font_7x13B_tr);
       w = d.getStrWidth(t.value);
     }
     const int x = centerX(w + unitW);

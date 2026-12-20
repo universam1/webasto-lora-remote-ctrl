@@ -64,9 +64,6 @@ struct HomeText {
   uint8_t icons;
   uint8_t radioBars;  // 0..4 filled bars of the radio icon, from rssi_dBm (0 = no RSSI known)
   uint8_t wifiArcs;   // 1..3 arcs of the WiFi icon (plus the dot), from wifiRssi_dBm (3 when unknown)
-  bool alert;        // full screen inverted
-  char errTitle[16]; // alert: error name
-  char errHint[48];  // alert: what to do, one or two lines separated by '\n', each at most kOledCols characters
 };
 
 namespace home_detail {
@@ -254,14 +251,6 @@ inline HomeText formatHome(const HomeInput& in) {
     return t;
   }
 
-  if (err) {
-    t.alert = true;
-    setStr(t.status, sizeof(t.status), UI_TXT("Fehler", "Error"));
-    setStr(t.errTitle, sizeof(t.errTitle), oled_detail::errorText(p.errorCode));
-    wrapHint(t.errHint, sizeof(t.errHint), errorHint(p.errorCode));
-    return t;
-  }
-
   // State in plain words.
   switch (p.phase) {
     case HeaterPhase::Heating:
@@ -296,15 +285,17 @@ inline HomeText formatHome(const HomeInput& in) {
     setStr(t.value, sizeof(t.value), "--");
   }
 
-  // A fault replaces the state in the status line, the most important first.
-  if (!in.loraOk || in.busFault || in.stale) setStr(t.status, sizeof(t.status), faultWords(in));
+  // An error and a fault replace the state in the status line, the most important first: the error, then the radio and
+  // bus faults. The details of the error are on the Fehler page.
+  if (err) setStr(t.status, sizeof(t.status), oled_detail::errorStatus(p.errorCode));
+  else if (!in.loraOk || in.busFault || in.stale) setStr(t.status, sizeof(t.status), faultWords(in));
   return t;
 }
 
 // ---- Extra pages (short button press) ------------------------------------------------------------
 
 // Heater: power and fuel used. Temps: heater and engine coolant. Battery: starter and board battery.
-enum class HomePage : uint8_t { Home, Climate, Solar, Heater, Temps, Battery, Link, Wifi, Count };
+enum class HomePage : uint8_t { Home, Error, Climate, Solar, Heater, Temps, Battery, Link, Wifi, Count };
 
 // A page without data is skipped. Home always exists, Link on the sender (the receiver sets linkPage = false).
 // Heater, Temps and Battery show two values side by side when both are known, otherwise the one that is.
@@ -323,6 +314,7 @@ inline bool homePageAvailable(HomePage pg, const HomeInput& in) {
   if (!in.haveData) return false;
   switch (pg) {
     case HomePage::Heater: return true;  // fuel used always, the power only while heating
+    case HomePage::Error: return oledErrorActive(p);  // an active heater error; Home shows its short name
     case HomePage::Climate: return p.climateActive;
     case HomePage::Temps: return p.coolant_dC != kUnknownDC || p.engineCoolantValid;
     case HomePage::Battery: return p.starterValid;
@@ -362,6 +354,12 @@ inline PageText formatHomePage(HomePage pg, const HomeInput& in) {
   memset(&t, 0, sizeof(t));
   const OledInput& p = in.p;
   switch (pg) {
+    case HomePage::Error:  // error name large, the hint below; the code in the title
+      if (p.errorCode) snprintf(t.title, sizeof(t.title), UI_TXT("FEHLER %u", "ERROR %u"), (unsigned)p.errorCode);
+      else setStr(t.title, sizeof(t.title), UI_TXT("FEHLER", "ERROR"));
+      setStr(t.value, sizeof(t.value), oled_detail::errorText(p.errorCode));
+      wrapHint(t.sub, sizeof(t.sub), errorHint(p.errorCode));
+      break;
     case HomePage::Climate:  // remaining time large, the target below; the state is in the Home status line
       setStr(t.title, sizeof(t.title), UI_TXT("KLIMA", "CLIMATE"));
       if (p.climateRemainingMin >= 60) {

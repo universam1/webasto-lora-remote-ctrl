@@ -38,7 +38,7 @@ struct PageText {
   char title[12];
   char value[16];  // long enough for "Heizg. defekt"
   char unit[8];
-  char sub[28];
+  char sub[48];  // sentence line, up to two lines of 21 characters separated by '\n'
   bool alert;
   bool tiles;            // two values side by side instead of value, unit and sub
   char tileLabel[2][12]; // small label above each value
@@ -106,6 +106,18 @@ inline const char* errorText(uint8_t code) {
     case 3: return UI_TXT("Heizg. defekt", "Heater fault");
     case 4: return UI_TXT("Crash", "Crash");
     case 5: return UI_TXT("Stoerung", "Fault");
+    case 6: return UI_TXT("Ueberhitzung", "Overheat");
+    default: return UI_TXT("Stoerung", "Fault");
+  }
+}
+
+// Short error name for the Home status line, at most 13 characters (kOledStatusCols).
+inline const char* errorStatus(uint8_t code) {
+  switch (code) {
+    case 1: return UI_TXT("Batterie leer", "Battery low");
+    case 2: return UI_TXT("Tank leer", "Tank empty");
+    case 3: return UI_TXT("Heizg. defekt", "Heater fault");
+    case 4: return UI_TXT("Crash", "Crash");
     case 6: return UI_TXT("Ueberhitzung", "Overheat");
     default: return UI_TXT("Stoerung", "Fault");
   }
