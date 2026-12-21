@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,6 +20,8 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import webasto.protocol.Phase
 import webasto.protocol.Role
 
@@ -38,6 +41,13 @@ private fun OverviewContent(visit: VisitEntity?, trip: TripFormat) {
     val line by CommandRunner.shared.line.collectAsState()
     val buffer by LiveTrend.buffer.collectAsState()
     val samples by buffer.samples.collectAsState()
+    // The buffer starts empty with every session; the stored history (cache, receiver download) fills the window behind it.
+    val sync = remember { HistorySync.of(ctx) }
+    val histVersion by sync.version.collectAsState()
+    LaunchedEffect(buffer, histVersion) {
+        val from = System.currentTimeMillis() - TrendBuffer.WINDOW_MS - TrendBuffer.MARGIN_MS
+        buffer.seed(withContext(Dispatchers.Default) { sync.samplesSince(from) })
+    }
     var stopAsk by rememberSaveable { mutableStateOf(false) }
 
     val sample = live.status
