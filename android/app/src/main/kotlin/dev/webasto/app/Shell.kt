@@ -137,12 +137,12 @@ private val wideTabs = setOf(AppTab.Overview, AppTab.Climate, AppTab.History)
 private val contentInsetsLandscape: WindowInsets
     @Composable get() = WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top + WindowInsetsSides.End + WindowInsetsSides.Bottom)
 
-// Tab rail (landscape): card color, border at the end, accent bar at the start of the active tab.
+// Tab rail (landscape): bar color, border at the end, accent bar at the start of the active tab.
 @Composable
 private fun TabRail(current: AppTab, onSelect: (AppTab) -> Unit) {
     val c = WebastoColors.current
     val insets = WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Start + WindowInsetsSides.Vertical)
-    Row(Modifier.fillMaxHeight().background(c.card).windowInsetsPadding(insets)) {
+    Row(Modifier.fillMaxHeight().background(c.bar).windowInsetsPadding(insets)) {
         Column(
             Modifier.width(WebastoDims.railWidth).fillMaxHeight().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.Center,
@@ -177,11 +177,11 @@ private fun RailItem(tab: AppTab, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
-// Tab bar: card color, border on top, accent bar above the active tab.
+// Tab bar: bar color, border on top, accent bar above the active tab.
 @Composable
 private fun TabBar(current: AppTab, onSelect: (AppTab) -> Unit) {
     val c = WebastoColors.current
-    Column(Modifier.fillMaxWidth().background(c.card).navigationBarsPadding()) {
+    Column(Modifier.fillMaxWidth().background(c.bar).navigationBarsPadding()) {
         HorizontalDivider(color = c.border)
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Row(Modifier.widthIn(max = WebastoDims.contentWidth).fillMaxWidth()) {

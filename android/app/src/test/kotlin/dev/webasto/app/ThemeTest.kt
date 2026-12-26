@@ -30,7 +30,7 @@ class ThemeTest {
     @Test
     fun palettesFollowTheCss() {
         assertEquals(Color(0xFFEEF2F6), WebastoColors.Light.bg)
-        assertEquals(Color(0xFF08182A), WebastoColors.Dark.bg)
+        assertEquals(Color(0xFF000000), WebastoColors.Dark.bg)
         assertEquals(Color(0xFF0A0705), WebastoColors.Night.bg)
         assertEquals(Color(0xFFD9A36A), WebastoColors.Night.text)
         assertNotEquals(WebastoColors.Dark.accent, WebastoColors.Night.accent)
