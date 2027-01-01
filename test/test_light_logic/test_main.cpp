@@ -95,6 +95,18 @@ void slow_second_click_switches_off() {
   TEST_ASSERT_EQUAL(0, r.c.level());
 }
 
+void five_quick_clicks_ask_for_pairing() {
+  Rig r;
+  for (int i = 0; i < 4; ++i) r.press(100);
+  TEST_ASSERT_FALSE(r.c.takePairRequest());
+  r.press(100);
+  TEST_ASSERT_TRUE(r.c.takePairRequest());
+  TEST_ASSERT_TRUE(r.c.busy());
+  r.run(2000);
+  TEST_ASSERT_EQUAL(0, r.c.level());
+  TEST_ASSERT_FALSE(r.c.busy());
+}
+
 void hold_dims_up_then_down_and_stops_at_the_lowest_step() {
   Rig r;
   r.press(1600);
@@ -171,6 +183,7 @@ int main() {
   RUN_TEST(manual_off_with_open_door_stays_off);
   RUN_TEST(blocked_at_boot);
   RUN_TEST(double_click_is_full);
+  RUN_TEST(five_quick_clicks_ask_for_pairing);
   RUN_TEST(slow_second_click_switches_off);
   RUN_TEST(hold_dims_up_then_down_and_stops_at_the_lowest_step);
   RUN_TEST(pulse_curve_is_monotonic_and_its_rate_stays_in_range);

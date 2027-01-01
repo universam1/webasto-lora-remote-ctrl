@@ -268,7 +268,9 @@ class SettingsController private constructor(private val app: Context) {
         if (anyRun) return
         val address = addrFlow.value.of(unitFlow.value).address
         if (address == null) { setupLine = Line.of(say(Msg.NO_UNIT), Tone.ERR); return }
-        val errs = if (clearAll) Setup.codeErrors(setupCode) else form().let { f -> try { Setup.validate(f) } finally { wipe(f) } }
+        val light = unitFlow.value == UnitRole.LIGHT || session.value?.role == webasto.protocol.Role.LIGHT
+        // The light has no code; runLightSetup checks for its key itself.
+        val errs = if (light) emptyList() else if (clearAll) Setup.codeErrors(setupCode) else form().let { f -> try { Setup.validate(f) } finally { wipe(f) } }
         if (errs.isNotEmpty()) {
             errorField = errs[0].field
             setupLine = Line.of(setupErrorSay(errs[0]), Tone.ERR)
@@ -286,9 +288,14 @@ class SettingsController private constructor(private val app: Context) {
                 // The normal link ends before the setup connection opens (stop() returns when it is closed): two clients
                 // of one LE link, and the firmware would see a connection that authenticated with K before the window.
                 owner.current(address)?.stop()?.join()
-                val connect: suspend (String) -> ProvOutcome = { code -> ProvLink.connect(app, address, code) { AppLog.add(app, it) } }
+                val connect: suspend (String?) -> ProvOutcome = { code -> ProvLink.connect(app, address, code) { AppLog.add(app, it) } }
                 val progress = { s: Say -> setupLine = Line.of(s) }
-                if (clearAll) runClear(setupCode, connect, progress) else runSetup(f, connect, progress)
+                when {
+                    light && clearAll -> runLightClear({ connect(null) }, progress)
+                    light -> runLightSetup(f, { connect(null) }, progress)
+                    clearAll -> runClear(setupCode, { connect(it) }, progress)
+                    else -> runSetup(f, { connect(it) }, progress)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

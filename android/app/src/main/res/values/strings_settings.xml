@@ -88,6 +88,7 @@
     <string name="settings_setup_keys_both">BLE- und LoRa-Schlüssel der gespeicherten Passphrase werden mitgesendet. Jedes Gerät bekommt dieselben Schlüssel.</string>
     <string name="settings_setup_keys_ble">Nur der BLE-Schlüssel ist gespeichert. Unter Zugang die Passphrase noch einmal speichern, damit auch der LoRa-Schlüssel mitgesendet wird.</string>
     <string name="settings_setup_keys_none">Keine Passphrase gespeichert: die Schlüssel auf dem Gerät bleiben unverändert. Unter Zugang eine Passphrase erzeugen oder eingeben und speichern, um sie zu setzen.</string>
+    <string name="settings_setup_keys_light">Nur der BLE-Schlüssel der gespeicherten Passphrase wird an das Licht gesendet.</string>
     <string name="settings_setup_code">Einrichtungscode (10 Zeichen vom Display, Groß- und Kleinschreibung egal)</string>
     <string name="settings_setup_run">Einrichten</string>
     <string name="settings_setup_clear">Alles auf dem Gerät löschen</string>
@@ -154,7 +155,7 @@
 
     <!-- Meldungen -->
     <string name="settings_msg_plain">%1$s</string>
-    <string name="settings_msg_code_missing">Einrichtungscode fehlt: am Gerät im Menü Einrichten starten und den Code vom Display eintragen (Licht: Code vom seriellen Anschluss)</string>
+    <string name="settings_msg_code_missing">Einrichtungscode fehlt: am Gerät im Menü Einrichten starten und den Code vom Display eintragen</string>
     <string name="settings_msg_code_chars">Einrichtungscode: ungültig sind %1$s (erlaubt: A bis Z ohne I und O, 2 bis 9)</string>
     <string name="settings_msg_code_length">Einrichtungscode: %1$d von %2$d Zeichen</string>
     <string name="settings_msg_nothing_entered">Nichts zu senden: unter Zugang zuerst eine Passphrase speichern.</string>
@@ -168,6 +169,7 @@
     <string name="settings_msg_connecting">Verbinde mit dem Gerät …</string>
     <string name="settings_msg_connect_failed">Verbindung fehlgeschlagen: %1$s</string>
     <string name="settings_msg_code_wrong">Code falsch oder Gerät nicht im Einrichtungsmodus</string>
+    <string name="settings_msg_pair_closed">Das Licht ist nicht im Einrichtungsmodus. Den Taster fünfmal schnell drücken (es blinkt) und erneut versuchen.</string>
     <string name="settings_msg_sending_step">Sende %1$s (%2$d von %3$d) …</string>
     <string name="settings_msg_applying">Übernehme und starte das Gerät neu …</string>
     <string name="settings_msg_clearing">Lösche die Werte auf dem Gerät …</string>
@@ -175,7 +177,7 @@
     <string name="settings_msg_apply_failed">Übernehmen fehlgeschlagen: %1$s</string>
     <string name="settings_msg_unconfirmed_setup">Keine Bestätigung vom Gerät. Es hat möglicherweise neu gestartet, die Werte sind dann übernommen.</string>
     <string name="settings_msg_setup_done">Fertig. Das Gerät startet neu.</string>
-    <string name="settings_msg_clear_done">Alles gelöscht. Das Gerät startet neu, ohne Schlüssel. Zum Verbinden neu einrichten (am Gerät im Menü „Einrichten“, beim Licht mit dem Konsolenbefehl prov).</string>
+    <string name="settings_msg_clear_done">Alles gelöscht. Das Gerät startet neu, ohne Schlüssel. Zum Verbinden neu einrichten (am Gerät im Menü „Einrichten“, beim Licht den Taster fünfmal schnell drücken).</string>
     <string name="settings_msg_device_busy">Gerät beschäftigt (Heizung läuft oder Einrichtung offen). Später erneut versuchen.</string>
     <string name="settings_msg_not_connected">Nicht verbunden.</string>
     <string name="settings_msg_connect_first_send">Erst verbinden, dann senden.</string>
@@ -270,9 +272,8 @@
     <string name="settings_light_forget">Licht-Zuordnung entfernen</string>
     <string name="settings_msg_assoc_light_done">Licht zugeordnet.</string>
     <string name="settings_msg_assoc_not_light">Dieses Gerät ist schon als Receiver oder Sender zugeordnet. Bitte das Licht wählen (Webasto-LT-…).</string>
-    <string name="settings_setup_intro_light">Neues Licht: zuerst unter Geräte zuordnen und auswählen. Das Licht hat kein Display: ohne Schlüssel gibt es den Code nach dem Einschalten der Versorgung am USB-Anschluss (seriell) aus, sonst nach dem Konsolenbefehl prov. Den Code unten eintragen.</string>
-    <string name="settings_setup_code_light">Einrichtungscode (10 Zeichen vom seriellen Anschluss, Groß- und Kleinschreibung egal)</string>
-    <string name="settings_clear_text_light">Alle gespeicherten Schlüssel werden vom Licht gelöscht. Es startet neu und hat danach keine Schlüssel. Erreichbar ist es dann nur über eine neue Einrichtung (Code vom seriellen Anschluss).</string>
+    <string name="settings_setup_intro_light">Das Licht braucht keinen Code. Zuerst den Taster am Licht fünfmal schnell drücken: es blinkt, das Einrichtungsfenster ist 2 Minuten offen. Ein neues Licht dann unter Geräte zuordnen und auswählen. Danach hier auf Einrichten tippen.</string>
+    <string name="settings_clear_text_light">Alle gespeicherten Schlüssel werden vom Licht gelöscht. Vorher den Taster am Licht fünfmal schnell drücken. Es startet neu und hat danach keine Schlüssel. Erreichbar ist es dann nur über eine neue Einrichtung (wieder fünfmal drücken).</string>
     <string name="light_title">Innenlicht</string>
     <string name="light_summary">Ein, Aus, Helligkeit, Einstellungen</string>
     <string name="light_asleep">Das ausgeschaltete Licht schläft und ist dann nicht erreichbar. Zuerst mit dem Taster oder der Tür wecken, dann verbinden.</string>

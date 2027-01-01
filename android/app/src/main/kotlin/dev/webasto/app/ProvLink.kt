@@ -12,24 +12,24 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import webasto.protocol.deriveProvKey
 
-// The provisioning connection of a setup: its own GattSession with Kp from the setup code, no
-// reconnect, outside LinkOwner. Nothing is stored; the session and its scope end with close().
+// The provisioning connection of a setup: its own GattSession with Kp from the setup code (null: the light's key
+// exchange), no reconnect, outside LinkOwner. Nothing is stored; the session and its scope end with close().
 object ProvLink {
     private const val READY_TIMEOUT_MS = 20_000L
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    suspend fun connect(app: Context, address: String, code: String, log: (String) -> Unit = {}): ProvOutcome {
-        val kp = withContext(Dispatchers.Default) { deriveProvKey(code) }
+    suspend fun connect(app: Context, address: String, code: String?, log: (String) -> Unit = {}): ProvOutcome {
+        val kp = code?.let { withContext(Dispatchers.Default) { deriveProvKey(it) } }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
         val session: GattSession
         try {
             val device = app.getSystemService(BluetoothManager::class.java).adapter.getRemoteDevice(address)
-            session = GattSession(address, GattLink(app, device, log), kp, scope, provisioning = true, log = log)
+            session = GattSession(address, GattLink(app, device, log), kp, scope, provisioning = true, keyExchange = code == null, log = log)
         } catch (e: Exception) {
             scope.cancel()
             return ProvOutcome.Failed(say(Msg.CONNECT_FAILED, e.message ?: e.javaClass.simpleName))
         } finally {
-            kp.fill(0)
+            kp?.fill(0)
         }
         suspend fun end() {
             runCatching { session.close().join() }
@@ -40,7 +40,7 @@ object ProvLink {
         if (s !is ConnState.Ready) {
             end()
             return ProvOutcome.Failed(
-                if (s is ConnState.Failed && s.reason == FailReason.WRONG_PASSPHRASE) say(Msg.CODE_WRONG)
+                if (s is ConnState.Failed && s.reason == FailReason.WRONG_PASSPHRASE) say(if (code == null) Msg.PAIR_CLOSED else Msg.CODE_WRONG)
                 else say(Msg.CONNECT_FAILED, (s as? ConnState.Failed)?.message ?: Texts.TIMEOUT),
             )
         }

@@ -74,6 +74,32 @@ bool deriveProvKey(const char* code, uint8_t out[kKeyLen]) {
   return ok;
 }
 
+bool deriveEcdhKey(const uint8_t clientPub[kPubLen], uint8_t devPub[kPubLen], uint8_t kp[kKeyLen]) {
+  psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
+  psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_DERIVE);
+  psa_set_key_algorithm(&attr, PSA_ALG_ECDH);
+  psa_set_key_type(&attr, PSA_KEY_TYPE_ECC_KEY_PAIR(PSA_ECC_FAMILY_SECP_R1));
+  psa_set_key_bits(&attr, 256);
+  psa_key_id_t id = 0;
+  if (psa_generate_key(&attr, &id) != PSA_SUCCESS) return false;
+  uint8_t z[32];
+  size_t n = 0, zn = 0, hn = 0;
+  bool ok = psa_export_public_key(id, devPub, kPubLen, &n) == PSA_SUCCESS && n == kPubLen &&
+            psa_raw_key_agreement(PSA_ALG_ECDH, id, clientPub, kPubLen, z, sizeof z, &zn) == PSA_SUCCESS && zn == sizeof z;
+  psa_destroy_key(id);
+  if (ok) {
+    psa_hash_operation_t h = PSA_HASH_OPERATION_INIT;
+    ok = psa_hash_setup(&h, PSA_ALG_SHA_256) == PSA_SUCCESS &&
+         psa_hash_update(&h, (const uint8_t*)kKeyxSalt, strlen(kKeyxSalt)) == PSA_SUCCESS &&
+         psa_hash_update(&h, z, sizeof z) == PSA_SUCCESS && psa_hash_update(&h, clientPub, kPubLen) == PSA_SUCCESS &&
+         psa_hash_update(&h, devPub, kPubLen) == PSA_SUCCESS && psa_hash_finish(&h, kp, kKeyLen, &hn) == PSA_SUCCESS &&
+         hn == kKeyLen;
+    if (!ok) psa_hash_abort(&h);
+  }
+  memset(z, 0, sizeof z);
+  return ok;
+}
+
 void randomNonce(uint8_t out[kNonceLen]) { esp_fill_random(out, kNonceLen); }
 
 }  // namespace auth

@@ -46,6 +46,8 @@ import webasto.protocol.Timing
 import webasto.protocol.TripFeed
 import webasto.protocol.TripReader
 import webasto.protocol.Info
+import webasto.protocol.KeyExchange
+import webasto.protocol.Keyx
 import webasto.protocol.LightStatus
 import webasto.protocol.Role
 import webasto.protocol.parseLightStatus
@@ -66,6 +68,8 @@ class GattSession(
     private val provisioning: Boolean = false,
     private val clock: () -> Long = System::currentTimeMillis,
     private val log: (String) -> Unit = {},
+    // Setup of the light without a code: Kp comes from a key exchange on this connection, key is null.
+    private val keyExchange: Boolean = false,
 ) : DeviceSession {
     private sealed interface Rx {
         class Frame(val uuid: String, val bytes: ByteArray) : Rx
@@ -267,7 +271,7 @@ class GattSession(
     // ---- connect and handshake ----
 
     private suspend fun openOnce(c: Conn) {
-        val k = key ?: throw LinkException(Texts.KEY_MISSING, FailReason.WRONG_PASSPHRASE)
+        if (!keyExchange && key == null) throw LinkException(Texts.KEY_MISSING, FailReason.WRONG_PASSPHRASE)
         _state.value = ConnState.Connecting
         transport.requestMtuOnConnect(nextMtu)
         connMtu = nextMtu
@@ -286,6 +290,7 @@ class GattSession(
 
         _state.value = ConnState.Authenticating
         transport.subscribe(Proto.AUTH_UUID)
+        val k = if (keyExchange) exchangeKey(c) else key!!
         val cn = Handshake.randomNonce()
         transport.write(Proto.AUTH_UUID, Handshake.hello(cn))
         val challenge = awaitAuth(c)
@@ -304,6 +309,14 @@ class GattSession(
         transport.subscribe(Proto.RESULT_UUID)
         // The unit sends the current Status once after this subscription.
         if (!provisioning) transport.subscribe(Proto.STATUS_UUID)
+    }
+
+    // A device without an open window answers FAIL.
+    private suspend fun exchangeKey(c: Conn): ByteArray {
+        if (transport.mtu < Keyx.MIN_MTU) throw LinkException("MTU ${transport.mtu} zu klein")
+        val kx = KeyExchange()
+        transport.write(Proto.AUTH_UUID, kx.message)
+        return kx.key(awaitAuth(c)) ?: throw LinkException(Texts.PAIR_CLOSED, FailReason.WRONG_PASSPHRASE)
     }
 
     private suspend fun awaitAuth(c: Conn): ByteArray = withTimeoutOrNull(Timing.AUTH_TIMEOUT_MS) {

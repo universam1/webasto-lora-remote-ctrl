@@ -127,6 +127,9 @@ class BleServer {
   using TimeHandler = uint8_t (*)(uint32_t epochS);
   void setTimeHandler(TimeHandler h) { timeHandler_ = h; }
   void openProvisioning(const uint8_t kp[ble::auth::kKeyLen]);
+  // Light (no display): the setup window without a code. A connection first exchanges P-256 keys (MsgKeyx), its
+  // handshake then uses the derived key.
+  void openProvisioningEcdh();
   void closeProvisioning();
   bool provisioning() const { return provOpen_; }
 
@@ -180,7 +183,10 @@ class BleServer {
     bool statusSub = false;
     bool logSub = false;
     bool sendStatusNow = false;
-    bool prov = false;  // handshake ran with the code key
+    bool prov = false;  // handshake ran with the code key or the exchanged key
+    bool hasKx = false;
+    uint8_t kx[ble::auth::kKeyLen];
+    const uint8_t* key = nullptr;  // key of this handshake
     ble::ConnIdle conn;  // connection parameter set of this link
     std::atomic<uint16_t> updInterval{0};  // last interval the stack reported (host task writes, owner task takes), 0 = none
     ble::auth::Session sess;
@@ -218,6 +224,7 @@ class BleServer {
   uint8_t key_[ble::auth::kKeyLen] = {0};
   uint8_t provKey_[ble::auth::kKeyLen] = {0};
   bool provOpen_ = false;
+  bool provEcdh_ = false;
   ProvHandler provHandler_ = nullptr;
   UpdateHandler updateHandler_ = nullptr;
   ProvHandler netHandler_ = nullptr;

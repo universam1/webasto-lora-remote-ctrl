@@ -26,7 +26,7 @@ From forum posts, not checked against a VW schematic: the body control module J5
 | Manual | manual timeout | off |
 | Manual | off by button or app | off, also with the door open; the door acts again at the next opening |
 
-Button: a short press toggles, a double click gives 100 %, holding dims up when off and down when on. Dimming stops at the lowest step. After a power-on an open door does not switch the light.
+Button: a short press toggles, a double click gives 100 %, holding dims up when off and down when on. Five quick clicks open the setup window. Dimming stops at the lowest step. After a power-on an open door does not switch the light.
 
 ## Settings
 
@@ -64,7 +64,7 @@ Status (53 bytes, own layout): `[0]` version 1, `[1]` b0 on, b1 door open, b2 ma
 
 ## Setup
 
-The light has no display. A device without a BLE key opens the setup window after a power-on and prints the code on the USB serial port. The console command `prov` opens it again. Then set it up from the app like the other boards.
+Five quick clicks on the button open the setup window for 2 minutes; the light blinks. Then set it up from the app, without a code ([ble.md](ble.md), setup without a code). The app sends the light the BLE key only. The button is the proof of access: anyone who can press it can set the light up anew.
 
 ## Power
 

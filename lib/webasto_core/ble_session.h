@@ -21,10 +21,14 @@ constexpr const char* kSalt = "webasto-ble-v2";
 constexpr size_t kMinPassphrase = 12;
 constexpr uint32_t kAuthTimeoutMs = 5000;
 
-enum Msg : uint8_t { MsgHello = 1, MsgChallenge = 2, MsgProof = 3, MsgOk = 4, MsgFail = 5 };
+enum Msg : uint8_t { MsgHello = 1, MsgChallenge = 2, MsgProof = 3, MsgOk = 4, MsgFail = 5, MsgKeyx = 6 };
 constexpr size_t kHelloLen = 1 + kNonceLen;
 constexpr size_t kChallengeLen = 1 + kNonceLen + kMacLen;
 constexpr size_t kProofLen = 1 + kMacLen;
+// Setup of the light without a code (docs/ble.md): both sides send [MsgKeyx][P-256 public key, uncompressed].
+constexpr size_t kPubLen = 65;
+constexpr size_t kKeyxLen = 1 + kPubLen;
+constexpr const char* kKeyxSalt = "webasto-prov-ecdh-v1";
 
 enum Dir : uint8_t { ToClient = 0x53, ToServer = 0x43 };
 // AAD byte per characteristic (matches the last UUID digit).

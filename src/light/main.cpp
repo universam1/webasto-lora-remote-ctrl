@@ -144,21 +144,6 @@ void deepSleep() {
   esp_deep_sleep_start();
 }
 
-void serialConsole() {
-  static char line[8];
-  static uint8_t len = 0;
-  while (Serial.available()) {
-    const char c = (char)Serial.read();
-    if (c == '\n' || c == '\r') {
-      line[len] = 0;
-      if (strcmp(line, "prov") == 0) prov::request(true);
-      len = 0;
-    } else if (len < sizeof(line) - 1) {
-      line[len++] = c;
-    }
-  }
-}
-
 }  // namespace
 
 void setup() {
@@ -199,15 +184,13 @@ void setup() {
   g_ble.setProvHandler(prov::handle);
   g_ble.setLightHandler(handleLight);
   g_ble.setBulkSink(xfer::bulkSink());
-  // No display: a device that is not set up prints its setup code after a power-on.
-  if (!woke && !secrets::bleKeyStored()) prov::request(true);
 }
 
 void loop() {
   const uint32_t now = millis();
   g_light.tick(now, doorRaw(), buttonRaw());
   applyOutput();
-  serialConsole();
+  if (g_light.takePairRequest()) prov::requestButton();
   g_ble.service(now);
   prov::service(g_ble, now);
   rt::Command cmd;

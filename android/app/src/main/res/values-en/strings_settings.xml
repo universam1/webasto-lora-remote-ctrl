@@ -88,6 +88,7 @@
     <string name="settings_setup_keys_both">The BLE and LoRa keys of the stored passphrase are sent along. Every device gets the same keys.</string>
     <string name="settings_setup_keys_ble">Only the BLE key is stored. Save the passphrase under Access once more so the LoRa key is sent too.</string>
     <string name="settings_setup_keys_none">No passphrase stored: the keys on the device stay unchanged. Generate or enter a passphrase under Access and save it to set them.</string>
+    <string name="settings_setup_keys_light">Only the BLE key of the stored passphrase is sent to the light.</string>
     <string name="settings_setup_code">Setup code (10 characters from the display, upper or lower case)</string>
     <string name="settings_setup_run">Set up</string>
     <string name="settings_setup_clear">Erase everything on the device</string>
@@ -154,7 +155,7 @@
 
     <!-- Meldungen -->
     <string name="settings_msg_plain">%1$s</string>
-    <string name="settings_msg_code_missing">Setup code missing: start Setup in the device menu and enter the code from its display (light: code from the serial port)</string>
+    <string name="settings_msg_code_missing">Setup code missing: start Setup in the device menu and enter the code from its display</string>
     <string name="settings_msg_code_chars">Setup code: %1$s not allowed (allowed: A to Z without I and O, 2 to 9)</string>
     <string name="settings_msg_code_length">Setup code: %1$d of %2$d characters</string>
     <string name="settings_msg_nothing_entered">Nothing to send: save a passphrase under Access first.</string>
@@ -168,6 +169,7 @@
     <string name="settings_msg_connecting">Connecting to the device …</string>
     <string name="settings_msg_connect_failed">Connection failed: %1$s</string>
     <string name="settings_msg_code_wrong">Wrong code or device not in setup mode</string>
+    <string name="settings_msg_pair_closed">The light is not in setup mode. Click its button five times quickly (it blinks) and try again.</string>
     <string name="settings_msg_sending_step">Sending %1$s (%2$d of %3$d) …</string>
     <string name="settings_msg_applying">Applying and restarting the device …</string>
     <string name="settings_msg_clearing">Erasing the values on the device …</string>
@@ -175,7 +177,7 @@
     <string name="settings_msg_apply_failed">Applying failed: %1$s</string>
     <string name="settings_msg_unconfirmed_setup">No confirmation from the device. It may have restarted, in which case the values are applied.</string>
     <string name="settings_msg_setup_done">Done. The device restarts.</string>
-    <string name="settings_msg_clear_done">All erased. The device restarts without keys. Set it up again to connect (Setup in the device menu, for the light the console command prov).</string>
+    <string name="settings_msg_clear_done">All erased. The device restarts without keys. Set it up again to connect (Setup in the device menu, for the light click its button five times quickly).</string>
     <string name="settings_msg_device_busy">Device busy (heater running or setup open). Try again later.</string>
     <string name="settings_msg_not_connected">Not connected.</string>
     <string name="settings_msg_connect_first_send">Connect first, then send.</string>
@@ -270,9 +272,8 @@
     <string name="settings_light_forget">Remove light association</string>
     <string name="settings_msg_assoc_light_done">Light associated.</string>
     <string name="settings_msg_assoc_not_light">This device is already associated as receiver or sender. Please pick the light (Webasto-LT-…).</string>
-    <string name="settings_setup_intro_light">New light: first associate it under Devices and select it. The light has no display: without keys it prints the code on the USB serial port after power-on, otherwise after the console command prov. Enter the code below.</string>
-    <string name="settings_setup_code_light">Setup code (10 characters from the serial port, case does not matter)</string>
-    <string name="settings_clear_text_light">All stored keys are deleted from the light. It restarts and has no keys afterwards. It can then only be reached through a new setup (code from the serial port).</string>
+    <string name="settings_setup_intro_light">The light needs no code. First click the button on the light five times quickly: it blinks and the setup window is open for 2 minutes. Then associate a new light under Devices and select it. After that tap Set up here.</string>
+    <string name="settings_clear_text_light">All stored keys are deleted from the light. First click its button five times quickly. It restarts and has no keys afterwards. It can then only be reached through a new setup (five clicks again).</string>
     <string name="light_title">Interior light</string>
     <string name="light_summary">On, off, brightness, settings</string>
     <string name="light_asleep">A light that is off sleeps and cannot be reached. Wake it with its button or the door first, then connect.</string>

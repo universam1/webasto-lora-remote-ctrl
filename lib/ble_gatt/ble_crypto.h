@@ -19,6 +19,9 @@ const Crypto& mbedCrypto();
 // handshake (lib/webasto_core/prov.h). Takes a fraction of a second.
 bool deriveProvKey(const char* code, uint8_t out[kKeyLen]);
 
+// A fresh P-256 key pair per call. devPub = its public key, kp = SHA-256(kKeyxSalt || shared x || clientPub || devPub).
+bool deriveEcdhKey(const uint8_t clientPub[kPubLen], uint8_t devPub[kPubLen], uint8_t kp[kKeyLen]);
+
 // 16 random bytes from the hardware RNG.
 void randomNonce(uint8_t out[kNonceLen]);
 

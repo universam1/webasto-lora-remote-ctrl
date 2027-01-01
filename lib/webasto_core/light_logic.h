@@ -13,6 +13,9 @@ constexpr uint32_t kDoorDebounceMs = 50;
 constexpr uint32_t kButtonDebounceMs = 30;
 constexpr uint32_t kHoldMs = 600;
 constexpr uint32_t kDoubleClickMs = 400;  // from the release of the first click to the press of the second
+constexpr uint8_t kPairClicks = 5;  // this many quick clicks open the setup window
+constexpr uint32_t kBlinkMs = 1500, kBlinkStepMs = 250;
+constexpr uint16_t kBlinkLevel = 3000;
 constexpr uint32_t kDimStepMs = 50;
 constexpr uint16_t kDimKnee = 3000;  // below this level the dim steps are fine
 constexpr uint16_t kDimCoarse = 125;
@@ -120,6 +123,8 @@ class Controller {
 
   // Raw inputs, true = door open / button pressed. Call every few ms.
   void tick(uint32_t now, bool doorRaw, bool buttonRaw) {
+    now_ = now;
+    if (blinking_ && now - blinkStart_ >= kBlinkMs) blinking_ = false;
     if (door_.update(now, doorRaw, kDoorDebounceMs)) onDoor(now, door_.state);
     if (!door_.state && !doorRaw) blocked_ = false;
     if (button_.update(now, buttonRaw, kButtonDebounceMs)) onButton(now, button_.state);
@@ -149,12 +154,22 @@ class Controller {
       manual(now, level > kLevelMax ? kLevelMax : level, get(settings, kCampFadeMs));
   }
 
-  uint16_t level() const { return level_; }
+  // What the output shows: the level, or the blinking that confirms the pairing gesture.
+  uint16_t level() const {
+    if (blinking_) return ((now_ - blinkStart_) / kBlinkStepMs) % 2 ? 0 : kBlinkLevel;
+    return level_;
+  }
+  // True once after kPairClicks quick clicks.
+  bool takePairRequest() {
+    const bool r = pair_;
+    pair_ = false;
+    return r;
+  }
   Mode mode() const { return mode_; }
   bool doorOpen() const { return door_.state; }
   // Open door that will not switch the light on before it was closed.
   bool doorBlocked() const { return blocked_; }
-  bool busy() const { return mode_ != Mode::Off || level_ != target_ || button_.state; }
+  bool busy() const { return mode_ != Mode::Off || level_ != target_ || button_.state || blinking_; }
   uint32_t lastActivityMs() const { return activity_; }
 
  private:
@@ -192,11 +207,23 @@ class Controller {
     if (down) {
       pressedAt_ = now;
       second_ = clicked_ && now - clickAt_ <= kDoubleClickMs;
+      if (now - releaseAt_ > kDoubleClickMs) clicks_ = 0;
       return;
     }
     if (holding_) {
       holding_ = false;
       clicked_ = false;
+      clicks_ = 0;
+      return;
+    }
+    releaseAt_ = now;
+    if (++clicks_ >= kPairClicks) {
+      clicks_ = 0;
+      clicked_ = false;
+      off(now);
+      level_ = target_ = 0;
+      pair_ = blinking_ = true;
+      blinkStart_ = now;
       return;
     }
     if (second_) {
@@ -265,6 +292,9 @@ class Controller {
   }
 
   Input door_, button_;
+  uint32_t now_ = 0, releaseAt_ = 0, blinkStart_ = 0;
+  uint8_t clicks_ = 0;
+  bool pair_ = false, blinking_ = false;
   Mode mode_ = Mode::Off;
   uint16_t level_ = 0, target_ = 0, from_ = 0;
   uint32_t fadeStart_ = 0, fadeLen_ = 0, fadeMs_ = 0;

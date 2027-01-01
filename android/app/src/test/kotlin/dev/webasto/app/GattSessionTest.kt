@@ -98,6 +98,36 @@ class GattSessionTest {
         assertEquals(null, s.status.value)
     }
 
+    private fun TestScope.pairing(rx: FakeReceiver) =
+        GattSession("AA:BB:CC:DD:EE:FF", rx, null, backgroundScope, provisioning = true, keyExchange = true, clock = { base + currentTime })
+
+    @Test
+    fun theKeyExchangeLeadsToAnAuthenticatedSetupConnection() = runTest {
+        val rx = FakeReceiver(k, role = Role.LIGHT).also { it.pairingOpen = true }
+        val s = pairing(rx)
+        s.start(retry = false)
+        assertEquals(Role.LIGHT, s.awaitReady().role)
+        assertFalse(Proto.STATUS_UUID in rx.subscribed)
+    }
+
+    @Test
+    fun aClosedSetupWindowFailsTheKeyExchange() = runTest {
+        val s = pairing(FakeReceiver(k, role = Role.LIGHT))
+        s.start(retry = false)
+        val f = s.state.first { it is ConnState.Failed } as ConnState.Failed
+        assertEquals(FailReason.WRONG_PASSPHRASE, f.reason)
+        assertEquals(Texts.PAIR_CLOSED, f.message)
+    }
+
+    @Test
+    fun anMtuTooSmallForTheDeviceKeyIsReported() = runTest {
+        val rx = FakeReceiver(k, role = Role.LIGHT).also { it.pairingOpen = true; it.grantedMtu = 68 }
+        val s = pairing(rx)
+        s.start(retry = false)
+        val f = s.state.first { it is ConnState.Failed } as ConnState.Failed
+        assertEquals("MTU 68 zu klein", f.message)
+    }
+
     @Test
     fun aWrongPassphraseFailsAtOnceAndIsNeverRetried() = runTest {
         val rx = FakeReceiver(ByteArray(32) { 9 })

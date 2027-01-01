@@ -56,19 +56,21 @@ internal fun SetupPage(c: SettingsController, unit: UnitRole, info: Info?, onBac
             Text(stringResource(R.string.settings_setup_target, stringResource(role)), style = MaterialTheme.typography.titleSmall)
             MutedText(stringResource(if (light) R.string.settings_setup_intro_light else R.string.settings_setup_intro))
             Text(stringResource(when {
+                light && keys.ble -> R.string.settings_setup_keys_light
+                light -> R.string.settings_setup_keys_none
                 keys.ble && keys.lora -> R.string.settings_setup_keys_both
                 keys.ble -> R.string.settings_setup_keys_ble
                 else -> R.string.settings_setup_keys_none
             }))
         }
         WebastoCard {
-            Field(
-                stringResource(if (light) R.string.settings_setup_code_light else R.string.settings_setup_code), c.setupCode, error = c.errorField == "code", mono = true, caps = true, enabled = !off,
+            if (!light) Field(
+                stringResource(R.string.settings_setup_code), c.setupCode, error = c.errorField == "code", mono = true, caps = true, enabled = !off,
             ) { c.setupCode = it }
             PrimaryButton(stringResource(R.string.settings_setup_run), full, enabled = !off) { c.startSetup(false) }
             DangerButton(stringResource(R.string.settings_setup_clear), full, enabled = !off) {
                 // The code and its error check come first; the confirmation follows.
-                if (webasto.protocol.Setup.codeErrors(c.setupCode).isEmpty()) askClear = true else c.startSetup(true)
+                if (light || webasto.protocol.Setup.codeErrors(c.setupCode).isEmpty()) askClear = true else c.startSetup(true)
             }
             LineText(c.setupLine)
         }

@@ -167,6 +167,7 @@ void BleServer::stop() {
   logOn_ = false;
   ringHead_.store(ringTail_.load());
   provOpen_ = false;
+  provEcdh_ = false;
   memset(provKey_, 0, sizeof provKey_);
 }
 
@@ -348,6 +349,8 @@ void BleServer::syncSlots(uint32_t now) {
       s.logSub = false;
       s.sendStatusNow = false;
       s.prov = false;
+      s.hasKx = false;
+      memset(s.kx, 0, sizeof s.kx);
       s.conn.begin(now);
       s.updInterval.store(0);
       s.sess.reset();
@@ -372,17 +375,27 @@ bool BleServer::sealNotify(ConnSlot& s, NimBLECharacteristic* chr, uint8_t aad, 
 }
 
 void BleServer::handleAuth(ConnSlot& s, const uint8_t* d, size_t n) {
+  if (s.state == AuthNone && provOpen_ && provEcdh_ && !s.hasKx && n == kKeyxLen && d[0] == MsgKeyx) {
+    uint8_t msg[kKeyxLen];
+    msg[0] = MsgKeyx;
+    if (deriveEcdhKey(d + 1, msg + 1, s.kx)) {
+      s.hasKx = true;
+      notifyTo(chrAuth_, (uint16_t)s.seen, msg, sizeof msg);
+      return;
+    }
+  }
   if (s.state == AuthNone && n == kHelloLen && d[0] == MsgHello) {
     uint8_t sn[kNonceLen];
     randomNonce(sn);
     uint8_t msg[kChallengeLen];
-    s.prov = provOpen_;  // decided here: the client checks our MAC before it sends its proof
-    s.sess.serverChallenge(mbedCrypto(), s.prov ? provKey_ : key_, d + 1, sn, msg);
+    s.prov = provOpen_ && (!provEcdh_ || s.hasKx);  // decided here: the client checks our MAC before it sends its proof
+    s.key = !s.prov ? key_ : provEcdh_ ? s.kx : provKey_;
+    s.sess.serverChallenge(mbedCrypto(), s.key, d + 1, sn, msg);
     s.state = AuthChallenged;
     notifyTo(chrAuth_, (uint16_t)s.seen, msg, sizeof(msg));
     return;
   }
-  if (s.state == AuthChallenged && s.sess.serverVerify(mbedCrypto(), s.prov ? provKey_ : key_, d, n)) {
+  if (s.state == AuthChallenged && s.sess.serverVerify(mbedCrypto(), s.key, d, n)) {
     s.state = AuthReady;
     touch();
     // OK carries the sealed info: [OK][ctr][info][tag].
@@ -719,8 +732,14 @@ void BleServer::openProvisioning(const uint8_t kp[kKeyLen]) {
   provOpen_ = true;
 }
 
+void BleServer::openProvisioningEcdh() {
+  provEcdh_ = true;
+  provOpen_ = true;
+}
+
 void BleServer::closeProvisioning() {
   provOpen_ = false;
+  provEcdh_ = false;
   memset(provKey_, 0, sizeof provKey_);
   for (auto& s : slots_) {
     if (!s.prov) continue;

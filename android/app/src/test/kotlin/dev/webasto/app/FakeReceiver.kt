@@ -1,10 +1,20 @@
 package dev.webasto.app
 
+import java.math.BigInteger
+import java.security.KeyFactory
+import java.security.KeyPairGenerator
+import java.security.MessageDigest
 import java.security.SecureRandom
+import java.security.interfaces.ECPublicKey
+import java.security.spec.ECGenParameterSpec
+import java.security.spec.ECPoint
+import java.security.spec.ECPublicKeySpec
+import javax.crypto.KeyAgreement
 import java.util.zip.CRC32
 import kotlinx.coroutines.yield
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
+import webasto.protocol.Keyx
 import webasto.protocol.Proto
 import webasto.protocol.Role
 import webasto.protocol.Session
@@ -30,6 +40,9 @@ class FakeReceiver(
     @Volatile var connected = false
     @Volatile var connectFailures = 0
     var rejectProof = false
+    // The light's setup window without a code: takes [6][client key], then authenticates with the Kp of the exchange.
+    var pairingOpen = false
+    private var pairingKey: ByteArray? = null
     var silentAuth = false
 
     // Plain command frames [op][id][args] as received, and the subscriptions.
@@ -63,6 +76,7 @@ class FakeReceiver(
         }
         connected = true
         server = null
+        pairingKey = null
         negotiatedMtu = if (mtuRequest > 23) minOf(mtuRequest, grantedMtu) else 23
     }
 
@@ -320,15 +334,28 @@ class FakeReceiver(
 
     // ---- handshake ----
 
-    private fun mac(label: String, k: ByteArray = key): ByteArray =
+    private fun mac(label: String, k: ByteArray = pairingKey ?: key): ByteArray =
         Mac.getInstance("HmacSHA256").run {
             init(SecretKeySpec(k, "HmacSHA256"))
             doFinal(label.toByteArray(Charsets.US_ASCII) + cn + sn)
         }
 
+    // The device end, written out: Kp = SHA-256(salt || shared x || client key || device key).
+    private fun exchange(clientPub: ByteArray) {
+        val pair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+        val own = Keyx.encode(pair.public as ECPublicKey)
+        val point = ECPoint(BigInteger(1, clientPub.copyOfRange(1, 33)), BigInteger(1, clientPub.copyOfRange(33, 65)))
+        val peer = KeyFactory.getInstance("EC").generatePublic(ECPublicKeySpec(point, (pair.public as ECPublicKey).params))
+        val z = KeyAgreement.getInstance("ECDH").run { init(pair.private); doPhase(peer, true); generateSecret() }
+        pairingKey = MessageDigest.getInstance("SHA-256").digest("webasto-prov-ecdh-v1".toByteArray() + z + clientPub + own)
+        notifyRaw(Proto.AUTH_UUID, byteArrayOf(Keyx.MSG.toByte()) + own)
+    }
+
     private fun auth(b: ByteArray) {
         if (silentAuth) return
         when (b[0].toInt()) {
+            Keyx.MSG -> if (pairingOpen && b.size == Keyx.LEN) exchange(b.copyOfRange(1, b.size))
+                else notifyRaw(Proto.AUTH_UUID, byteArrayOf(Proto.FAIL.toByte()))
             Proto.HELLO -> {
                 cn = b.copyOfRange(1, 17)
                 random.nextBytes(sn)

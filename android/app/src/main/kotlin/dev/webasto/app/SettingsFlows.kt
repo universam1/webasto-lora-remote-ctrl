@@ -58,6 +58,7 @@ enum class Msg(@StringRes val id: Int, val argc: Int = 0) {
     ASSOC_SENDER_DONE(R.string.settings_msg_assoc_sender_done),
     ASSOC_LIGHT_DONE(R.string.settings_msg_assoc_light_done),
     ASSOC_NOT_LIGHT(R.string.settings_msg_assoc_not_light),
+    PAIR_CLOSED(R.string.settings_msg_pair_closed),
     ASSOC_IS_RECEIVER(R.string.settings_msg_assoc_is_receiver),
     KEYS_FORGOTTEN(R.string.settings_msg_keys_forgotten),
     LOG_UNAVAILABLE(R.string.settings_msg_log_unavailable),
@@ -237,8 +238,18 @@ private suspend fun commit(conn: ProvOutcome.Connected, frame: ByteArray, progre
 // Device setup: sends the keys of the form (BLE key K and LoRa key of the stored passphrase) through the provisioning window.
 suspend fun runSetup(form: SetupForm, connect: suspend (code: String) -> ProvOutcome, progress: (Say) -> Unit = {}): FlowResult {
     Setup.validate(form).firstOrNull()?.let { return invalid(it) }
+    return sendSetup(form, { connect(Setup.normalizeCode(form.code)) }, progress)
+}
+
+// The light: no code (its window is opened with the button, docs/ble.md) and the BLE key only.
+suspend fun runLightSetup(form: SetupForm, connect: suspend () -> ProvOutcome, progress: (Say) -> Unit = {}): FlowResult {
+    if (form.bleKey == null) return invalid(SetupError("none", SetupErrorKind.NOTHING))
+    return sendSetup(form.copy(loraKey = null), connect, progress)
+}
+
+private suspend fun sendSetup(form: SetupForm, connect: suspend () -> ProvOutcome, progress: (Say) -> Unit): FlowResult {
     progress(say(Msg.CONNECTING))
-    val conn = when (val c = connect(Setup.normalizeCode(form.code))) {
+    val conn = when (val c = connect()) {
         is ProvOutcome.Failed -> return FlowResult(false, listOf(c.say), cancelled = c.cancelled)
         is ProvOutcome.Connected -> c
     }
@@ -260,8 +271,13 @@ suspend fun runSetup(form: SetupForm, connect: suspend (code: String) -> ProvOut
 // Clear the device: ProvClear, then ProvCommit.
 suspend fun runClear(code: String, connect: suspend (code: String) -> ProvOutcome, progress: (Say) -> Unit = {}): FlowResult {
     Setup.codeErrors(code).firstOrNull()?.let { return invalid(it) }
+    return runLightClear({ connect(Setup.normalizeCode(code)) }, progress)
+}
+
+// Clear over a connection that needs no further check; for the light there is no code.
+suspend fun runLightClear(connect: suspend () -> ProvOutcome, progress: (Say) -> Unit = {}): FlowResult {
     progress(say(Msg.CONNECTING))
-    val conn = when (val c = connect(Setup.normalizeCode(code))) {
+    val conn = when (val c = connect()) {
         is ProvOutcome.Failed -> return FlowResult(false, listOf(c.say), cancelled = c.cancelled)
         is ProvOutcome.Connected -> c
     }

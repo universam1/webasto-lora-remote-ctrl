@@ -25,6 +25,7 @@ constexpr uint8_t kFailed = (uint8_t)wh::CmdResult::NotAdopted;  // nothing to c
 std::atomic<uint32_t> g_requestMs{0};  // 0 = none
 std::atomic<bool> g_serialCode{false};  // print the next code to the serial port
 std::atomic<bool> g_open{false};
+std::atomic<bool> g_button{false};    // the pending request wants a window without a code
 std::atomic<uint32_t> g_endMs{0};
 std::atomic<uint32_t> g_seq{0};  // seqlock around g_code
 char g_code[wprov::kCodeLen + 1] = {0};
@@ -93,6 +94,11 @@ void request(bool serialCode) {
   g_requestMs.store(now ? now : 1);
 }
 
+void requestButton() {
+  g_button.store(true);
+  request(false);
+}
+
 bool active() { return g_open.load(); }
 
 bool displayText(char code[wprov::kCodeLen + 1], uint32_t& remainingMs) {
@@ -144,6 +150,16 @@ void service(BleServer& ble, uint32_t now) {
   }
   if (!ble.running()) return;  // BLE is still coming up, try again next tick
   g_requestMs.store(0);
+
+  if (g_button.exchange(false)) {
+    g_pending.clear();
+    ble.openProvisioningEcdh();
+    g_window.open(now);
+    g_endMs.store(now + wprov::kWindowMs);
+    g_open.store(true);
+    Serial.println("[prov] window open (button)");
+    return;
+  }
 
   uint8_t rnd[wprov::kCodeLen];
   esp_fill_random(rnd, sizeof rnd);

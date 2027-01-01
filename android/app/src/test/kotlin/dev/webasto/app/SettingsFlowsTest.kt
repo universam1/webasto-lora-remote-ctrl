@@ -88,6 +88,26 @@ class SettingsFlowsTest {
     }
 
     @Test
+    fun theLightGetsTheBleKeyOnlyAndNeedsNoCode() = runBlocking {
+        val link = Link()
+        val connect: suspend () -> ProvOutcome = { ProvOutcome.Connected(link, Role.LIGHT) {} }
+        val r = runLightSetup(form(code = ""), connect)
+        assertTrue(r.ok)
+        assertEquals(listOf(0x30, 0x32), link.ops)
+        assertEquals(2, link.sent[0][2].toInt())
+        assertEquals(3 + 32, link.sent[0].size)
+    }
+
+    @Test
+    fun theLightWithoutAStoredKeyNeverConnectsAndClearNeedsNoCode() = runBlocking {
+        val r = runLightSetup(form(keys = false), { error("connected") })
+        assertEquals(listOf(Msg.NOTHING_ENTERED), texts(r))
+        val link = Link()
+        assertTrue(runLightClear({ ProvOutcome.Connected(link, Role.LIGHT) {} }).ok)
+        assertEquals(listOf(0x31, 0x32), link.ops)
+    }
+
+    @Test
     fun invalidInputNeverConnects() = runBlocking {
         val never: suspend (String) -> ProvOutcome = { error("connected") }
         val noCode = runSetup(form(code = ""), never)

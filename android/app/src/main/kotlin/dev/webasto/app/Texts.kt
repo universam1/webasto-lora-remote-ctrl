@@ -78,4 +78,5 @@ object Texts {
         "unknown packet" -> "Fahrten: unbekanntes Paket"
         else -> tripsFailed(reason)
     }
+    const val PAIR_CLOSED = "Einrichtungsfenster nicht offen"
 }
