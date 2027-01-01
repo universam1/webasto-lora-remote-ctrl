@@ -135,6 +135,39 @@ void hold_dims_up_then_down_and_stops_at_the_lowest_step() {
   TEST_ASSERT_TRUE(r.c.mode() == Mode::Manual);
 }
 
+void the_night_window_has_its_own_levels() {
+  Rig r;
+  TEST_ASSERT_FALSE(r.c.night());  // clock not set
+  r.c.setClock(23 * 60);
+  TEST_ASSERT_TRUE(r.c.night());
+  r.door = true;
+  r.run(3000);
+  TEST_ASSERT_EQUAL(1500, r.c.level());
+  r.door = false;
+  r.run(3000);
+  TEST_ASSERT_TRUE(set(r.c.settings, kNightCampLevel, 500));
+  r.press(100);
+  r.run(3000);
+  TEST_ASSERT_EQUAL(500, r.c.level());
+  Settings s;
+  TEST_ASSERT_TRUE(inNight(s, 22 * 60));
+  TEST_ASSERT_TRUE(inNight(s, 0));
+  TEST_ASSERT_FALSE(inNight(s, 7 * 60));
+  TEST_ASSERT_FALSE(inNight(s, 12 * 60));
+  TEST_ASSERT_TRUE(set(s, kNightStartMin, 7 * 60));
+  TEST_ASSERT_FALSE(inNight(s, 7 * 60));  // start == end: off
+}
+
+void the_clock_command_is_checked() {
+  uint32_t t = 0;
+  const uint8_t ok[] = {kSubClock, 0x00, 0xF1, 0x53, 0x65};  // 1700000000
+  TEST_ASSERT_TRUE(parseClock(ok, sizeof ok, t));
+  TEST_ASSERT_EQUAL_UINT32(1700000000u, t);
+  TEST_ASSERT_FALSE(parseClock(ok, sizeof ok - 1, t));
+  const uint8_t early[] = {kSubClock, 1, 0, 0, 0};
+  TEST_ASSERT_FALSE(parseClock(early, sizeof early, t));
+}
+
 uint32_t total(const uint32_t* w, size_t n, uint32_t& high) {
   uint32_t sum = 0;
   high = 0;
@@ -208,5 +241,7 @@ int main() {
   RUN_TEST(pulse_curve_is_monotonic_and_its_rate_stays_in_range);
   RUN_TEST(symbols_add_up_to_the_period);
   RUN_TEST(commands_and_settings_are_checked);
+  RUN_TEST(the_night_window_has_its_own_levels);
+  RUN_TEST(the_clock_command_is_checked);
   return UNITY_END();
 }

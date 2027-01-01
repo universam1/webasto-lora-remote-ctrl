@@ -13,6 +13,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,6 +24,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import webasto.protocol.Light
@@ -49,6 +51,15 @@ internal fun LightPage(c: SettingsController, session: DeviceSession?, state: Co
         var draft by remember { mutableStateOf<Float?>(null) }
         var edit by remember { mutableStateOf<LightSetting?>(null) }
 
+        // Every connection sets the light's clock, which the night window needs.
+        val hasNight = status?.hasNight == true
+        LaunchedEffect(ready && hasNight) {
+            if (ready && hasNight) {
+                val now = System.currentTimeMillis()
+                c.sendLight(Cmd.lightClock((now + TimeZone.getDefault().getOffset(now)) / 1000))
+            }
+        }
+
         WebastoCard {
             InfoRow(stringResource(R.string.settings_info_connection), connectionText(state))
             if (info != null && info.role != webasto.protocol.Role.LIGHT) Text(Say(Msg.WRONG_ROLE).text(), color = col.err)
@@ -64,14 +75,14 @@ internal fun LightPage(c: SettingsController, session: DeviceSession?, state: Co
         WebastoCard {
             Row(
                 full.heightIn(min = WebastoDims.buttonHeight).toggleable(status.on, enabled = enabled, role = Role.Switch) { on ->
-                    c.sendLight(Cmd.lightSet(if (on) status[LightSetting.CAMP_LEVEL] else 0))
+                    c.sendLight(Cmd.lightSet(if (on) status.campLevel else 0))
                 },
                 horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(stringResource(if (status.on) R.string.light_on else R.string.light_off), style = MaterialTheme.typography.titleMedium)
                 Switch(status.on, onCheckedChange = null, enabled = enabled, colors = webastoSwitchColors())
             }
-            val position = draft ?: lightPositionOf(if (status.on) status.level else status[LightSetting.CAMP_LEVEL])
+            val position = draft ?: lightPositionOf(if (status.on) status.level else status.campLevel)
             Text(stringResource(R.string.light_brightness, LightSetting.CAMP_LEVEL.format(lightLevelOf(position), dec)))
             Slider(
                 value = position, onValueChange = { draft = it }, enabled = enabled,
@@ -81,12 +92,13 @@ internal fun LightPage(c: SettingsController, session: DeviceSession?, state: Co
             SecondaryButton("100 %", full, enabled = enabled) { c.sendLight(Cmd.lightFull()) }
             if (status.doorOpen) MutedText(stringResource(if (status.doorBlocked) R.string.light_door_blocked else R.string.light_door_open))
             if (status.on) MutedText(stringResource(if (status.manual) R.string.light_mode_manual else R.string.light_mode_door))
+            if (status.night) MutedText(stringResource(R.string.light_night))
             LineText(c.lightLine)
         }
 
         WebastoCard {
             CardTitle(stringResource(R.string.light_settings))
-            for (s in LightSetting.entries) {
+            for (s in LightSetting.entries.filter { status.hasNight || it < LightSetting.NIGHT_START }) {
                 Row(full.heightIn(min = WebastoDims.buttonHeight).clickable(enabled = enabled, role = Role.Button) { edit = s }, verticalAlignment = Alignment.CenterVertically) {
                     InfoRow(stringResource(lightLabel(s)), lightValue(s, status[s], dec))
                 }
@@ -101,7 +113,7 @@ internal fun LightPage(c: SettingsController, session: DeviceSession?, state: Co
                 text = {
                     Field(
                         stringResource(R.string.light_range, lightValue(s, s.min, dec), lightValue(s, s.max, dec)), text,
-                        keyboard = KeyboardType.Decimal, error = value == null,
+                        keyboard = if (s.clock) KeyboardType.Text else KeyboardType.Decimal, error = value == null,
                     ) { text = it }
                 },
                 confirmButton = {
@@ -123,7 +135,8 @@ private fun lightValue(s: LightSetting, value: Int, dec: Char): String {
         LightSetting.MIN_PULSE_HZ -> " Hz"
         LightSetting.AWAKE_S -> " s"
         LightSetting.MIN_PULSE -> " × 50 ns"
-        LightSetting.GAMMA -> ""
+        LightSetting.NIGHT_DOOR_LEVEL, LightSetting.NIGHT_CAMP_LEVEL -> " %"
+        LightSetting.GAMMA, LightSetting.NIGHT_START, LightSetting.NIGHT_END -> ""
     }
     return s.format(value, dec) + unit
 }
@@ -139,4 +152,8 @@ private fun lightLabel(s: LightSetting) = when (s) {
     LightSetting.MIN_PULSE_HZ -> R.string.light_set_pulse_rate
     LightSetting.AWAKE_S -> R.string.light_set_awake
     LightSetting.MIN_PULSE -> R.string.light_set_min_pulse
+    LightSetting.NIGHT_START -> R.string.light_set_night_start
+    LightSetting.NIGHT_END -> R.string.light_set_night_end
+    LightSetting.NIGHT_DOOR_LEVEL -> R.string.light_set_night_door_level
+    LightSetting.NIGHT_CAMP_LEVEL -> R.string.light_set_night_camp_level
 }

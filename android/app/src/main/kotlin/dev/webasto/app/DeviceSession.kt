@@ -52,6 +52,7 @@ class Cmd(
         fun query() = Cmd(Proto.OP_QUERY) { Commands.query(it) }
         fun lightSet(level: Int) = Cmd(Proto.OP_LIGHT, level) { Commands.lightSet(it, level) }
         fun lightFull() = Cmd(Proto.OP_LIGHT) { Commands.lightFull(it) }
+        fun lightClock(localS: Long) = Cmd(Proto.OP_LIGHT) { Commands.lightClock(it, localS) }
         fun lightConfig(s: LightSetting, value: Int) = Cmd(Proto.OP_LIGHT, s.key, value) { Commands.lightConfig(it, s, value) }
         fun txPower(dbm: Int) = Cmd(Proto.OP_TX_POWER, dbm) { Commands.txPower(it, dbm) }
         fun txPowerAuto() = Cmd(Proto.OP_TX_POWER, 0) { Commands.txPowerAuto(it) }

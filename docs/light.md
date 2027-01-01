@@ -26,6 +26,10 @@ From forum posts, not checked against a VW schematic: the body control module J5
 | Manual | manual timeout | off |
 | Manual | off by button or app | off, also with the door open; the door acts again at the next opening |
 
+Night window: between settings 11 and 12 (default 22:00 to 7:00, local time) the door light and a short press use settings 13 and 14. The level is chosen when the light switches on; a light that is already on keeps it. Double click, dimming and the app slider work as by day. Equal start and end switch the window off.
+
+Clock: the app sets it every time the light page connects. It runs on through deep sleep and restarts, on the internal RC oscillator, and is lost when the supply is cut. Until the app connects again the day levels apply.
+
 Button: a short press toggles, a double click gives 100 %, holding dims up when off and down when on. Five quick clicks open the setup window. A press longer than 15 s is ignored until the button is released, and a command from the app ends a running dim. Dimming stops at the lowest step. After a power-on an open door does not switch the light.
 
 ## Settings
@@ -44,6 +48,10 @@ Stored in NVS (namespace `light`). Changed over BLE.
 | 8 | Lowest pulse rate | Hz | 100..1000 | 300 |
 | 9 | Awake time with the light off | s | 10..600 | 120 |
 | 10 | Pulse width of the lowest level | 50 ns | 1..500 | 1 |
+| 11 | Night from | minute of the day | 0..1439 | 1320 |
+| 12 | Night until | minute of the day | 0..1439 | 420 |
+| 13 | Door brightness at night | 0.01 % | 1..10000 | 1500 |
+| 14 | Camping brightness at night | 0.01 % | 1..10000 | 1500 |
 
 ## Output
 
@@ -59,8 +67,9 @@ Name `Webasto-LT-XXXX`, Info role 2. Command `0x40 [cmdId][sub]...`:
 | 2 | none | toggle |
 | 3 | none | 100 % |
 | 4 | `[key u8][value u16]` | change a setting |
+| 5 | `[local time u32]` | set the clock: seconds since 1970 in the phone's time zone |
 
-Status (53 bytes, own layout): `[0]` version 1, `[1]` b0 on, b1 door open, b2 manual, b3 door blocked, `[2..3]` level, `[4..23]` the settings as u16 in key order. Update over BLE: role byte 3, image `light.bin`.
+Status (53 bytes, own layout): `[0]` version 1, `[1]` b0 on, b1 door open, b2 manual, b3 door blocked, b4 night, `[2..3]` level, `[4..31]` the settings as u16 in key order. Update over BLE: role byte 3, image `light.bin`.
 
 ## Setup
 

@@ -296,4 +296,9 @@
     <string name="light_set_pulse_rate">Lowest pulse rate</string>
     <string name="light_set_awake">Awake time with the light off</string>
     <string name="light_set_min_pulse">Pulse width of the lowest level</string>
+    <string name="light_night">Night window active</string>
+    <string name="light_set_night_start">Night from</string>
+    <string name="light_set_night_end">Night until</string>
+    <string name="light_set_night_door_level">Door brightness at night</string>
+    <string name="light_set_night_camp_level">Camping brightness at night</string>
 </resources>

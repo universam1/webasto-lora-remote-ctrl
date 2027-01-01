@@ -7,6 +7,7 @@
 #include <driver/rmt_tx.h>
 #include <esp_mac.h>
 #include <esp_sleep.h>
+#include <sys/time.h>
 
 #include "ble_name.h"
 #include "ble_server.h"
@@ -44,8 +45,8 @@ void loadSettings() {
   Preferences p;
   if (!p.begin("light", true)) return;
   lt::Settings s;
-  if (p.getBytesLength("cfg") == sizeof(s.v) && p.getBytes("cfg", s.v, sizeof(s.v)) == sizeof(s.v) && lt::valid(s))
-    g_light.settings = s;
+  const size_t len = p.getBytesLength("cfg");  // shorter from an older firmware: the rest keeps its default
+  if (len && len <= sizeof(s.v) && p.getBytes("cfg", s.v, len) == len && lt::valid(s)) g_light.settings = s;
   p.end();
 }
 
@@ -115,7 +116,20 @@ bool provideStatus(uint8_t out[ble::kStatusLen]) {
   return true;
 }
 
+// The system clock holds local time. It runs on through deep sleep and is lost with the supply.
+void readClock() {
+  const time_t t = time(nullptr);
+  g_light.setClock((uint32_t)t >= lt::kMinClock ? (int32_t)((t % 86400) / 60) : -1);
+}
+
 uint8_t handleLight(uint8_t, const uint8_t* args, size_t n) {
+  uint32_t localS = 0;
+  if (lt::parseClock(args, n, localS)) {
+    const struct timeval tv = {(time_t)localS, 0};
+    settimeofday(&tv, nullptr);
+    readClock();
+    return (uint8_t)wh::CmdResult::Ok;
+  }
   bool changed = false;
   if (!lt::command(g_light, millis(), args, n, changed)) return (uint8_t)wh::CmdResult::Unsupported;
   if (changed && !storeSettings()) return (uint8_t)wh::CmdResult::NotAdopted;
@@ -163,6 +177,7 @@ void setup() {
 
   // After a power-on an open door does not switch the light; after a wake-up the stored flag decides.
   g_light.begin(millis(), woke ? g_doorBlocked && doorRaw() : doorRaw());
+  readClock();
   // The press that woke the chip counts, even when it is already released.
   if (wokeByButton && !buttonRaw()) {
     const uint32_t now = millis();
@@ -188,6 +203,7 @@ void setup() {
 
 void loop() {
   const uint32_t now = millis();
+  readClock();
   g_light.tick(now, doorRaw(), buttonRaw());
   applyOutput();
   if (g_light.takePairRequest()) prov::requestButton();

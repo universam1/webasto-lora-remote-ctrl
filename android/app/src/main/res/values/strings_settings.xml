@@ -296,4 +296,9 @@
     <string name="light_set_pulse_rate">Niedrigste Pulsrate</string>
     <string name="light_set_awake">Wachzeit bei Licht aus</string>
     <string name="light_set_min_pulse">Pulsbreite der kleinsten Stufe</string>
+    <string name="light_night">Nachtfenster aktiv</string>
+    <string name="light_set_night_start">Nacht ab</string>
+    <string name="light_set_night_end">Nacht bis</string>
+    <string name="light_set_night_door_level">Helligkeit Tür nachts</string>
+    <string name="light_set_night_camp_level">Helligkeit Camping nachts</string>
 </resources>

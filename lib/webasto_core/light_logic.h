@@ -24,7 +24,7 @@ constexpr uint16_t kDimFine = 25;
 
 // Settings, in the order of their keys 1..kSettingCount (BLE CONFIG and status).
 struct Settings {
-  uint16_t v[10] = {3000, 3000, 2000, 2000, 28, 10, 120, 300, 120, 1};
+  uint16_t v[14] = {3000, 3000, 2000, 2000, 28, 10, 120, 300, 120, 1, 22 * 60, 7 * 60, 1500, 1500};
 };
 enum Key : uint8_t {
   kDoorLevel = 1,   // 0.01 %
@@ -36,11 +36,15 @@ enum Key : uint8_t {
   kManualTimeoutMin,
   kPulseHz,  // lowest pulse rate
   kAwakeS,  // stays awake this long after the last activity with the light off
-  kMinPulse  // pulse width of the lowest level in RMT ticks (50 ns), calibrates the lowest visible step
+  kMinPulse,  // pulse width of the lowest level in RMT ticks (50 ns), calibrates the lowest visible step
+  kNightStartMin,  // local minute of the day; start == end switches the night window off
+  kNightEndMin,
+  kNightDoorLevel,
+  kNightCampLevel
 };
-constexpr uint8_t kSettingCount = 10;
-constexpr uint16_t kMin[kSettingCount] = {1, 1, 0, 0, 10, 1, 1, 100, 10, 1};
-constexpr uint16_t kMax[kSettingCount] = {10000, 10000, 5000, 5000, 50, 120, 720, 1000, 600, 500};
+constexpr uint8_t kSettingCount = 14;
+constexpr uint16_t kMin[kSettingCount] = {1, 1, 0, 0, 10, 1, 1, 100, 10, 1, 0, 0, 1, 1};
+constexpr uint16_t kMax[kSettingCount] = {10000, 10000, 5000, 5000, 50, 120, 720, 1000, 600, 500, 1439, 1439, 10000, 10000};
 
 inline uint16_t get(const Settings& s, Key k) { return s.v[k - 1]; }
 inline bool set(Settings& s, uint8_t key, uint16_t value) {
@@ -52,6 +56,13 @@ inline bool valid(const Settings& s) {
   for (uint8_t i = 0; i < kSettingCount; ++i)
     if (s.v[i] < kMin[i] || s.v[i] > kMax[i]) return false;
   return true;
+}
+
+// True inside the window [start, end), which may span midnight. minute < 0: the clock is not set.
+inline bool inNight(const Settings& s, int32_t minute) {
+  const int32_t from = get(s, kNightStartMin), to = get(s, kNightEndMin);
+  if (minute < 0 || from == to) return false;
+  return from < to ? minute >= from && minute < to : minute >= from || minute < to;
 }
 
 // Output as pulse frequency and width modulation, in RMT ticks. The duty follows the gamma curve; the pulse width is
@@ -122,6 +133,10 @@ class Controller {
     activity_ = now;
   }
 
+  // Local minute of the day, -1 while the clock is not set.
+  void setClock(int32_t minute) { minute_ = minute; }
+  bool night() const { return inNight(settings, minute_); }
+
   // Raw inputs, true = door open / button pressed. Call every few ms.
   void tick(uint32_t now, bool doorRaw, bool buttonRaw) {
     now_ = now;
@@ -156,7 +171,7 @@ class Controller {
 
   void toggle(uint32_t now) {
     if (mode_ == Mode::Off)
-      manual(now, get(settings, kCampLevel), get(settings, kCampFadeMs));
+      manual(now, get(settings, night() ? kNightCampLevel : kCampLevel), get(settings, kCampFadeMs));
     else
       off(now);
   }
@@ -208,7 +223,7 @@ class Controller {
         mode_ = Mode::Door;
         since_ = now;
         fadeMs_ = get(settings, kDoorFadeMs);
-        fadeTo(now, get(settings, kDoorLevel), fadeMs_);
+        fadeTo(now, get(settings, night() ? kNightDoorLevel : kDoorLevel), fadeMs_);
       }
     } else {
       blocked_ = false;
@@ -312,6 +327,7 @@ class Controller {
   Input door_, button_;
   uint32_t now_ = 0, releaseAt_ = 0, blinkStart_ = 0;
   uint8_t clicks_ = 0;
+  int32_t minute_ = -1;
   bool pair_ = false, blinking_ = false;
   Mode mode_ = Mode::Off;
   uint16_t level_ = 0, target_ = 0, from_ = 0;
@@ -321,7 +337,15 @@ class Controller {
 };
 
 // OP_LIGHT args: [sub u8][...]
-enum Sub : uint8_t { kSubSet = 1, kSubToggle = 2, kSubFull = 3, kSubConfig = 4 };
+enum Sub : uint8_t { kSubSet = 1, kSubToggle = 2, kSubFull = 3, kSubConfig = 4, kSubClock = 5 };
+constexpr uint32_t kMinClock = 1700000000u;  // an earlier system time means the clock was never set
+
+// [kSubClock][local time u32 LE, seconds since 1970 in the phone's time zone]
+inline bool parseClock(const uint8_t* a, size_t n, uint32_t& localS) {
+  if (!a || n != 5 || a[0] != kSubClock) return false;
+  localS = (uint32_t)a[1] | ((uint32_t)a[2] << 8) | ((uint32_t)a[3] << 16) | ((uint32_t)a[4] << 24);
+  return localS >= kMinClock;
+}
 
 // true when the command was valid. configChanged: the settings must be stored.
 inline bool command(Controller& c, uint32_t now, const uint8_t* a, size_t n, bool& configChanged) {
@@ -354,14 +378,14 @@ inline bool command(Controller& c, uint32_t now, const uint8_t* a, size_t n, boo
 }
 
 // Status frame of the light (replaces the heater layout for ble::RoleLight):
-// [0] version 1, [1] b0 light on, b1 door open, b2 manual, b3 door blocked, [2..3] level u16 LE,
-// [4..23] the settings as u16 LE in key order, rest 0.
+// [0] version 1, [1] b0 light on, b1 door open, b2 manual, b3 door blocked, b4 night, [2..3] level u16 LE,
+// [4..31] the settings as u16 LE in key order, rest 0.
 inline void buildStatus(const Controller& c, uint8_t* out, size_t n) {
   for (size_t i = 0; i < n; ++i) out[i] = 0;
   if (n < 4 + 2u * kSettingCount) return;
   out[0] = 1;
   out[1] = (uint8_t)((c.mode() != Mode::Off ? 1 : 0) | (c.doorOpen() ? 2 : 0) | (c.mode() == Mode::Manual ? 4 : 0) |
-                     (c.doorBlocked() ? 8 : 0));
+                     (c.doorBlocked() ? 8 : 0) | (c.night() ? 16 : 0));
   out[2] = (uint8_t)c.level();
   out[3] = (uint8_t)(c.level() >> 8);
   for (uint8_t i = 0; i < kSettingCount; ++i) {

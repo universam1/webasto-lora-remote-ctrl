@@ -132,6 +132,10 @@ object Commands {
     fun lightToggle(cmdId: Int): ByteArray = frame(Proto.OP_LIGHT, cmdId, Light.SUB_TOGGLE)
     fun lightFull(cmdId: Int): ByteArray = frame(Proto.OP_LIGHT, cmdId, Light.SUB_FULL)
 
+    // Local time for the night window: seconds since 1970 in the phone's time zone.
+    fun lightClock(cmdId: Int, localS: Long): ByteArray =
+        frame(Proto.OP_LIGHT, cmdId, Light.SUB_CLOCK, *IntArray(4) { (localS ushr (8 * it)).toInt() and 255 })
+
     fun lightConfig(cmdId: Int, setting: LightSetting, value: Int): ByteArray {
         require(value in setting.min..setting.max) { "invalid ${setting.name} $value" }
         return frame(Proto.OP_LIGHT, cmdId, Light.SUB_CONFIG, setting.key, value and 255, value shr 8)

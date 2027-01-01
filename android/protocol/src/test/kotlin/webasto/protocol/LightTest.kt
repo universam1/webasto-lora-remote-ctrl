@@ -12,10 +12,12 @@ import kotlin.test.assertTrue
 class LightTest {
     private fun bytes(vararg v: Int) = ByteArray(v.size) { v[it].toByte() }
 
+    private val defaults = listOf(3000, 3000, 2000, 2000, 28, 10, 120, 300, 120, 1, 1320, 420, 1500, 1500)
+
     // The firmware defaults (light_logic.h Settings) in a 53 byte frame, on, manual, level 2500.
     private val frame = ByteArray(53).also { b ->
         bytes(1, 0x05, 0xC4, 0x09).copyInto(b)
-        listOf(3000, 3000, 2000, 2000, 28, 10, 120, 300, 120, 1).forEachIndexed { i, v ->
+        defaults.forEachIndexed { i, v ->
             b[4 + 2 * i] = v.toByte()
             b[5 + 2 * i] = (v shr 8).toByte()
         }
@@ -27,7 +29,10 @@ class LightTest {
         assertTrue(s.on && s.manual)
         assertFalse(s.doorOpen || s.doorBlocked)
         assertEquals(2500, s.level)
-        assertEquals(listOf(3000, 3000, 2000, 2000, 28, 10, 120, 300, 120, 1), LightSetting.entries.map { s[it] })
+        assertEquals(defaults, LightSetting.entries.map { s[it] })
+        assertTrue(s.hasNight)
+        assertEquals(3000, s.campLevel)
+        assertEquals(1500, assertNotNull(parseLightStatus(frame.copyOf().also { it[1] = 0x10 })).campLevel)
         val door = assertNotNull(parseLightStatus(frame.copyOf().also { it[1] = 0x0A }))
         assertTrue(door.doorOpen && door.doorBlocked)
         assertFalse(door.on || door.manual)
@@ -45,6 +50,7 @@ class LightTest {
         assertContentEquals(bytes(0x40, 7, 1, 0, 0), Commands.lightSet(7, 0))
         assertContentEquals(bytes(0x40, 7, 2), Commands.lightToggle(7))
         assertContentEquals(bytes(0x40, 7, 3), Commands.lightFull(7))
+        assertContentEquals(bytes(0x40, 7, 5, 0x00, 0xF1, 0x53, 0x65), Commands.lightClock(7, 1700000000L))
         assertContentEquals(bytes(0x40, 7, 4, 10, 0xF4, 0x01), Commands.lightConfig(7, LightSetting.MIN_PULSE, 500))
         assertFailsWith<IllegalArgumentException> { Commands.lightSet(7, 10001) }
         assertFailsWith<IllegalArgumentException> { Commands.lightConfig(7, LightSetting.GAMMA, 9) }
@@ -61,6 +67,9 @@ class LightTest {
         assertEquals(28, LightSetting.GAMMA.parse("2.8"))
         for (bad in listOf("", "0", "100.01", "0.001", "-1", "1e1", "x")) assertNull(LightSetting.DOOR_LEVEL.parse(bad), bad)
         assertNull(LightSetting.MIN_PULSE_HZ.parse("99"))
+        assertEquals("7:05", LightSetting.NIGHT_END.format(425))
+        assertEquals(1320, LightSetting.NIGHT_START.parse("22:00"))
+        for (bad in listOf("24:00", "7", "7:60")) assertNull(LightSetting.NIGHT_START.parse(bad), bad)
     }
 
     @Test
