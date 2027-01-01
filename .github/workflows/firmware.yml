@@ -59,22 +59,33 @@ jobs:
 
   build:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [sender, receiver, receiver_wbus, light]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-      - uses: actions/cache@v6
+      # One toolchain cache per chip. Only main saves it: the repo has 10 GB of cache in total.
+      - uses: actions/cache/restore@v6
+        id: pio
         with:
           path: ~/.platformio
-          key: pio-idf-${{ hashFiles('platformio.ini', 'sdkconfig.defaults') }}
+          key: pio-idf-${{ matrix.env == 'light' && 'c3' || 'esp32' }}-${{ hashFiles('platformio.ini', 'sdkconfig.defaults') }}
+      # SCons object cache. It hits because the shallow checkout gives a constant FW_VERSION.
       - uses: actions/cache@v6
         with:
-          path: ~/.cache/ccache
-          key: ccache-idf-${{ runner.os }}-${{ github.sha }}
-          restore-keys: ccache-idf-${{ runner.os }}-
-      - run: sudo apt-get install -y ccache
+          path: ~/.cache/pio-build
+          key: scons-${{ matrix.env }}-${{ github.sha }}
+          restore-keys: scons-${{ matrix.env }}-
       - run: pip install platformio
-      - run: pio run -e sender -e receiver -e receiver_wbus -e light
+      - run: pio run -e ${{ matrix.env }}
         env:
-          IDF_CCACHE_ENABLE: "1"
+          PLATFORMIO_BUILD_CACHE_DIR: /home/runner/.cache/pio-build
+      - uses: actions/cache/save@v6
+        if: github.ref == 'refs/heads/main' && steps.pio.outputs.cache-hit != 'true' && (matrix.env == 'receiver' || matrix.env == 'light')
+        with:
+          path: ~/.platformio
+          key: ${{ steps.pio.outputs.cache-primary-key }}
