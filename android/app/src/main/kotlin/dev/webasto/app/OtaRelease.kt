@@ -97,7 +97,11 @@ object OtaRelease {
     const val JSON_DEADLINE_MS = 30_000L
     const val IMAGE_DEADLINE_MS = 120_000L
 
-    fun roleName(role: Int): String = if (role == Ota.ROLE_SENDER) "sender" else "receiver"
+    fun roleName(role: Int): String = when (role) {
+        Ota.ROLE_SENDER -> "sender"
+        Ota.ROLE_LIGHT -> "light"
+        else -> "receiver"
+    }
 
     // The asset of the role: the image as the build makes it.
     fun fileName(role: Int): String = roleName(role) + ".bin"
@@ -159,7 +163,7 @@ class GithubOtaSource(
         val sumsUrl = urls[OtaRelease.SUMS] ?: throw OtaFetchException(OtaFetch.NO_PACKAGE, "no ${OtaRelease.SUMS}")
         val sums = text(sumsUrl, "application/octet-stream")
         val entries = HashMap<Int, OtaEntry>()
-        for (role in listOf(Ota.ROLE_RECEIVER, Ota.ROLE_SENDER)) {
+        for (role in listOf(Ota.ROLE_RECEIVER, Ota.ROLE_SENDER, Ota.ROLE_LIGHT)) {
             val file = OtaRelease.fileName(role)
             if (urls[file] == null) continue
             val sum = AppRelease.sumOf(sums, file) ?: throw OtaFetchException(OtaFetch.BAD_SUMS, "no hash of $file")

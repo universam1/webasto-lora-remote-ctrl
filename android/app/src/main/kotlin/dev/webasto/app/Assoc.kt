@@ -2,10 +2,10 @@ package dev.webasto.app
 
 import android.content.Context
 
-enum class UnitRole { RECEIVER, SENDER }
+enum class UnitRole { RECEIVER, SENDER, LIGHT }
 
 // The CDM associations: the receiver (keys "id" and "address", unchanged) and optionally the sender ("senderId",
-// "senderAddress"). Only the receiver starts visits. Shared preferences are excluded by the backup rules: an
+// "senderAddress") and the light ("lightId", "lightAddress"). Only the receiver starts visits. Shared preferences are excluded by the backup rules: an
 // association does not survive a restore.
 object Assoc {
     private fun prefs(c: Context) = c.getSharedPreferences("assoc", Context.MODE_PRIVATE)
@@ -34,5 +34,21 @@ object Assoc {
         prefs(c).edit().remove("senderId").remove("senderAddress").commit()
     }
 
-    fun addressOf(c: Context, role: UnitRole): String? = if (role == UnitRole.RECEIVER) address(c) else senderAddress(c)
+    fun lightId(c: Context): Int = prefs(c).getInt("lightId", -1)
+
+    fun lightAddress(c: Context): String? = prefs(c).getString("lightAddress", null)
+
+    fun saveLight(c: Context, id: Int, address: String) {
+        prefs(c).edit().putInt("lightId", id).putString("lightAddress", address.uppercase()).commit()
+    }
+
+    fun clearLight(c: Context) {
+        prefs(c).edit().remove("lightId").remove("lightAddress").commit()
+    }
+
+    fun addressOf(c: Context, role: UnitRole): String? = when (role) {
+        UnitRole.RECEIVER -> address(c)
+        UnitRole.SENDER -> senderAddress(c)
+        UnitRole.LIGHT -> lightAddress(c)
+    }
 }

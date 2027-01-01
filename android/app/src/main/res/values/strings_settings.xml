@@ -43,7 +43,7 @@
     <!-- Gerät -->
     <string name="settings_device">Geräte</string>
     <string name="settings_device_demo">Demo-Modus aktiv: die Werte sind Beispieldaten.</string>
-    <string name="settings_device_hint">Der Receiver sitzt im Fahrzeug, der Sender ist die Fernbedienung, die über Funk mit dem Fahrzeug spricht. Beide werden einmal zugeordnet, danach verbindet sich die App von selbst. Zum Wechseln in der Liste unter „Am Gerät“ Receiver oder Sender wählen.</string>
+    <string name="settings_device_hint">Der Receiver sitzt im Fahrzeug, der Sender ist die Fernbedienung, die über Funk mit dem Fahrzeug spricht, das Licht ist optional. Jedes Gerät wird einmal zugeordnet, danach verbindet sich die App von selbst. Zum Wechseln in der Liste unter „Am Gerät“ das Gerät wählen.</string>
     <string name="settings_unit_receiver">Receiver (Fahrzeug)</string>
     <string name="settings_unit_sender">Sender (Fernbedienung)</string>
     <string name="settings_role_receiver">Receiver</string>
@@ -154,7 +154,7 @@
 
     <!-- Meldungen -->
     <string name="settings_msg_plain">%1$s</string>
-    <string name="settings_msg_code_missing">Einrichtungscode fehlt: am Gerät im Menü Einrichten starten und den Code vom Display eintragen</string>
+    <string name="settings_msg_code_missing">Einrichtungscode fehlt: am Gerät im Menü Einrichten starten und den Code vom Display eintragen (Licht: Code vom seriellen Anschluss)</string>
     <string name="settings_msg_code_chars">Einrichtungscode: ungültig sind %1$s (erlaubt: A bis Z ohne I und O, 2 bis 9)</string>
     <string name="settings_msg_code_length">Einrichtungscode: %1$d von %2$d Zeichen</string>
     <string name="settings_msg_nothing_entered">Nichts zu senden: unter Zugang zuerst eine Passphrase speichern.</string>
@@ -175,7 +175,7 @@
     <string name="settings_msg_apply_failed">Übernehmen fehlgeschlagen: %1$s</string>
     <string name="settings_msg_unconfirmed_setup">Keine Bestätigung vom Gerät. Es hat möglicherweise neu gestartet, die Werte sind dann übernommen.</string>
     <string name="settings_msg_setup_done">Fertig. Das Gerät startet neu.</string>
-    <string name="settings_msg_clear_done">Alles gelöscht. Das Gerät startet neu, ohne Schlüssel. Zum Verbinden neu einrichten (am Gerät im Menü „Einrichten“).</string>
+    <string name="settings_msg_clear_done">Alles gelöscht. Das Gerät startet neu, ohne Schlüssel. Zum Verbinden neu einrichten (am Gerät im Menü „Einrichten“, beim Licht mit dem Konsolenbefehl prov).</string>
     <string name="settings_msg_device_busy">Gerät beschäftigt (Heizung läuft oder Einrichtung offen). Später erneut versuchen.</string>
     <string name="settings_msg_not_connected">Nicht verbunden.</string>
     <string name="settings_msg_connect_first_send">Erst verbinden, dann senden.</string>
@@ -183,7 +183,7 @@
     <string name="settings_msg_no_key">Keine Passphrase gespeichert.</string>
     <string name="settings_msg_wrong_role">Das Gerät meldet eine andere Rolle als die Zuordnung. Zuordnung prüfen.</string>
     <string name="settings_msg_assoc_sender_done">Sender zugeordnet.</string>
-    <string name="settings_msg_assoc_is_receiver">Dieses Gerät ist schon als Receiver zugeordnet. Bitte den Sender wählen (Webasto-TX-…).</string>
+    <string name="settings_msg_assoc_is_receiver">Dieses Gerät ist schon als Receiver oder Licht zugeordnet. Bitte den Sender wählen (Webasto-TX-…).</string>
     <string name="settings_msg_keys_forgotten">Schlüssel vergessen. Ohne Passphrase lässt das Gerät keine Verbindung zu.</string>
     <string name="settings_msg_log_unavailable">Log nicht verfügbar. Das Gerät braucht die Firmware 2.15 oder neuer.</string>
     <string name="settings_msg_victron_sending">Sende den Victron-Key …</string>
@@ -260,4 +260,39 @@
     <string name="bulk_results">Ergebnisse</string>
     <string name="bulk_hint">Schickt je Lauf 262144 Byte an die gewählte Einheit. Zeilen: MTU angefragt, ausgehandelt, Nutzdaten je Frame, Fenster, Priorität (B/H), Modus, kB/s, Zeiten des Geräts, NAKs, CRC. Ohne Bildschirm per adb: --ez bulktest true --es bulkmatrix quick|full.</string>
 
+    <!-- Licht -->
+    <string name="settings_role_light">Licht</string>
+    <string name="settings_unit_light">Licht (Innenraum)</string>
+    <string name="settings_light_associated">Licht zugeordnet: %1$s</string>
+    <string name="settings_light_not_associated">Kein Licht zugeordnet.</string>
+    <string name="settings_light_associate">Licht zuordnen</string>
+    <string name="settings_light_associate_again">Licht neu zuordnen</string>
+    <string name="settings_light_forget">Licht-Zuordnung entfernen</string>
+    <string name="settings_msg_assoc_light_done">Licht zugeordnet.</string>
+    <string name="settings_msg_assoc_not_light">Dieses Gerät ist schon als Receiver oder Sender zugeordnet. Bitte das Licht wählen (Webasto-LT-…).</string>
+    <string name="settings_setup_intro_light">Neues Licht: zuerst unter Geräte zuordnen und auswählen. Das Licht hat kein Display: ohne Schlüssel gibt es den Code nach dem Einschalten der Versorgung am USB-Anschluss (seriell) aus, sonst nach dem Konsolenbefehl prov. Den Code unten eintragen.</string>
+    <string name="settings_setup_code_light">Einrichtungscode (10 Zeichen vom seriellen Anschluss, Groß- und Kleinschreibung egal)</string>
+    <string name="settings_clear_text_light">Alle gespeicherten Schlüssel werden vom Licht gelöscht. Es startet neu und hat danach keine Schlüssel. Erreichbar ist es dann nur über eine neue Einrichtung (Code vom seriellen Anschluss).</string>
+    <string name="light_title">Innenlicht</string>
+    <string name="light_summary">Ein, Aus, Helligkeit, Einstellungen</string>
+    <string name="light_asleep">Das ausgeschaltete Licht schläft und ist dann nicht erreichbar. Zuerst mit dem Taster oder der Tür wecken, dann verbinden.</string>
+    <string name="light_on">Ein</string>
+    <string name="light_off">Aus</string>
+    <string name="light_brightness">Helligkeit %1$s %%</string>
+    <string name="light_door_open">Tür offen</string>
+    <string name="light_door_blocked">Tür offen, schaltet erst nach dem Schließen wieder</string>
+    <string name="light_mode_manual">Von Hand eingeschaltet</string>
+    <string name="light_mode_door">Türlicht</string>
+    <string name="light_settings">Einstellungen</string>
+    <string name="light_range">%1$s bis %2$s</string>
+    <string name="light_set_door_level">Helligkeit Türlicht</string>
+    <string name="light_set_camp_level">Helligkeit Camping</string>
+    <string name="light_set_door_fade">Überblenden Türlicht</string>
+    <string name="light_set_camp_fade">Überblenden Camping</string>
+    <string name="light_set_gamma">Gamma</string>
+    <string name="light_set_door_timeout">Abschaltzeit Türlicht</string>
+    <string name="light_set_manual_timeout">Abschaltzeit von Hand</string>
+    <string name="light_set_pulse_rate">Niedrigste Pulsrate</string>
+    <string name="light_set_awake">Wachzeit bei Licht aus</string>
+    <string name="light_set_min_pulse">Pulsbreite der kleinsten Stufe</string>
 </resources>

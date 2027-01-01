@@ -268,7 +268,7 @@ class MainActivity : ComponentActivity() {
         try {
             assocHandled = false
             val cdm = getSystemService(CompanionDeviceManager::class.java)
-            cdm.associate(Pairing.request(), mainExecutor, object : CompanionDeviceManager.Callback() {
+            cdm.associate(Pairing.request(UnitRole.RECEIVER), mainExecutor, object : CompanionDeviceManager.Callback() {
                 override fun onAssociationPending(intentSender: IntentSender) = launch(intentSender)
                 override fun onAssociationCreated(associationInfo: AssociationInfo) = onAssociated(associationInfo)
                 override fun onFailure(error: CharSequence?) = message(getString(R.string.settings_associate_failed_why, error))

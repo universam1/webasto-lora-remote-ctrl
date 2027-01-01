@@ -14,6 +14,8 @@ on:
       - 'tools/**'
       - 'platformio.ini'
       - 'sdkconfig.defaults'
+      - 'sdkconfig.light_defaults'
+      - 'partitions_4mb.csv'
       - 'CMakeLists.txt'
       - 'partitions_16mb.csv'
       - '.github/workflows/firmware.yml'
@@ -26,6 +28,8 @@ on:
       - 'tools/**'
       - 'platformio.ini'
       - 'sdkconfig.defaults'
+      - 'sdkconfig.light_defaults'
+      - 'partitions_4mb.csv'
       - 'CMakeLists.txt'
       - 'partitions_16mb.csv'
       - '.github/workflows/firmware.yml'
@@ -71,6 +75,6 @@ jobs:
           restore-keys: ccache-idf-${{ runner.os }}-
       - run: sudo apt-get install -y ccache
       - run: pip install platformio
-      - run: pio run -e sender -e receiver -e receiver_wbus
+      - run: pio run -e sender -e receiver -e receiver_wbus -e light
         env:
           IDF_CCACHE_ENABLE: "1"

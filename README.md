@@ -60,6 +60,7 @@ Host unit tests need no hardware: `tools/run_native_tests.sh`. The Android tests
 | Vehicle signals, overrun, BAP | [docs/can/komfort.md](docs/can/komfort.md) |
 | W-BUS transport and bench simulator | [docs/wbus.md](docs/wbus.md) |
 | BLE service, authentication, Android app | [docs/ble.md](docs/ble.md) |
+| Ambient light (third device) | [docs/light.md](docs/light.md) |
 | MQTT relay by the app and the Home Assistant entities | [docs/mqtt-ha.md](docs/mqtt-ha.md) |
 | Pins, board, CAN module, dashboard case | [docs/hw/](docs/hw/README.md) |
 | Planned work and open questions | [docs/ideas.md](docs/ideas.md) |

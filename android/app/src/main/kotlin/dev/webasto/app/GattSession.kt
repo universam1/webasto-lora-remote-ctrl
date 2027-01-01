@@ -46,6 +46,9 @@ import webasto.protocol.Timing
 import webasto.protocol.TripFeed
 import webasto.protocol.TripReader
 import webasto.protocol.Info
+import webasto.protocol.LightStatus
+import webasto.protocol.Role
+import webasto.protocol.parseLightStatus
 import webasto.protocol.isCompatibleProfile
 import webasto.protocol.parseBulkNote
 import webasto.protocol.parseResult
@@ -117,6 +120,7 @@ class GattSession(
     private val _state = MutableStateFlow<ConnState>(ConnState.Disconnected())
     private val _info = MutableStateFlow<Info?>(null)
     private val _status = MutableStateFlow<StatusSample?>(null)
+    private val _light = MutableStateFlow<LightStatus?>(null)
     private val _busy = MutableStateFlow(false)
     private val _log = MutableSharedFlow<String>(extraBufferCapacity = 512, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     private val logStream = LogStream()
@@ -124,6 +128,7 @@ class GattSession(
     override val state: StateFlow<ConnState> get() = _state
     override val info: StateFlow<Info?> get() = _info
     override val status: StateFlow<StatusSample?> get() = _status
+    override val light: StateFlow<LightStatus?> get() = _light
     override val busy: StateFlow<Boolean> get() = _busy
     override val logLines: SharedFlow<String> get() = _log
     override fun logSnapshot(): List<String> = logStream.lines()
@@ -349,7 +354,12 @@ class GattSession(
             return
         }
         when (n) {
-            Proto.CHR_STATUS -> parseStatus(pt)?.let { _status.value = StatusSample(it, clock()) } ?: log("STATUS unreadable")
+            // The light has its own layout under the same version byte: never read it as a heater status.
+            Proto.CHR_STATUS -> if (_info.value?.role == Role.LIGHT) {
+                parseLightStatus(pt)?.let { _light.value = it } ?: log("STATUS unreadable")
+            } else {
+                parseStatus(pt)?.let { _status.value = StatusSample(it, clock()) } ?: log("STATUS unreadable")
+            }
             Proto.CHR_RESULT -> parseResult(pt)?.let { handleResult(it) }
             Proto.CHR_HISTORY -> histSink?.trySend(pt)
             Proto.CHR_LOG -> logStream.push(pt).forEach { _log.tryEmit(it) }

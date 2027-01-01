@@ -113,6 +113,8 @@ class BleServer {
   void setVictronHandler(ProvHandler h) { victronHandler_ = h; }
   // Receiver only: OP_CONSOLE, same signature (op, ASCII command). Without it the op is Unsupported.
   void setConsoleHandler(ProvHandler h) { consoleHandler_ = h; }
+  // Light only: OP_LIGHT, same signature.
+  void setLightHandler(ProvHandler h) { lightHandler_ = h; }
   // Receiver only: log source. src() copies up to max bytes of whole lines into out and returns the count;
   // enable(true/false) is called when the first client subscribes / the last one leaves. Owner task.
   using LogSource = size_t (*)(uint8_t* out, size_t max);
@@ -221,6 +223,7 @@ class BleServer {
   ProvHandler netHandler_ = nullptr;
   ProvHandler victronHandler_ = nullptr;
   ProvHandler consoleHandler_ = nullptr;
+  ProvHandler lightHandler_ = nullptr;
   LogSource logSrc_ = nullptr;
   LogEnable logEn_ = nullptr;
   uint8_t logBuf_[224];   // chunk waiting for a retry

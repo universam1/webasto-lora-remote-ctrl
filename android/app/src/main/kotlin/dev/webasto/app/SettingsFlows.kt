@@ -56,6 +56,8 @@ enum class Msg(@StringRes val id: Int, val argc: Int = 0) {
     WRONG_ROLE(R.string.settings_msg_wrong_role),
     ASSOC_FAILED(R.string.settings_associate_failed_why, 1),
     ASSOC_SENDER_DONE(R.string.settings_msg_assoc_sender_done),
+    ASSOC_LIGHT_DONE(R.string.settings_msg_assoc_light_done),
+    ASSOC_NOT_LIGHT(R.string.settings_msg_assoc_not_light),
     ASSOC_IS_RECEIVER(R.string.settings_msg_assoc_is_receiver),
     KEYS_FORGOTTEN(R.string.settings_msg_keys_forgotten),
     LOG_UNAVAILABLE(R.string.settings_msg_log_unavailable),

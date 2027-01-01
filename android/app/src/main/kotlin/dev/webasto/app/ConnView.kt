@@ -52,10 +52,11 @@ fun connView(state: ConnState?, demo: Boolean, noSession: NoSession = NoSession.
     }
 }
 
-// "Fahrzeug" or "Fernbedienung".
+// "Fahrzeug", "Fernbedienung" or "Licht".
 fun roleLabel(role: Int?): Phrase = when (role) {
     Role.RECEIVER -> phrase(R.string.role_vehicle)
     Role.SENDER -> phrase(R.string.role_remote)
+    Role.LIGHT -> phrase(R.string.role_light)
     else -> phrase(R.string.role_unknown)
 }
 
@@ -71,5 +72,6 @@ fun deviceName(info: Info?, demo: Boolean): Phrase = when {
     demo -> phrase(R.string.dev_demo)
     info == null -> phrase(R.string.dev_none)
     info.role == Role.SENDER -> phrase(R.string.dev_sender)
+    info.role == Role.LIGHT -> phrase(R.string.role_light)
     else -> phrase(R.string.dev_receiver)
 }

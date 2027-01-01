@@ -17,3 +17,4 @@ managed_components/
 dependencies.lock
 include/ble_key.h
 .DS_Store
+sdkconfig.light

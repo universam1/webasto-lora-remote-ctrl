@@ -18,6 +18,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import webasto.protocol.LightSetting
 import webasto.protocol.CmdResult
 import webasto.protocol.Proto
 import webasto.protocol.Role
@@ -80,6 +81,21 @@ class GattSessionTest {
         val h = s.history(0).toList()
         assertEquals(DownloadFailure.UNSUPPORTED, (h.single() as HistoryEvent.Failed).failure)
         assertEquals(DownloadFailure.UNSUPPORTED, (s.trips() as TripsResult.Failed).failure)
+    }
+
+    @Test
+    fun theStatusOfALightIsNotReadAsAHeaterStatus() = runTest {
+        // Version 1 and 53 bytes like a heater status: only the role tells them apart.
+        val rx = FakeReceiver(k, role = Role.LIGHT).also {
+            it.statusBytes = { ByteArray(53).also { b -> b[0] = 1; b[1] = 1; b[2] = 100; b[12] = 28 } }
+        }
+        val s = session(rx)
+        ready(s)
+        val light = s.light.first { it != null }!!
+        assertTrue(light.on)
+        assertEquals(100, light.level)
+        assertEquals(28, light[LightSetting.GAMMA])
+        assertEquals(null, s.status.value)
     }
 
     @Test

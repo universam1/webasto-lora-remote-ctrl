@@ -66,10 +66,10 @@ object Commands {
     }
 
     // OTA start: [sub 2][role u8][flags u8][wireSize u32 LE][imageSize u32 LE][sha256 32 bytes][window u16 LE]. role is
-    // Ota.ROLE_RECEIVER or ROLE_SENDER, flags bit 0 Ota.FLAG_ZLIB. sha256 is the digest of the decompressed image.
+    // Ota.ROLE_RECEIVER, ROLE_SENDER or ROLE_LIGHT, flags bit 0 Ota.FLAG_ZLIB. sha256 is the digest of the decompressed image.
     fun otaStart(cmdId: Int, role: Int, flags: Int, wireSize: Long, imageSize: Long, sha256: ByteArray, window: Int): ByteArray {
         checkId(cmdId)
-        require(role == Ota.ROLE_RECEIVER || role == Ota.ROLE_SENDER) { "invalid ota role $role" }
+        require(role == Ota.ROLE_RECEIVER || role == Ota.ROLE_SENDER || role == Ota.ROLE_LIGHT) { "invalid ota role $role" }
         require(flags and Ota.FLAG_ZLIB.inv() == 0) { "invalid ota flags $flags" }
         require(wireSize in 1..0xFFFFFFFFL) { "invalid ota wire size $wireSize" }
         require(imageSize in 1..0xFFFFFFFFL) { "invalid ota image size $imageSize" }
@@ -121,6 +121,20 @@ object Commands {
             if (a.all { it in '0'..'9' }) return s
         }
         return null
+    }
+
+    // Light: [sub u8][args] (lib/webasto_core/light_logic.h). Level 0 is off, 10000 full; throws outside the ranges.
+    fun lightSet(cmdId: Int, level: Int): ByteArray {
+        require(level in 0..Light.LEVEL_MAX) { "invalid light level $level" }
+        return frame(Proto.OP_LIGHT, cmdId, Light.SUB_SET, level and 255, level shr 8)
+    }
+
+    fun lightToggle(cmdId: Int): ByteArray = frame(Proto.OP_LIGHT, cmdId, Light.SUB_TOGGLE)
+    fun lightFull(cmdId: Int): ByteArray = frame(Proto.OP_LIGHT, cmdId, Light.SUB_FULL)
+
+    fun lightConfig(cmdId: Int, setting: LightSetting, value: Int): ByteArray {
+        require(value in setting.min..setting.max) { "invalid ${setting.name} $value" }
+        return frame(Proto.OP_LIGHT, cmdId, Light.SUB_CONFIG, setting.key, value and 255, value shr 8)
     }
 
     fun nextCmdId(id: Int): Int = if (id >= 255 || id < 1) 1 else id + 1

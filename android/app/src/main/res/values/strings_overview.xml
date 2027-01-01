@@ -18,6 +18,7 @@
     <string name="dev_not_connected">Noch nicht verbunden</string>
     <string name="role_vehicle">Fahrzeug</string>
     <string name="role_remote">Fernbedienung</string>
+    <string name="role_light">Licht</string>
     <string name="role_remote_info">Fernbedienung, Status über Funk vom Fahrzeug</string>
     <string name="role_unknown">Gerät</string>
     <string name="conn_off">Getrennt</string>

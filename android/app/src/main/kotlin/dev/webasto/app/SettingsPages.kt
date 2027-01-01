@@ -50,7 +50,7 @@ internal fun UnitsPage(
     val chooser = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
         val got = if (r.resultCode == Activity.RESULT_OK)
             r.data?.getParcelableExtra(CompanionDeviceManager.EXTRA_ASSOCIATION, AssociationInfo::class.java) else null
-        if (got != null) c.onSenderAssociated(got)
+        if (got != null) c.onUnitAssociated(got)
     }
     val status = session.observe<StatusSample?>(null) { this.status }
     val ref = a.of(unit)
@@ -62,7 +62,7 @@ internal fun UnitsPage(
     }
 
     WebastoCard {
-        if (!demo && a.sender.address != null) UnitChoice(c, unit)
+        if (!demo && (a.sender.address != null || a.light.address != null)) UnitChoice(c, unit, a)
         if (info != null) {
             val st = status?.status
             InfoRow(stringResource(R.string.settings_info_name), ref.name ?: bleName(info.role, ref.address))
@@ -76,7 +76,11 @@ internal fun UnitsPage(
             InfoRow(stringResource(R.string.settings_info_profile), webasto.protocol.Proto.PROFILE_VERSION.toString())
             ref.address?.let { InfoRow(stringResource(R.string.settings_info_mac), it) }
             st?.txDbm?.let { InfoRow(stringResource(R.string.settings_info_tx), txSettingText(it, st.txAuto == true)) }
-            val expected = if (unit == UnitRole.SENDER) webasto.protocol.Role.SENDER else webasto.protocol.Role.RECEIVER
+            val expected = when (unit) {
+                UnitRole.RECEIVER -> webasto.protocol.Role.RECEIVER
+                UnitRole.SENDER -> webasto.protocol.Role.SENDER
+                UnitRole.LIGHT -> webasto.protocol.Role.LIGHT
+            }
             if (!demo && info.role != expected) Text(Say(Msg.WRONG_ROLE).text(), color = WebastoColors.current.err)
         } else if (ref.address != null || demo) {
             ref.address?.let { InfoRow(stringResource(R.string.settings_info_mac), it) }
@@ -101,10 +105,22 @@ internal fun UnitsPage(
         Text(if (a.sender.address != null) stringResource(R.string.settings_sender_associated, a.sender.address) else stringResource(R.string.settings_sender_not_associated))
         SecondaryButton(stringResource(if (a.sender.address != null) R.string.settings_sender_associate_again else R.string.settings_sender_associate), full) {
             val act = ctx.findActivity() ?: return@SecondaryButton
-            c.associateSender(act, act.mainExecutor) { chooser.launch(IntentSenderRequest.Builder(it).build()) }
+            c.associateUnit(UnitRole.SENDER, act, act.mainExecutor) { chooser.launch(IntentSenderRequest.Builder(it).build()) }
         }
-        if (a.sender.address != null) DangerButton(stringResource(R.string.settings_sender_forget), full) { c.forgetSender() }
-        LineText(c.assocLine)
+        if (a.sender.address != null) DangerButton(stringResource(R.string.settings_sender_forget), full) { c.forgetUnit(UnitRole.SENDER) }
+        if (c.assocRole == UnitRole.SENDER) LineText(c.assocLine)
+    }
+
+    WebastoCard {
+        CardTitle(stringResource(R.string.settings_unit_light))
+        Text(if (a.light.address != null) stringResource(R.string.settings_light_associated, a.light.address) else stringResource(R.string.settings_light_not_associated))
+        MutedText(stringResource(R.string.light_asleep))
+        SecondaryButton(stringResource(if (a.light.address != null) R.string.settings_light_associate_again else R.string.settings_light_associate), full) {
+            val act = ctx.findActivity() ?: return@SecondaryButton
+            c.associateUnit(UnitRole.LIGHT, act, act.mainExecutor) { chooser.launch(IntentSenderRequest.Builder(it).build()) }
+        }
+        if (a.light.address != null) DangerButton(stringResource(R.string.settings_light_forget), full) { c.forgetUnit(UnitRole.LIGHT) }
+        if (c.assocRole == UnitRole.LIGHT) LineText(c.assocLine)
     }
     MutedText(stringResource(R.string.settings_device_hint))
 }

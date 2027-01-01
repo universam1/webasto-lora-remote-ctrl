@@ -47,12 +47,14 @@ private val full = Modifier.fillMaxWidth()
 internal fun SetupPage(c: SettingsController, unit: UnitRole, info: Info?, onBack: () -> Unit) {
     val keys = remember(c.keyRev) { c.keyState() }
     var askClear by remember { mutableStateOf(false) }
+    val light = unit == UnitRole.LIGHT || info?.role == Role.LIGHT
     val sender = unit == UnitRole.SENDER || info?.role == Role.SENDER
+    val role = if (light) R.string.settings_role_light else if (sender) R.string.settings_role_sender else R.string.settings_role_receiver
     val off = c.setupBusy || c.victronBusy
     SettingsDetail(stringResource(R.string.settings_setup), onBack) {
         WebastoCard {
-            Text(stringResource(R.string.settings_setup_target, stringResource(if (sender) R.string.settings_role_sender else R.string.settings_role_receiver)), style = MaterialTheme.typography.titleSmall)
-            MutedText(stringResource(R.string.settings_setup_intro))
+            Text(stringResource(R.string.settings_setup_target, stringResource(role)), style = MaterialTheme.typography.titleSmall)
+            MutedText(stringResource(if (light) R.string.settings_setup_intro_light else R.string.settings_setup_intro))
             Text(stringResource(when {
                 keys.ble && keys.lora -> R.string.settings_setup_keys_both
                 keys.ble -> R.string.settings_setup_keys_ble
@@ -61,7 +63,7 @@ internal fun SetupPage(c: SettingsController, unit: UnitRole, info: Info?, onBac
         }
         WebastoCard {
             Field(
-                stringResource(R.string.settings_setup_code), c.setupCode, error = c.errorField == "code", mono = true, caps = true, enabled = !off,
+                stringResource(if (light) R.string.settings_setup_code_light else R.string.settings_setup_code), c.setupCode, error = c.errorField == "code", mono = true, caps = true, enabled = !off,
             ) { c.setupCode = it }
             PrimaryButton(stringResource(R.string.settings_setup_run), full, enabled = !off) { c.startSetup(false) }
             DangerButton(stringResource(R.string.settings_setup_clear), full, enabled = !off) {
@@ -72,7 +74,7 @@ internal fun SetupPage(c: SettingsController, unit: UnitRole, info: Info?, onBac
         }
     }
     if (askClear) ConfirmDialog(
-        stringResource(R.string.settings_clear_title), stringResource(R.string.settings_clear_text), stringResource(R.string.settings_clear_ok),
+        stringResource(R.string.settings_clear_title), stringResource(if (light) R.string.settings_clear_text_light else R.string.settings_clear_text), stringResource(R.string.settings_clear_ok),
         { askClear = false; c.startSetup(true) }, { askClear = false },
     )
 }
@@ -142,7 +144,7 @@ internal fun FirmwarePage(c: SettingsController, info: Info?, session: DeviceSes
     SettingsDetail(stringResource(R.string.settings_firmware), onBack) {
         WebastoCard {
             info?.let {
-                val role = stringResource(if (it.role == Role.SENDER) R.string.settings_role_sender else R.string.settings_role_receiver)
+                val role = stringResource(roleNameRes(it.role))
                 Text(stringResource(R.string.settings_firmware_info, role, it.fw.ifEmpty { "?" }), style = MaterialTheme.typography.titleSmall)
             }
         }

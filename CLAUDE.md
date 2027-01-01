@@ -16,6 +16,7 @@ The code and `docs/` are the only sources of facts. This file holds rules and po
 | Vehicle signals, overrun, BAP, Zuheizer | `docs/can/komfort.md` |
 | W-BUS frames, commands, status pages | `docs/wbus.md` |
 | BLE service, authentication, Android app | `docs/ble.md` |
+| Ambient light (third device, `light` environment) | `docs/light.md` |
 | MQTT topics, Home Assistant discovery | `docs/mqtt-ha.md` |
 | Pins, board, CAN module, case | `docs/hw/README.md` |
 | Planned work and open questions | `docs/ideas.md` |

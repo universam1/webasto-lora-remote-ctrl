@@ -17,7 +17,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 // The release files of the adb test: a directory with version.txt (the version as a tag or number) and receiver.bin
-// and/or sender.bin as the build makes them. Same checks and the same compression as GithubOtaSource, no network.
+// sender.bin and/or light.bin as the build makes them. Same checks and the same compression as GithubOtaSource, no network.
 // badHash sends a wrong sha256 of the image in OtaStart, so the unit has to refuse at Finish.
 class LocalOtaSource(private val dir: File, private val badHash: Boolean = false) : OtaSource {
     override suspend fun latest(): OtaOffer = withContext(Dispatchers.IO) {
@@ -30,7 +30,7 @@ class LocalOtaSource(private val dir: File, private val badHash: Boolean = false
         }
         val version = webasto.protocol.FwVersion.release(text) ?: throw OtaFetchException(OtaFetch.BAD_RELEASE, "version $text")
         val entries = HashMap<Int, OtaEntry>()
-        for (role in listOf(webasto.protocol.Ota.ROLE_RECEIVER, webasto.protocol.Ota.ROLE_SENDER)) {
+        for (role in listOf(webasto.protocol.Ota.ROLE_RECEIVER, webasto.protocol.Ota.ROLE_SENDER, webasto.protocol.Ota.ROLE_LIGHT)) {
             val file = OtaRelease.fileName(role)
             val img = File(dir, file)
             if (img.isFile) entries[role] = OtaEntry(file, OtaRelease.sha256(read(img)))

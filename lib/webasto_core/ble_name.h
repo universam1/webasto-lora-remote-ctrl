@@ -17,7 +17,7 @@ inline size_t makeBleName(char* out, size_t n, uint8_t role, const uint8_t mac[6
   out[0] = 0;
   if (n < kNameLen) return 0;
   static const char hex[] = "0123456789ABCDEF";
-  const char* prefix = role == RoleSender ? "Webasto-TX-" : "Webasto-RX-";
+  const char* prefix = role == RoleSender ? "Webasto-TX-" : role == RoleLight ? "Webasto-LT-" : "Webasto-RX-";
   size_t i = 0;
   while (prefix[i]) { out[i] = prefix[i]; i++; }
   out[i++] = hex[mac[4] >> 4];

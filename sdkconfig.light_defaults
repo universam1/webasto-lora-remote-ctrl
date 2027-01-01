@@ -1,0 +1,8 @@
+# [env:light] (ESP32-C3), read after sdkconfig.defaults.
+CONFIG_ARDUINO_VARIANT="XIAO_ESP32C3"
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=n
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+# The light manages its own sleep (deep sleep while off).
+CONFIG_PM_ENABLE=n
+CONFIG_FREERTOS_USE_TICKLESS_IDLE=n
+CONFIG_PM_PROFILING=n

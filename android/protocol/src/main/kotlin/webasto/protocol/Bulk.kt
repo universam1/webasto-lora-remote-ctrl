@@ -57,10 +57,11 @@ object Bulk {
 }
 
 // OTA over the bulk transfer (docs/ble.md, Firmware update over Bluetooth). The OTA role byte differs from the Info
-// role: 1 receiver, 2 sender.
+// role: 1 receiver, 2 sender, 3 light.
 object Ota {
     const val ROLE_RECEIVER = 1
     const val ROLE_SENDER = 2
+    const val ROLE_LIGHT = 3
     const val FLAG_ZLIB = 1
 
     // Measured parameters (docs/ble.md): payload 236 = frame 240 with the offset, window 8192 (16384 leaves too little heap on the dummy board), priority high.
@@ -72,10 +73,11 @@ object Ota {
     const val MIN_BYTES_PER_MS = 20L
     const val BASE_TIMEOUT_MS = 30_000L
 
-    // OTA role byte for an Info role (Role.RECEIVER, Role.SENDER); null for an unknown role.
+    // OTA role byte for an Info role (Role.RECEIVER, Role.SENDER, Role.LIGHT); null for an unknown role.
     fun roleOf(infoRole: Int): Int? = when (infoRole) {
         Role.RECEIVER -> ROLE_RECEIVER
         Role.SENDER -> ROLE_SENDER
+        Role.LIGHT -> ROLE_LIGHT
         else -> null
     }
 

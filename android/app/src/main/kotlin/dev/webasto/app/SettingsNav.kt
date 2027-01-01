@@ -5,18 +5,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 // The pages of the tab Einstellungen: the list (Home) and one detail page per row. No secrets live here.
-enum class SettingsPage { Home, Units, Access, Setup, Tx, Victron, Log, Firmware, Forwarding, HomeNet, Display, About }
+enum class SettingsPage { Home, Units, Light, Access, Setup, Tx, Victron, Log, Firmware, Forwarding, HomeNet, Display, About }
 
 // Pages that do not exist in demo mode (the demo unit has no keys, no provisioning, no console, no update).
-fun SettingsPage.inDemo(): Boolean = this !in setOf(SettingsPage.Access, SettingsPage.Setup, SettingsPage.Victron, SettingsPage.Log, SettingsPage.Firmware)
+fun SettingsPage.inDemo(): Boolean = this !in setOf(SettingsPage.Light, SettingsPage.Access, SettingsPage.Setup, SettingsPage.Victron, SettingsPage.Log, SettingsPage.Firmware)
 
-// Which rows the list shows. Victron and Log are for a connected receiver, Firmware for any connected unit.
-fun availablePages(demo: Boolean, ready: Boolean, receiver: Boolean): List<SettingsPage> = SettingsPage.entries.filter { p ->
+// Which rows the list shows. Victron and Log are for a connected receiver, Firmware for any connected unit. Light needs
+// an associated light; TX power is LoRa, which the light does not have.
+fun availablePages(demo: Boolean, ready: Boolean, receiver: Boolean, light: Boolean = false, lightSelected: Boolean = false): List<SettingsPage> = SettingsPage.entries.filter { p ->
     when {
         p == SettingsPage.Home -> false
         demo -> p.inDemo()
         p == SettingsPage.Victron || p == SettingsPage.Log -> ready && receiver
         p == SettingsPage.Firmware -> ready
+        p == SettingsPage.Light -> light
+        p == SettingsPage.Tx -> !lightSelected
         else -> true
     }
 }

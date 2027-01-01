@@ -1,6 +1,7 @@
 package dev.webasto.app
 
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -13,6 +14,8 @@ import webasto.protocol.CommandResult
 import webasto.protocol.Commands
 import webasto.protocol.HistoryDownload
 import webasto.protocol.Info
+import webasto.protocol.LightSetting
+import webasto.protocol.LightStatus
 import webasto.protocol.Proto
 import webasto.protocol.SetupVerdict
 import webasto.protocol.Status
@@ -47,6 +50,9 @@ class Cmd(
         fun climateSet(targetC: Int, durationMin: Int) = Cmd(Proto.OP_CLIMATE_SET, targetC, durationMin) { Commands.climateSet(it, targetC, durationMin) }
         fun climateOff() = Cmd(Proto.OP_CLIMATE_OFF) { Commands.climateOff(it) }
         fun query() = Cmd(Proto.OP_QUERY) { Commands.query(it) }
+        fun lightSet(level: Int) = Cmd(Proto.OP_LIGHT, level) { Commands.lightSet(it, level) }
+        fun lightFull() = Cmd(Proto.OP_LIGHT) { Commands.lightFull(it) }
+        fun lightConfig(s: LightSetting, value: Int) = Cmd(Proto.OP_LIGHT, s.key, value) { Commands.lightConfig(it, s, value) }
         fun txPower(dbm: Int) = Cmd(Proto.OP_TX_POWER, dbm) { Commands.txPower(it, dbm) }
         fun txPowerAuto() = Cmd(Proto.OP_TX_POWER, 0) { Commands.txPowerAuto(it) }
         fun timeSet(epochS: Long) = Cmd(Proto.OP_TIME_SET) { Commands.timeSet(it, epochS) }
@@ -109,7 +115,7 @@ class SetupOutcome(val verdicts: List<SetupVerdict>, val total: Int) {
         get() = verdicts.size == total && total > 0 && verdicts.last() == SetupVerdict.NO_ANSWER && verdicts.dropLast(1).all { it == SetupVerdict.OK }
 }
 
-// One unit (receiver or sender), one authenticated connection. Implemented by GattSession (real) and FakeSession (demo).
+// One unit (receiver, sender or light), one authenticated connection. Implemented by GattSession (real) and FakeSession (demo).
 interface DeviceSession {
     val address: String
     val state: StateFlow<ConnState>
@@ -119,6 +125,9 @@ interface DeviceSession {
 
     // The newest Status; kept after a disconnect so a screen can show it as stale.
     val status: StateFlow<StatusSample?>
+
+    // The newest status of a light; status stays null for it. Kept after a disconnect.
+    val light: StateFlow<LightStatus?> get() = NO_LIGHT
 
     // A command is running.
     val busy: StateFlow<Boolean>
@@ -180,6 +189,8 @@ interface DeviceSession {
     // Sends ready frames (Setup.setupFrames, clearFrames or a single command) one at a time.
     suspend fun setup(frames: List<ByteArray>): SetupOutcome
 }
+
+private val NO_LIGHT = MutableStateFlow<LightStatus?>(null)
 
 val DeviceSession.role: Int? get() = info.value?.role
 

@@ -36,8 +36,8 @@ constexpr uint8_t kStatusVersion = 1;
 constexpr uint8_t kInfoVersion = 1;      // layout of the sealed info in OK
 constexpr uint8_t kInfoVersionAuth = 2;  // plain Info value: profile v2 (handshake required)
 
-// Info (read): [ver u8][role u8: 0 receiver, 1 sender][transport u8: 0 can, 1 wbus, 2 none][fw: ASCII, up to 16 bytes]
-enum Role : uint8_t { RoleReceiver = 0, RoleSender = 1 };
+// Info (read): [ver u8][role u8: 0 receiver, 1 sender, 2 light][transport u8: 0 can, 1 wbus, 2 none][fw: ASCII, up to 16 bytes]
+enum Role : uint8_t { RoleReceiver = 0, RoleSender = 1, RoleLight = 2 };
 enum Transport : uint8_t { TransportCan = 0, TransportWbus = 1, TransportNone = 2 };
 
 // Status (53 bytes, little endian). Fields are only appended, the version stays 1: readers accept
@@ -140,6 +140,8 @@ enum Op : uint8_t {
   // [sha256 32][window u16 LE] or BULK_OTA_FINISH (no args). QUEUED = ready for frames, DONE + Ok after all bytes,
   // FAILED + Busy / Unsupported / LowMemory / Timeout. Frames and ACK / NAK / DONE travel on BLE_CHR_BULK_UUID.
   OP_BULK = 0x38,
+  // Light only: [sub u8][...], lib/webasto_core/light_logic.h. Normal connection.
+  OP_LIGHT = 0x40,
 };
 
 enum BulkSub : uint8_t { BULK_ABORT = 0, BULK_TEST = 1, BULK_OTA_START = 2, BULK_OTA_FINISH = 3 };

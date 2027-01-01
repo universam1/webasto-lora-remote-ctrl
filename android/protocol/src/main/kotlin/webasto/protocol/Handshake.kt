@@ -15,7 +15,7 @@ class Info(val role: Int, val transport: Int, val fw: String, val version: Int =
     val transportName: String get() = TRANSPORT_NAMES.getOrElse(transport) { "?" }
 
     private companion object {
-        val ROLE_NAMES = listOf("Receiver", "Sender")
+        val ROLE_NAMES = listOf("Receiver", "Sender", "Light")
         val TRANSPORT_NAMES = listOf("CAN", "W-BUS", "none")
     }
 }

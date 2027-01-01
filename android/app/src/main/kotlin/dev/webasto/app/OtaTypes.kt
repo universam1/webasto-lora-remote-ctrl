@@ -5,7 +5,7 @@ import webasto.protocol.BulkResult
 import webasto.protocol.Ota
 
 // The image as it goes over the link: wire is what the frames carry (zlib stream unless flags is 0), imageSize and
-// sha256 describe the decompressed image. role is the OTA role byte (Ota.ROLE_RECEIVER, Ota.ROLE_SENDER).
+// sha256 describe the decompressed image. role is the OTA role byte (Ota.ROLE_RECEIVER, Ota.ROLE_SENDER, Ota.ROLE_LIGHT).
 class OtaRequest(val role: Int, val wire: ByteArray, val imageSize: Long, val sha256: ByteArray, val flags: Int = Ota.FLAG_ZLIB)
 
 enum class OtaPhase { SENDING, FINISHING }

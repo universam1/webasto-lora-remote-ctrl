@@ -34,8 +34,14 @@ import webasto.protocol.Stage
 
 class UnitRef(val address: String?, val name: String?)
 
-class Addresses(val receiver: UnitRef = UnitRef(null, null), val sender: UnitRef = UnitRef(null, null)) {
-    fun of(role: UnitRole): UnitRef = if (role == UnitRole.RECEIVER) receiver else sender
+class Addresses(
+    val receiver: UnitRef = UnitRef(null, null), val sender: UnitRef = UnitRef(null, null), val light: UnitRef = UnitRef(null, null),
+) {
+    fun of(role: UnitRole): UnitRef = when (role) {
+        UnitRole.RECEIVER -> receiver
+        UnitRole.SENDER -> sender
+        UnitRole.LIGHT -> light
+    }
 }
 
 class KeyState(val ble: Boolean, val lora: Boolean)
@@ -86,8 +92,8 @@ class SettingsController private constructor(private val app: Context) {
             val name = runCatching { Pairing.currentOf(app, role)?.displayName?.toString() }.getOrNull()
             return UnitRef(address, name)
         }
-        addrFlow.value = Addresses(ref(UnitRole.RECEIVER), ref(UnitRole.SENDER))
-        if (unitFlow.value == UnitRole.SENDER && addrFlow.value.sender.address == null) unitFlow.value = UnitRole.RECEIVER
+        addrFlow.value = Addresses(ref(UnitRole.RECEIVER), ref(UnitRole.SENDER), ref(UnitRole.LIGHT))
+        if (unitFlow.value != UnitRole.RECEIVER && addrFlow.value.of(unitFlow.value).address == null) unitFlow.value = UnitRole.RECEIVER
     }
 
     private fun canConnect() = keyFile.exists() &&
@@ -106,13 +112,18 @@ class SettingsController private constructor(private val app: Context) {
         language = AppLanguage.get(app)
         refreshUnits()
         keyRev++
-        if (unitFlow.value == UnitRole.SENDER) connectUnit(UnitRole.SENDER)
+        if (unitFlow.value != UnitRole.RECEIVER) connectUnit(unitFlow.value)
     }
 
     // The tab leaves the view: the log subscription keeps the receiver awake, so it ends here.
     fun leave() {
         logReset()
-        if (unitFlow.value == UnitRole.SENDER && !demoFlow.value) addrFlow.value.sender.address?.let { owner.release(it) }
+        releaseOther()
+    }
+
+    // The receiver link belongs to MainActivity; the link of another unit is held only while this tab shows.
+    private fun releaseOther() {
+        if (unitFlow.value != UnitRole.RECEIVER && !demoFlow.value) addrFlow.value.of(unitFlow.value).address?.let { owner.release(it) }
     }
 
     fun select(role: UnitRole) {
@@ -120,12 +131,36 @@ class SettingsController private constructor(private val app: Context) {
         logReset()
         txPending = null
         txLine = Line.NONE
-        if (role == UnitRole.SENDER) {
-            unitFlow.value = role
-            connectUnit(role)
-        } else {
-            if (!demoFlow.value) addrFlow.value.sender.address?.let { owner.release(it) }
-            unitFlow.value = role
+        lightLine = Line.NONE
+        releaseOther()
+        unitFlow.value = role
+        if (role != UnitRole.RECEIVER) connectUnit(role)
+    }
+
+    // The light page acts on the light: select it, or connect again if it is selected already.
+    fun openLight() {
+        if (unitFlow.value == UnitRole.LIGHT) connectUnit(UnitRole.LIGHT) else select(UnitRole.LIGHT)
+    }
+
+    // ---- light ----
+
+    var lightLine by mutableStateOf(Line.NONE)
+        private set
+
+    fun sendLight(cmd: Cmd) {
+        val s = session.value
+        if (s == null || s.state.value !is ConnState.Ready || s.role != webasto.protocol.Role.LIGHT) return
+        if (s.busy.value) return
+        lightLine = Line.NONE
+        scope.launch {
+            val o = try {
+                s.command(cmd)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                CommandOutcome.failed(CommandFailure.SEND_FAILED, e.message)
+            }
+            if (!o.ok) lightLine = Line.of(failureSay(o), Tone.ERR)
         }
     }
 
@@ -135,19 +170,24 @@ class SettingsController private constructor(private val app: Context) {
         session.value?.start(retry = true) ?: connectUnit(unitFlow.value)
     }
 
-    // ---- association of the sender (the receiver is associated by MainActivity) ----
+    // ---- association of the sender and the light (the receiver is associated by MainActivity) ----
 
     var assocLine by mutableStateOf(Line.NONE)
         private set
+    // The role of the running or last chooser; it decides which card shows assocLine.
+    var assocRole by mutableStateOf(UnitRole.SENDER)
+        private set
     private var assocHandled = false
 
-    fun associateSender(activity: Context, executor: Executor, launch: (IntentSender) -> Unit) {
+    fun associateUnit(role: UnitRole, activity: Context, executor: Executor, launch: (IntentSender) -> Unit) {
         try {
             assocHandled = false
+            assocRole = role
+            assocLine = Line.NONE
             val cdm = activity.getSystemService(CompanionDeviceManager::class.java)
-            cdm.associate(Pairing.request(), executor, object : CompanionDeviceManager.Callback() {
+            cdm.associate(Pairing.request(role), executor, object : CompanionDeviceManager.Callback() {
                 override fun onAssociationPending(intentSender: IntentSender) = launch(intentSender)
-                override fun onAssociationCreated(associationInfo: AssociationInfo) = onSenderAssociated(associationInfo)
+                override fun onAssociationCreated(associationInfo: AssociationInfo) = onUnitAssociated(associationInfo)
                 override fun onFailure(error: CharSequence?) { assocLine = Line.of(say(Msg.ASSOC_FAILED, error?.toString() ?: ""), Tone.ERR) }
             })
         } catch (e: Exception) {
@@ -156,23 +196,24 @@ class SettingsController private constructor(private val app: Context) {
     }
 
     // Reached from the callback and from the chooser result, whichever comes first.
-    fun onSenderAssociated(info: AssociationInfo) {
+    fun onUnitAssociated(info: AssociationInfo) {
         if (assocHandled) return
         assocHandled = true
-        if (Pairing.storeSender(app, info)) {
-            AppLog.add(app, "ASSOCIATED_SENDER id=${info.id}")
-            assocLine = Line.of(say(Msg.ASSOC_SENDER_DONE), Tone.OK)
+        val sender = assocRole == UnitRole.SENDER
+        if (Pairing.storeOther(app, assocRole, info)) {
+            AppLog.add(app, "ASSOCIATED_${assocRole.name} id=${info.id}")
+            assocLine = Line.of(say(if (sender) Msg.ASSOC_SENDER_DONE else Msg.ASSOC_LIGHT_DONE), Tone.OK)
         } else {
-            assocLine = Line.of(say(Msg.ASSOC_IS_RECEIVER), Tone.ERR)
+            assocLine = Line.of(say(if (sender) Msg.ASSOC_IS_RECEIVER else Msg.ASSOC_NOT_LIGHT), Tone.ERR)
         }
         refreshUnits()
     }
 
-    fun forgetSender() {
-        val old = addrFlow.value.sender.address
-        if (unitFlow.value == UnitRole.SENDER) select(UnitRole.RECEIVER)
-        runCatching { Pairing.currentSender(app)?.let { Pairing.forget(app, it) } }
-        Assoc.clearSender(app)
+    fun forgetUnit(role: UnitRole) {
+        val old = addrFlow.value.of(role).address
+        if (unitFlow.value == role) select(UnitRole.RECEIVER)
+        runCatching { Pairing.currentOf(app, role)?.let { Pairing.forget(app, it) } }
+        if (role == UnitRole.SENDER) Assoc.clearSender(app) else Assoc.clearLight(app)
         if (old != null && !demoFlow.value) owner.release(old)
         assocLine = Line.NONE
         refreshUnits()

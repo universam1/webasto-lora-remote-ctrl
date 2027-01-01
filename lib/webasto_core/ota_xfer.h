@@ -17,6 +17,7 @@ namespace ota {
 
 constexpr uint8_t kRoleReceiver = 1;  // role byte of OtaStart (differs from ble::Role, which counts from 0)
 constexpr uint8_t kRoleSender = 2;
+constexpr uint8_t kRoleLight = 3;
 constexpr uint8_t kFlagZlib = 0x01;  // the wire stream is zlib (RFC 1950); other bits must be 0
 constexpr size_t kShaLen = 32;
 constexpr size_t kStartArgsLen = 1 + 1 + 4 + 4 + kShaLen + 2;  // role, flags, wireSize, imageSize, sha256, window
@@ -35,8 +36,8 @@ struct Start {
   bool zlib() const { return (flags & kFlagZlib) != 0; }
 };
 
-// OtaStart role byte of a device (ble::Role is 0 receiver, 1 sender).
-inline uint8_t ownRole(uint8_t bleRole) { return bleRole == ble::RoleSender ? kRoleSender : kRoleReceiver; }
+// OtaStart role byte of a device (ble::Role is 0 receiver, 1 sender, 2 light).
+inline uint8_t ownRole(uint8_t bleRole) { return bleRole == ble::RoleSender ? kRoleSender : bleRole == ble::RoleLight ? kRoleLight : kRoleReceiver; }
 
 // args = [role u8][flags u8][wireSize u32 LE][imageSize u32 LE][sha256 32][window u16 LE]. Ok or Unsupported (wrong
 // length, a role that is not the device's own, unknown flag bits, zero sizes or window, raw with wireSize !=

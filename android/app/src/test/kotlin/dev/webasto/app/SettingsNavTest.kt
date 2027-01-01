@@ -25,7 +25,7 @@ class SettingsNavTest {
         nav.open(SettingsPage.Forwarding)
         nav.demoChanged(true)
         assertEquals(SettingsPage.Forwarding, nav.page)
-        for (p in listOf(SettingsPage.Access, SettingsPage.Setup, SettingsPage.Victron, SettingsPage.Log, SettingsPage.Firmware)) {
+        for (p in listOf(SettingsPage.Light, SettingsPage.Access, SettingsPage.Setup, SettingsPage.Victron, SettingsPage.Log, SettingsPage.Firmware)) {
             nav.open(p)
             nav.demoChanged(false)
             assertEquals(p, nav.page, "$p stays while the demo is off")
@@ -37,13 +37,16 @@ class SettingsNavTest {
     @Test
     fun theListShowsTheRowsOfTheState() {
         val all = SettingsPage.entries.filter { it != SettingsPage.Home }
-        assertEquals(all, availablePages(demo = false, ready = true, receiver = true))
+        assertEquals(all, availablePages(demo = false, ready = true, receiver = true, light = true))
+        assertEquals(all - SettingsPage.Light, availablePages(demo = false, ready = true, receiver = true))
+        val light = availablePages(demo = false, ready = true, receiver = false, light = true, lightSelected = true)
+        assertEquals(all - setOf(SettingsPage.Tx, SettingsPage.Victron, SettingsPage.Log), light)
         val sender = availablePages(demo = false, ready = true, receiver = false)
         assertFalse(SettingsPage.Victron in sender || SettingsPage.Log in sender)
         assertTrue(SettingsPage.Firmware in sender && SettingsPage.Setup in sender)
-        val offline = availablePages(demo = false, ready = false, receiver = true)
+        val offline = availablePages(demo = false, ready = false, receiver = true, light = true)
         assertEquals(setOf(SettingsPage.Victron, SettingsPage.Log, SettingsPage.Firmware), (all - offline.toSet()).toSet())
-        val demo = availablePages(demo = true, ready = true, receiver = true)
+        val demo = availablePages(demo = true, ready = true, receiver = true, light = true)
         assertEquals(listOf(SettingsPage.Units, SettingsPage.Tx, SettingsPage.Forwarding, SettingsPage.HomeNet, SettingsPage.Display, SettingsPage.About), demo)
     }
 

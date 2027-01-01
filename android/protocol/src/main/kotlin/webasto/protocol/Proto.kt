@@ -59,6 +59,7 @@ object Proto {
     const val OP_VICTRON_SET = 0x36
     const val OP_CONSOLE = 0x37
     const val OP_BULK = 0x38
+    const val OP_LIGHT = 0x40
 
     // Provisioning (lib/webasto_core/prov.h)
     const val PROV_SALT = "webasto-prov-v1"
@@ -72,7 +73,7 @@ object Proto {
 }
 
 // Info role and transport bytes (lib/webasto_core/ble_profile.h)
-object Role { const val RECEIVER = 0; const val SENDER = 1 }
+object Role { const val RECEIVER = 0; const val SENDER = 1; const val LIGHT = 2 }
 object Transport { const val CAN = 0; const val WBUS = 1; const val NONE = 2 }
 
 // Timings of the connection, commands and history download, in ms unless noted.

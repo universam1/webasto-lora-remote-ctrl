@@ -2,6 +2,8 @@
 # .pio/build/<env>, so the role comes from that name.
 if(CMAKE_BINARY_DIR MATCHES "/sender$")
   file(GLOB_RECURSE SRCS sender/*.cpp)
+elseif(CMAKE_BINARY_DIR MATCHES "/light$")
+  file(GLOB_RECURSE SRCS light/*.cpp)
 else()
   file(GLOB_RECURSE SRCS receiver/*.cpp)
 endif()

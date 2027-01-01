@@ -46,7 +46,7 @@ jobs:
             echo "tag ${GITHUB_REF_NAME} is not the exact version of this checkout ($fw)" >&2
             exit 1
           fi
-      - run: pio run -e sender -e receiver
+      - run: pio run -e sender -e receiver -e light
         env:
           IDF_CCACHE_ENABLE: "1"
       - name: Collect
@@ -54,7 +54,8 @@ jobs:
           mkdir out
           cp .pio/build/sender/firmware.bin out/sender.bin
           cp .pio/build/receiver/firmware.bin out/receiver.bin
-          (cd out && sha256sum sender.bin receiver.bin > SHA256SUMS)
+          cp .pio/build/light/firmware.bin out/light.bin
+          (cd out && sha256sum sender.bin receiver.bin light.bin > SHA256SUMS)
       - name: Publish
         if: github.ref_type == 'tag'
         env:
@@ -62,9 +63,9 @@ jobs:
         run: |
           # A release that was made by hand (web UI) keeps its title and notes; only the images are replaced.
           if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
-            gh release upload "${GITHUB_REF_NAME}" out/sender.bin out/receiver.bin out/SHA256SUMS --clobber
+            gh release upload "${GITHUB_REF_NAME}" out/sender.bin out/receiver.bin out/light.bin out/SHA256SUMS --clobber
           else
-            gh release create "${GITHUB_REF_NAME}" out/sender.bin out/receiver.bin out/SHA256SUMS \
+            gh release create "${GITHUB_REF_NAME}" out/sender.bin out/receiver.bin out/light.bin out/SHA256SUMS \
               --title "${GITHUB_REF_NAME}" \
               --notes "Firmware ${{ steps.ver.outputs.fw }}. App images only: the first flash of a board needs the bootloader and partition table from a local build (pio run). Unprovisioned boards need the setup code on their display, see docs/ble.md."
           fi

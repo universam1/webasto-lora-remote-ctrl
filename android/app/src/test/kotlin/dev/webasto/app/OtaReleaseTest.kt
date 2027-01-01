@@ -97,6 +97,16 @@ class OtaReleaseTest {
     }
 
     @Test
+    fun theLightImageIsListedAndLoaded() = runBlocking {
+        val url = "https://example.org/dl/light.bin"
+        val rel = release().replace("\"assets\":[", "\"assets\":[{\"name\":\"light.bin\",\"browser_download_url\":\"$url\"},")
+        val f = files(rel = rel, sum = sums() + "${OtaRelease.sha256(image)}  light.bin\n").also { it[url] = image }
+        val src = source(FakeHttp(f))
+        val loaded = src.image(src.latest(), Ota.ROLE_LIGHT)
+        assertContentEquals(image, inflate(loaded.wire))
+    }
+
+    @Test
     fun aReleaseWithoutSumsOrImagesIsNoOtaRelease() {
         fun kind(f: MutableMap<String, ByteArray>) = assertFailsWith<OtaFetchException> { runBlocking { source(FakeHttp(f)).latest() } }.kind
         assertEquals(OtaFetch.NO_PACKAGE, kind(files(rel = release(withSums = false))))

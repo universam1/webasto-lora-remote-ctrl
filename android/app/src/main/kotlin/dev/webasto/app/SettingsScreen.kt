@@ -97,6 +97,7 @@ fun SettingsScreen(
     when (page) {
         SettingsPage.Home -> SettingsHome(c, setup, draft, unit, addresses, demo, session, connState, info, theme, state)
         SettingsPage.Units -> UnitsPage(c, setup, unit, addresses, demo, session, connState, info, onPermissions, onAssociate, back)
+        SettingsPage.Light -> LightPage(c, session, connState, back)
         SettingsPage.Access -> AccessPage(c, setup, draft, onSaveKey, connState, back)
         SettingsPage.Setup -> SetupPage(c, unit, info, back)
         SettingsPage.Tx -> TxPage(c, session, connState, back)
@@ -159,7 +160,9 @@ private fun SettingsHome(
     c: SettingsController, setup: SetupState, draft: SettingsDraft, unit: UnitRole, a: Addresses, demo: Boolean,
     session: DeviceSession?, connState: ConnState, info: webasto.protocol.Info?, theme: ThemeChoice, state: LazyListState,
 ) {
-    val pages = availablePages(demo, connState is ConnState.Ready, info?.role == webasto.protocol.Role.RECEIVER)
+    val pages = availablePages(
+        demo, connState is ConnState.Ready, info?.role == webasto.protocol.Role.RECEIVER, a.light.address != null, unit == UnitRole.LIGHT,
+    )
     val open = c.nav::open
     val col = WebastoColors.current
     ScreenList(state) {
@@ -182,6 +185,12 @@ private fun SettingsHome(
                         if (missing || wrong) col.err else androidx.compose.ui.graphics.Color.Unspecified,
                     ) { open(SettingsPage.Units) }
                 }
+                if (SettingsPage.Light in pages) row {
+                    SettingsRow(WebastoIcons.Sun, stringResource(R.string.light_title), stringResource(R.string.light_summary)) {
+                        c.openLight()
+                        open(SettingsPage.Light)
+                    }
+                }
                 if (SettingsPage.Access in pages) row {
                     SettingsRow(
                         WebastoIcons.Key, stringResource(R.string.settings_access),
@@ -198,13 +207,13 @@ private fun SettingsHome(
         item {
             val status = session.observe<StatusSample?>(null) { this.status }
             SettingsGroup(stringResource(R.string.settings_group_device)) {
-                if (!demo && a.sender.address != null) row {
+                if (!demo && (a.sender.address != null || a.light.address != null)) row {
                     SettingsControlRow {
                         Text(stringResource(R.string.settings_unit_target), color = col.muted, style = MaterialTheme.typography.bodyMedium)
-                        UnitChoice(c, unit)
+                        UnitChoice(c, unit, a)
                     }
                 }
-                row {
+                if (SettingsPage.Tx in pages) row {
                     val st = status?.status
                     val dbm = st?.txDbm
                     SettingsRow(
@@ -273,7 +282,11 @@ private fun SettingsHome(
 }
 
 
-internal fun roleNameRes(role: Int) = if (role == webasto.protocol.Role.SENDER) R.string.settings_role_sender else R.string.settings_role_receiver
+internal fun roleNameRes(role: Int) = when (role) {
+    webasto.protocol.Role.SENDER -> R.string.settings_role_sender
+    webasto.protocol.Role.LIGHT -> R.string.settings_role_light
+    else -> R.string.settings_role_receiver
+}
 
 @Composable
 private fun roleName(role: Int) = stringResource(roleNameRes(role))
@@ -286,8 +299,12 @@ internal fun appVersion(): String {
 
 // The choice of the unit that the device pages act on.
 @Composable
-internal fun UnitChoice(c: SettingsController, unit: UnitRole) = SegmentedChoice(
-    listOf(UnitRole.RECEIVER to stringResource(R.string.settings_role_receiver), UnitRole.SENDER to stringResource(R.string.settings_role_sender)),
+internal fun UnitChoice(c: SettingsController, unit: UnitRole, a: Addresses) = SegmentedChoice(
+    listOfNotNull(
+        UnitRole.RECEIVER to stringResource(R.string.settings_role_receiver),
+        (UnitRole.SENDER to stringResource(R.string.settings_role_sender)).takeIf { a.sender.address != null },
+        (UnitRole.LIGHT to stringResource(R.string.settings_role_light)).takeIf { a.light.address != null },
+    ),
     unit,
 ) { c.select(it) }
 
@@ -330,10 +347,15 @@ private fun scenarioLabel(s: DemoScenario) = when (s) {
     DemoScenario.AUX -> R.string.settings_demo_aux
 }
 
-// Name the unit advertises: Webasto-RX-XXXX or Webasto-TX-XXXX with the last two address bytes (lib/webasto_core/ble_name.h).
+// Name the unit advertises: Webasto-RX-XXXX, Webasto-TX-XXXX or Webasto-LT-XXXX with the last two address bytes (lib/webasto_core/ble_name.h).
 internal fun bleName(role: Int, address: String?): String {
     val tail = address?.split(':')?.takeIf { it.size == 6 }?.takeLast(2)?.joinToString("") ?: return ""
-    return (if (role == webasto.protocol.Role.SENDER) "Webasto-TX-" else "Webasto-RX-") + tail.uppercase()
+    val prefix = when (role) {
+        webasto.protocol.Role.SENDER -> "Webasto-TX-"
+        webasto.protocol.Role.LIGHT -> "Webasto-LT-"
+        else -> "Webasto-RX-"
+    }
+    return prefix + tail.uppercase()
 }
 
 @Composable

@@ -29,7 +29,7 @@ class OtaTest {
     fun otaStartRefusesWhatTheDeviceWouldRefuse() {
         val sha = ByteArray(32)
         assertFailsWith<IllegalArgumentException> { Commands.otaStart(1, 0, 1, 10, 10, sha, 100) }
-        assertFailsWith<IllegalArgumentException> { Commands.otaStart(1, 3, 1, 10, 10, sha, 100) }
+        assertFailsWith<IllegalArgumentException> { Commands.otaStart(1, 4, 1, 10, 10, sha, 100) }
         assertFailsWith<IllegalArgumentException> { Commands.otaStart(1, 1, 2, 10, 10, sha, 100) }
         assertFailsWith<IllegalArgumentException> { Commands.otaStart(1, 1, 1, 0, 10, sha, 100) }
         assertFailsWith<IllegalArgumentException> { Commands.otaStart(1, 1, 1, 10, 0, sha, 100) }
