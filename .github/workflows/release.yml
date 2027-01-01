@@ -1,8 +1,8 @@
 name: Release firmware
 
 # A tag vX.Y.Z builds sender and receiver and attaches the app images to a GitHub release (created here, or an
-# existing one: its images are replaced, its notes stay). The job "android" adds the signed Android app
-# (webasto-app.apk) to the same release; it needs the secrets ANDROID_KEYSTORE_B64, ANDROID_KEYSTORE_PASSWORD,
+# existing one: its images are replaced, its notes stay). The job "android" builds the signed Android app
+# (webasto-app.apk) in parallel and "release" attaches it too; it needs the secrets ANDROID_KEYSTORE_B64, ANDROID_KEYSTORE_PASSWORD,
 # ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD (docs/ideas.md, "Native Android app", Release). FW_VERSION comes from the tag
 # (tools/fw_version.py). The images contain no secrets: a device that was not provisioned has
 # random BLE and LoRa keys until it is set up with the code on its display (docs/ble.md, section Provisioning).
@@ -43,7 +43,9 @@ jobs:
 
   release:
     runs-on: ubuntu-latest
-    needs: build
+    needs: [build, android]
+    # A failed or skipped app build still publishes the firmware.
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -61,7 +63,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           path: out
-          pattern: firmware-*
+          pattern: ${{ needs.android.result == 'success' && '*' || 'firmware-*' }}
           merge-multiple: true
       - run: cd out && sha256sum sender.bin receiver.bin light.bin > SHA256SUMS
       - name: Publish
@@ -71,9 +73,9 @@ jobs:
         run: |
           # A release that was made by hand (web UI) keeps its title and notes; only the images are replaced.
           if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
-            gh release upload "${GITHUB_REF_NAME}" out/sender.bin out/receiver.bin out/light.bin out/SHA256SUMS --clobber
+            gh release upload "${GITHUB_REF_NAME}" out/* --clobber
           else
-            gh release create "${GITHUB_REF_NAME}" out/sender.bin out/receiver.bin out/light.bin out/SHA256SUMS \
+            gh release create "${GITHUB_REF_NAME}" out/* \
               --title "${GITHUB_REF_NAME}" \
               --notes "Firmware ${{ steps.ver.outputs.fw }}. App images only: the first flash of a board needs the bootloader and partition table from a local build (pio run). Unprovisioned boards need the setup code on their display, see docs/ble.md."
           fi
@@ -85,7 +87,6 @@ jobs:
 
   android:
     runs-on: ubuntu-latest
-    needs: release
     if: github.ref_type == 'tag'
     steps:
       - uses: actions/checkout@v7
@@ -123,7 +124,7 @@ jobs:
           mkdir out
           cp "$apk" out/webasto-app.apk
           (cd out && sha256sum webasto-app.apk > SHA256SUMS-app)
-      - name: Publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${GITHUB_REF_NAME}" out/webasto-app.apk out/SHA256SUMS-app --clobber
+      - uses: actions/upload-artifact@v7
+        with:
+          name: app
+          path: out/
