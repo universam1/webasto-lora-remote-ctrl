@@ -133,12 +133,12 @@ void deepSleep() {
   gpio_hold_en(kPwmPin);
   gpio_deep_sleep_hold_en();
   // A blocked open door wakes on closing, otherwise on opening.
-  uint64_t low = 1ULL << kButtonPin;
-  if (doorRaw())
-    esp_sleep_enable_gpio_wakeup_on_hp_periph_powerdown(1ULL << kDoorPin, ESP_GPIO_WAKEUP_GPIO_HIGH);
-  else
-    low |= 1ULL << kDoorPin;
-  esp_sleep_enable_gpio_wakeup_on_hp_periph_powerdown(low, ESP_GPIO_WAKEUP_GPIO_LOW);
+  // A stuck button wakes on release, else it would wake the chip at once.
+  uint64_t low = 0, high = 0;
+  (buttonRaw() ? high : low) |= 1ULL << kButtonPin;
+  (doorRaw() ? high : low) |= 1ULL << kDoorPin;
+  if (high) esp_sleep_enable_gpio_wakeup_on_hp_periph_powerdown(high, ESP_GPIO_WAKEUP_GPIO_HIGH);
+  if (low) esp_sleep_enable_gpio_wakeup_on_hp_periph_powerdown(low, ESP_GPIO_WAKEUP_GPIO_LOW);
   Serial.println("[light] deep sleep");
   Serial.flush();
   esp_deep_sleep_start();

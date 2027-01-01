@@ -26,7 +26,7 @@ From forum posts, not checked against a VW schematic: the body control module J5
 | Manual | manual timeout | off |
 | Manual | off by button or app | off, also with the door open; the door acts again at the next opening |
 
-Button: a short press toggles, a double click gives 100 %, holding dims up when off and down when on. Five quick clicks open the setup window. Dimming stops at the lowest step. After a power-on an open door does not switch the light.
+Button: a short press toggles, a double click gives 100 %, holding dims up when off and down when on. Five quick clicks open the setup window. A press longer than 15 s is ignored until the button is released, and a command from the app ends a running dim. Dimming stops at the lowest step. After a power-on an open door does not switch the light.
 
 ## Settings
 

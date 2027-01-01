@@ -12,6 +12,7 @@ constexpr uint16_t kLevelMax = 10000;
 constexpr uint32_t kDoorDebounceMs = 50;
 constexpr uint32_t kButtonDebounceMs = 30;
 constexpr uint32_t kHoldMs = 600;
+constexpr uint32_t kStuckMs = 15000;  // a longer press is a fault (or a shorted input): ignored until released
 constexpr uint32_t kDoubleClickMs = 400;  // from the release of the first click to the press of the second
 constexpr uint8_t kPairClicks = 5;  // this many quick clicks open the setup window
 constexpr uint32_t kBlinkMs = 1500, kBlinkStepMs = 250;
@@ -128,7 +129,8 @@ class Controller {
     if (door_.update(now, doorRaw, kDoorDebounceMs)) onDoor(now, door_.state);
     if (!door_.state && !doorRaw) blocked_ = false;
     if (button_.update(now, buttonRaw, kButtonDebounceMs)) onButton(now, button_.state);
-    if (button_.state) {
+    if (button_.state && !ignore_ && now - pressedAt_ >= kStuckMs) release();
+    if (button_.state && !ignore_) {
       activity_ = now;
       if (!holding_ && now - pressedAt_ >= kHoldMs) startDim(now);
       if (holding_) dim(now);
@@ -139,6 +141,18 @@ class Controller {
     }
     fade(now);
   }
+
+  // A command from the app: a running press no longer dims over it.
+  void release() {
+    if (!button_.state) return;
+    ignore_ = true;
+    holding_ = clicked_ = false;
+    clicks_ = 0;
+    target_ = level_;
+  }
+
+  // Button input that counts as pressed (not a stuck one).
+  bool pressed() const { return button_.state && !ignore_; }
 
   void toggle(uint32_t now) {
     if (mode_ == Mode::Off)
@@ -169,7 +183,7 @@ class Controller {
   bool doorOpen() const { return door_.state; }
   // Open door that will not switch the light on before it was closed.
   bool doorBlocked() const { return blocked_; }
-  bool busy() const { return mode_ != Mode::Off || level_ != target_ || button_.state || blinking_; }
+  bool busy() const { return mode_ != Mode::Off || level_ != target_ || pressed() || blinking_; }
   uint32_t lastActivityMs() const { return activity_; }
 
  private:
@@ -204,6 +218,10 @@ class Controller {
 
   void onButton(uint32_t now, bool down) {
     activity_ = now;
+    if (ignore_) {  // the release of a press that was given up
+      if (!down) ignore_ = false;
+      return;
+    }
     if (down) {
       pressedAt_ = now;
       second_ = clicked_ && now - clickAt_ <= kDoubleClickMs;
@@ -299,7 +317,7 @@ class Controller {
   uint16_t level_ = 0, target_ = 0, from_ = 0;
   uint32_t fadeStart_ = 0, fadeLen_ = 0, fadeMs_ = 0;
   uint32_t since_ = 0, activity_ = 0, pressedAt_ = 0, clickAt_ = 0, stepAt_ = 0;
-  bool blocked_ = false, holding_ = false, up_ = false, clicked_ = false, second_ = false;
+  bool blocked_ = false, holding_ = false, up_ = false, clicked_ = false, second_ = false, ignore_ = false;
 };
 
 // OP_LIGHT args: [sub u8][...]
@@ -309,6 +327,7 @@ enum Sub : uint8_t { kSubSet = 1, kSubToggle = 2, kSubFull = 3, kSubConfig = 4 }
 inline bool command(Controller& c, uint32_t now, const uint8_t* a, size_t n, bool& configChanged) {
   configChanged = false;
   if (!a || n < 1) return false;
+  if (a[0] != kSubConfig) c.release();
   switch (a[0]) {
     case kSubSet: {
       if (n != 3) return false;

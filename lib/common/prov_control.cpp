@@ -143,7 +143,8 @@ void service(BleServer& ble, uint32_t now) {
   }
   const uint32_t req = g_requestMs.load();
   if (req == 0) return;
-  if ((uint32_t)(now - req) > kRequestMaxAgeMs) {
+  // Signed: a request made after `now` was taken (same loop as service()) is not old.
+  if ((int32_t)(now - req) > (int32_t)kRequestMaxAgeMs) {
     g_requestMs.store(0);
     if (g_serialCode.exchange(false)) Serial.println("[prov] request dropped, BLE is not running (the receiver sleeps: reset it or press the button)");
     return;

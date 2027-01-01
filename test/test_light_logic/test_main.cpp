@@ -107,6 +107,24 @@ void five_quick_clicks_ask_for_pairing() {
   TEST_ASSERT_FALSE(r.c.busy());
 }
 
+void a_stuck_button_does_not_keep_the_light_awake_or_override_the_app() {
+  Rig r;
+  r.button = true;
+  r.run(kStuckMs + 1000);
+  TEST_ASSERT_FALSE(r.c.pressed());
+  bool changed = false;
+  const uint8_t off[] = {kSubSet, 0, 0};
+  TEST_ASSERT_TRUE(command(r.c, r.now, off, sizeof off, changed));
+  r.run(3000);
+  TEST_ASSERT_EQUAL(0, r.c.level());
+  TEST_ASSERT_FALSE(r.c.busy());
+  r.button = false;
+  r.run(100);
+  r.press(100);
+  r.run(3000);
+  TEST_ASSERT_EQUAL(3000, r.c.level());
+}
+
 void hold_dims_up_then_down_and_stops_at_the_lowest_step() {
   Rig r;
   r.press(1600);
@@ -183,6 +201,7 @@ int main() {
   RUN_TEST(manual_off_with_open_door_stays_off);
   RUN_TEST(blocked_at_boot);
   RUN_TEST(double_click_is_full);
+  RUN_TEST(a_stuck_button_does_not_keep_the_light_awake_or_override_the_app);
   RUN_TEST(five_quick_clicks_ask_for_pairing);
   RUN_TEST(slow_second_click_switches_off);
   RUN_TEST(hold_dims_up_then_down_and_stops_at_the_lowest_step);
